@@ -190,7 +190,7 @@ describe('cuentas de servicio', () => {
       perfiles: 5,
     });
     expect(cuenta2.cuerpo.perfiles.total).toBe(1);
-    expect(cuenta2.cuerpo.listaPerfiles[0].nombre).toBe('Cuenta completa');
+    expect(cuenta2.cuerpo.listaPerfiles[0].nombre).toBe('Cuenta individual');
     const otro = await e.operador.n.post(
       `/cuentas/${cuenta2.cuerpo.id}/perfiles/${cuenta2.cuerpo.listaPerfiles[0].id}/asignar`,
       { suscripcionId },
@@ -454,10 +454,11 @@ describe('cuentas de servicio', () => {
     expect((await sinPermiso.n.post(rutaMensaje)).estado).toBe(403);
     const m1 = await e.operador.n.post(rutaMensaje);
     expect(m1.estado).toBe(201);
-    // Se envía con el contrato del Gestor.
-    expect(m1.cuerpo.texto).toMatch(/^CONTRATO – FACTURA DE SERVICIO/);
+    // Se envía con el mensaje de datos de la cuenta.
+    expect(m1.cuerpo.texto).toMatch(/^Hola, .+\.\nLos datos de su cuenta de /);
     expect(m1.cuerpo.texto).toContain(`Contraseña: ${CLAVE}`);
-    expect(m1.cuerpo.texto).toContain('Pin: 2468');
+    expect(m1.cuerpo.texto).toContain('Perfil: 2\nPIN: 2468');
+    expect(m1.cuerpo.texto).toMatch(/¡Gracias por confiar en Nathan Streaming!$/);
     expect(m1.cuerpo.whatsapp).toBeNull();
     await ctx.prisma.contactoCliente.updateMany({
       where: { clienteId },
@@ -502,8 +503,10 @@ describe('cuentas de servicio', () => {
   it('corta con clave y PIN nuevos, mueve al cliente y arma los avisos de la cuenta', async () => {
     const e = await escenario();
     const subs: string[] = [];
+    const clientes: Awaited<ReturnType<typeof conectar>>[] = [];
     for (let i = 0; i < 2; i++) {
       const c = await conectar(ctx, 'cliente');
+      clientes.push(c);
       const alta = await c.n.post('/mi/suscripciones', { planId: e.planId, moneda: 'USD' });
       subs.push(alta.cuerpo.suscripcion.id as string);
     }
@@ -520,7 +523,21 @@ describe('cuentas de servicio', () => {
       usuario: 'otra.cine@example.com',
       clave: 'Otra-123',
       perfiles: 2,
+      facturaEn: '2099-12-01',
     });
+    // Las cuentas vencidas o sin fecha no salen como destino.
+    for (const [usuario, facturaEn] of [
+      ['vencida.cine@example.com', '2020-01-01'],
+      ['sinfecha.cine@example.com', null],
+    ] as const) {
+      await e.operador.n.post('/cuentas', {
+        servicioId: e.servicioId,
+        usuario,
+        clave: 'Vieja-123',
+        perfiles: 2,
+        ...(facturaEn ? { facturaEn } : {}),
+      });
+    }
     const destinos = await e.operador.n.get(ruta(p2!, 'destinos'));
     expect(destinos.cuerpo.map((d: { cuentaId: string }) => d.cuentaId).sort()).toEqual(
       [e.cuenta.id, otra.cuerpo.id].sort(),
@@ -548,12 +565,36 @@ describe('cuentas de servicio', () => {
       (await (await conectar(ctx, 'ventas')).n.post(`/cuentas/${otra.cuerpo.id}/avisos`)).estado,
     ).toBe(403);
 
+    // Cortar a quien aún está vigente pide el motivo.
+    const sinMotivo = await e.operador.n.post(ruta(p1!, 'liberar'), { nuevoPin: '9753' });
+    expect(sinMotivo.estado).toBe(400);
+    expect(sinMotivo.cuerpo.error.codigo).toBe('MOTIVO_REQUERIDO');
+    expect(
+      (await ctx.prisma.perfilCuenta.findUniqueOrThrow({ where: { id: p1!.id } })).estado,
+    ).toBe('asignado');
+
     // Cortar con clave y PIN nuevos: la cuenta guarda la clave y el perfil el PIN.
     const corte = await e.operador.n.post(ruta(p1!, 'liberar'), {
+      motivo: 'Compartió la cuenta con otras personas',
       nuevaClave: 'Nueva-456',
       nuevoPin: '9753',
     });
     expect(corte.estado).toBe(201);
+    // Queda suspendida con su motivo: el cliente lo ve y no la renueva él mismo.
+    const suya = await ctx.prisma.suscripcion.findUniqueOrThrow({ where: { id: subs[0] } });
+    expect(suya).toMatchObject({
+      estado: 'suspendida',
+      motivoSuspension: 'Compartió la cuenta con otras personas',
+    });
+    const vista = await clientes[0]!.n.get(`/mi/suscripciones/${subs[0]}`);
+    expect(vista.cuerpo.motivoSuspension).toBe('Compartió la cuenta con otras personas');
+    const renovar = await clientes[0]!.n.post(`/mi/suscripciones/${subs[0]}/renovar`, {});
+    expect(renovar.cuerpo.error.codigo).toBe('SUSPENDIDA_POR_EQUIPO');
+    expect(
+      await ctx.prisma.eventoSuscripcion.count({
+        where: { suscripcionId: subs[0], tipo: 'suspension', motivo: { contains: 'Compartió' } },
+      }),
+    ).toBe(1);
     expect(corte.cuerpo.listaPerfiles[0]).toMatchObject({ estado: 'libre', tienePin: true });
     const cred = await e.operador.n.post(`/cuentas/${e.cuenta.id}/revelar`);
     expect(cred.cuerpo.clave).toBe('Nueva-456');
@@ -631,7 +672,7 @@ describe('cuentas de servicio', () => {
     expect(fila.usuarioMiembroCifrado).not.toContain('miembro');
 
     // Al cortar, el cupo queda libre y conserva el correo del miembro (como en el Gestor).
-    const corte = await e.operador.n.post(`${rutaCupo}/liberar`);
+    const corte = await e.operador.n.post(`${rutaCupo}/liberar`, { motivo: 'Dejó el plan' });
     expect(corte.cuerpo.listaPerfiles[2]).toMatchObject({ estado: 'libre', tieneMiembro: true });
   });
 
@@ -866,6 +907,56 @@ describe('Cobros: vencimientos y cortes', () => {
     ).toBe(400);
   });
 
+  it('una cuenta con todos sus perfiles a nombre de la misma persona sale una sola vez', async () => {
+    const e = await escenario();
+    const c = await conectar(ctx, 'cliente');
+    const subs: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const alta = await c.n.post('/mi/suscripciones', { planId: e.planId, moneda: 'USD' });
+      subs.push(alta.cuerpo.suscripcion.id as string);
+    }
+    await ctx.prisma.suscripcion.updateMany({
+      where: { id: { in: subs } },
+      data: { estado: 'en_gracia', venceEn: new Date(Date.now() - 3 * DIA) },
+    });
+    const cuenta = await e.operador.n.post('/cuentas', {
+      servicioId: e.servicioId,
+      usuario: 'toda.de.uno@example.com',
+      clave: 'Uno-123',
+      perfiles: 2,
+    });
+    expect(cuenta.estado).toBe(201);
+    const perfiles = cuenta.cuerpo.listaPerfiles as { id: string }[];
+    for (const [i, id] of subs.entries()) {
+      const r = await e.operador.n.post(
+        `/cuentas/${cuenta.cuerpo.id}/perfiles/${perfiles[i]!.id}/asignar`,
+        { suscripcionId: id },
+      );
+      expect(r.estado).toBe(201);
+    }
+    const lista = await e.operador.n.get('/suscripciones/vencimientos-cortes');
+    const deLaCuenta = lista.cuerpo.cortes.filter(
+      (s: { lugar: { cuentaId: string } | null }) => s.lugar?.cuentaId === cuenta.cuerpo.id,
+    );
+    expect(deLaCuenta).toHaveLength(1);
+    expect(deLaCuenta[0].lugar.etiqueta).toBe('Cuenta completa');
+    expect([...deLaCuenta[0].lugar.completa.suscripcionIds].sort()).toEqual([...subs].sort());
+    expect(deLaCuenta[0].lugar.completa.perfiles).toBe(2);
+
+    // Si un perfil queda libre ya no es de una sola persona: sale cada uno por su lado.
+    await ctx.prisma.perfilCuenta.update({
+      where: { id: perfiles[1]!.id },
+      data: { estado: 'libre', suscripcionId: null },
+    });
+    const otra = await e.operador.n.get('/suscripciones/vencimientos-cortes');
+    const sueltas = otra.cuerpo.cortes.filter(
+      (s: { lugar: { cuentaId: string; completa?: unknown } | null }) =>
+        s.lugar?.cuentaId === cuenta.cuerpo.id,
+    );
+    expect(sueltas).toHaveLength(1);
+    expect(sueltas[0].lugar.completa ?? null).toBeNull();
+  });
+
   it('separa vencimientos de cortes, corta con clave y PIN nuevos y deja el historial', async () => {
     const e = await escenario();
     // Tres clientes: uno vence mañana, uno venció hace 3 días y otro con dos perfiles vencidos.
@@ -938,9 +1029,9 @@ describe('Cobros: vencimientos y cortes', () => {
       }),
     ).toBe(2);
 
-    // No se corta a quien todavía no vence.
+    // A quien todavía no vence solo se le corta con motivo.
     const pronto = await e.operador.n.post(`/suscripciones/${subs[0]}/cortar`, {});
-    expect(pronto.cuerpo.error.codigo).toBe('AUN_VIGENTE');
+    expect(pronto.cuerpo.error.codigo).toBe('MOTIVO_REQUERIDO');
     // Ventas no tiene permiso para cortar.
     expect(
       (await (await conectar(ctx, 'ventas')).n.post(`/suscripciones/${subs[1]}/cortar`)).estado,
@@ -1042,6 +1133,23 @@ describe('avisos de datos nuevos y planes familiares', () => {
     expect(ana2[1]!.texto).toContain('el PIN de tu perfil');
     expect(ana2[1]!.texto).not.toContain('2468');
     expect(await avisosDe(beto.usuario.correo)).toHaveLength(1);
+    // En «Mis accesos» queda qué cambió y cuándo (sin los valores).
+    const mios = await ana.n.get('/mi/perfiles');
+    expect(mios.cuerpo[0].cambioReciente.cambios).toEqual(['pin']);
+    expect(JSON.stringify(mios.cuerpo)).not.toContain('2468');
+    expect((await beto.n.get('/mi/perfiles')).cuerpo[0].cambioReciente.cambios).toEqual([
+      'correo',
+      'clave',
+    ]);
+
+    // Cambiar el nombre del perfil también se avisa.
+    await e.operador.n.patch(`/cuentas/${e.cuenta.id}/perfiles/${perfiles[0]!.id}`, {
+      nombre: 'Ana TV',
+    });
+    await trabajos.procesarTodo();
+    const ana3 = await avisosDe(ana.usuario.correo);
+    expect(ana3).toHaveLength(3);
+    expect(ana3[2]!.texto).toContain('el nombre de tu perfil');
 
     // Apagada la automatización, no sale nada.
     await ctx.prisma.automatizacion.update({

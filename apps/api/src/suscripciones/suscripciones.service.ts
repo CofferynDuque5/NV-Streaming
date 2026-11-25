@@ -23,8 +23,10 @@ import {
   type VencimientosCortes,
   type SuscripcionConLugar,
   type CortarSuscripcionEntrada,
+  esCuentaIndividual,
   esTitular,
   TEXTOS_PLATAFORMA,
+  unaPersonaEnTodos,
   etiquetaPerfil,
   tipoPlataforma,
   tienePermiso,
@@ -97,6 +99,43 @@ export function baseRenovacion(
   if (desdeHoy || !venceEn) return ahora;
   if (venceEn > ahora) return venceEn;
   return sumarDuracion(venceEn, cantidad, unidad) > ahora ? venceEn : ahora;
+}
+
+/**
+ * Una cuenta con todos sus perfiles a nombre de la misma persona sale una sola
+ * vez (la primera fila), marcada como cuenta completa y con las suscripciones
+ * de sus perfiles que están en esta lista.
+ */
+function juntarCompletas(
+  filas: SuscripcionConLugar[],
+  deUnaPersona: Map<string, string[]>,
+): SuscripcionConLugar[] {
+  const grupos = new Map<string, SuscripcionConLugar[]>();
+  for (const f of filas) {
+    const id = f.lugar?.cuentaId;
+    if (id && deUnaPersona.has(id)) grupos.set(id, [...(grupos.get(id) ?? []), f]);
+  }
+  const vistos = new Set<string>();
+  const salida: SuscripcionConLugar[] = [];
+  for (const f of filas) {
+    const id = f.lugar?.cuentaId;
+    const grupo = id ? grupos.get(id) : undefined;
+    if (!f.lugar || !grupo || grupo.length < 2) {
+      salida.push(f);
+      continue;
+    }
+    if (vistos.has(id!)) continue;
+    vistos.add(id!);
+    salida.push({
+      ...f,
+      lugar: {
+        ...f.lugar,
+        etiqueta: 'Cuenta completa',
+        completa: { suscripcionIds: grupo.map((x) => x.id), perfiles: grupo.length },
+      },
+    });
+  }
+  return salida;
 }
 
 @Injectable()
@@ -219,6 +258,7 @@ export class SuscripcionesService {
               id: true,
               pista: true,
               modo: true,
+              _count: { select: { perfiles: true } },
               perfiles: {
                 where: {
                   estado: 'asignado',
@@ -305,20 +345,65 @@ export class SuscripcionesService {
               etiqueta: etiquetaPerfil(tipo, p.numero, p.nombre),
               nombre: p.nombre,
               tipo,
-              individual: p.cuenta.modo === 'completa',
+              individual: esCuentaIndividual(p.cuenta.modo, p.cuenta._count.perfiles),
               pistaCuenta: p.cuenta.pista,
               otrosActivos: p.cuenta.perfiles.filter((x) => x.id !== p.id).length,
             }
           : null,
       };
     };
+    const deUnaPersona = await this.cuentasDeUnaPersona(
+      [...vencimientos, ...cortes].flatMap((f) =>
+        f.perfilCuenta &&
+        !esCuentaIndividual(f.perfilCuenta.cuenta.modo, f.perfilCuenta.cuenta._count.perfiles)
+          ? [f.perfilCuenta.cuenta.id]
+          : [],
+      ),
+    );
     return {
       horaCorte: REGLAS_COBRO.horaCorte,
       pasoHoraCorte,
-      vencimientos: vencimientos.map(conLugar),
+      vencimientos: juntarCompletas(vencimientos.map(conLugar), deUnaPersona),
       // Los más recientes primero, como en el Gestor (lo de hoy arriba).
-      cortes: cortes.map(conLugar).reverse(),
+      cortes: juntarCompletas(cortes.map(conLugar).reverse(), deUnaPersona),
     };
+  }
+
+  /**
+   * Cuentas (de las dadas) con todos sus perfiles ocupados por la misma persona,
+   * con los ids de los clientes que la ocupan (pueden ser fichas distintas con el
+   * mismo nombre, como las que trajo el Gestor).
+   */
+  private async cuentasDeUnaPersona(
+    ids: string[],
+    db: Prisma.TransactionClient | PrismaClient = this.prisma,
+  ): Promise<Map<string, string[]>> {
+    const unicas = [...new Set(ids)];
+    if (unicas.length === 0) return new Map();
+    const perfiles = await db.perfilCuenta.findMany({
+      where: { cuentaId: { in: unicas } },
+      select: {
+        cuentaId: true,
+        estado: true,
+        suscripcion: { select: { clienteId: true, cliente: { select: { nombre: true } } } },
+      },
+    });
+    const porCuenta = new Map<string, typeof perfiles>();
+    for (const x of perfiles) porCuenta.set(x.cuentaId, [...(porCuenta.get(x.cuentaId) ?? []), x]);
+    const r = new Map<string, string[]>();
+    for (const [id, lista] of porCuenta) {
+      const nombre = unaPersonaEnTodos(
+        lista.map((x) => ({
+          asignado: x.estado === 'asignado',
+          nombre: x.suscripcion?.cliente.nombre,
+        })),
+      );
+      if (nombre)
+        r.set(id, [
+          ...new Set(lista.flatMap((x) => (x.suscripcion ? [x.suscripcion.clienteId] : []))),
+        ]);
+    }
+    return r;
   }
 
   /**
@@ -393,11 +478,14 @@ export class SuscripcionesService {
       if (!p) {
         throw new ErrorApp(409, 'SIN_LUGAR', 'Este cliente ya no ocupa ningún perfil ni cupo.');
       }
-      if (!s.venceEn || s.venceEn >= manana) {
+      // Antes de tiempo solo con motivo: el cliente lo ve como «Suspendida: <motivo>».
+      const anticipado = !s.venceEn || s.venceEn >= manana;
+      if (anticipado && !e.motivo) {
         throw new ErrorApp(
-          409,
-          'AUN_VIGENTE',
-          'Este cliente todavía no vence: solo se cortan los vencidos o los que vencen hoy.',
+          400,
+          'MOTIVO_REQUERIDO',
+          'Este cliente todavía no vence: escribe el motivo del corte.',
+          { motivo: ['Escribe por qué lo cortas antes de tiempo.'] },
         );
       }
       const tipo = tipoPlataforma(s.plan.servicio.nombre);
@@ -405,13 +493,16 @@ export class SuscripcionesService {
         throw new ErrorApp(400, 'SIN_PIN', 'Esta plataforma no usa PIN.');
       }
       // El lugar elegido y los otros vencidos del mismo cliente en la misma cuenta.
+      // Si toda la cuenta es de la misma persona (aunque sean fichas distintas con
+      // el mismo nombre), se corta como cuenta completa.
+      const mismaPersona = (await this.cuentasDeUnaPersona([p.cuentaId], tx)).get(p.cuentaId) ?? [];
       const hermanos = await tx.perfilCuenta.findMany({
         where: {
           cuentaId: p.cuentaId,
           estado: 'asignado',
           id: { not: p.id },
           suscripcion: {
-            clienteId: s.clienteId,
+            clienteId: { in: [...new Set([s.clienteId, ...mismaPersona])] },
             venceEn: { lt: manana },
             estado: { in: ['activa', 'en_gracia', 'suspendida', 'vencida'] },
           },
@@ -419,8 +510,9 @@ export class SuscripcionesService {
         orderBy: { numero: 'asc' },
         select: { id: true, numero: true },
       });
-      const lugares = [{ id: p.id, numero: p.numero }, ...hermanos];
-      const motivo = 'Cortado desde Cobros: no renovó';
+      // Un corte anticipado es solo de este lugar; el de vencidos lleva a sus hermanos.
+      const lugares = [{ id: p.id, numero: p.numero }, ...(anticipado ? [] : hermanos)];
+      const motivo = e.motivo ?? 'Cortado desde Cobros: no renovó';
       for (const [n, l] of lugares.entries()) {
         const miembro =
           tipo === 'familiar' && p.cuenta.modo !== 'completa' && !esTitular(tipo, l.numero);
@@ -437,13 +529,20 @@ export class SuscripcionesService {
         await this.cuentas.liberarEn(tx, auth, p.cuentaId, l.id, datos, cliente, miembro);
         if (!sus) continue;
         const suspender = sus.estado === 'activa' || sus.estado === 'en_gracia';
-        if (suspender) {
-          await tx.suscripcion.update({ where: { id: sus.id }, data: { estado: 'suspendida' } });
+        if (suspender || e.motivo) {
+          await tx.suscripcion.update({
+            where: { id: sus.id },
+            data: {
+              ...(suspender ? { estado: 'suspendida' as const } : {}),
+              ...(e.motivo ? { motivoSuspension: e.motivo } : {}),
+            },
+          });
         }
         await this.evento(tx, sus.id, 'suspension', auth.usuario.id, motivo, {
           de: sus.estado,
           a: suspender ? 'suspendida' : sus.estado,
           corte: true,
+          ...(anticipado ? { anticipado: true } : {}),
           claveNueva: Boolean(datos.nuevaClave),
           pinNuevo: Boolean(datos.nuevoPin),
         });
@@ -457,6 +556,7 @@ export class SuscripcionesService {
             // Solo qué cambió: nunca la clave ni el PIN.
             despues: {
               estado: suspender ? 'suspendida' : sus.estado,
+              ...(e.motivo ? { motivo: e.motivo } : {}),
               claveNueva: Boolean(datos.nuevaClave),
               pinNuevo: Boolean(datos.nuevoPin),
               ...(n > 0 ? { junto: s.id } : {}),
@@ -856,6 +956,17 @@ export class SuscripcionesService {
     return this.prisma.$transaction(async (tx) => {
       const s = await this.bloquear(tx, auth, id);
       exigirGestionDelCliente(auth, s);
+      // Cortada antes de tiempo por el equipo: solo el equipo la reactiva.
+      if (
+        s.motivoSuspension &&
+        (auth.usuario.rol === 'cliente' || auth.usuario.rol === 'revendedor')
+      ) {
+        throw new ErrorApp(
+          409,
+          'SUSPENDIDA_POR_EQUIPO',
+          `Esta suscripción está suspendida: ${s.motivoSuspension}. Escríbenos para revisarla.`,
+        );
+      }
       const factura = await this.facturarRenovacion(
         tx,
         s,
@@ -1144,7 +1255,7 @@ export class SuscripcionesService {
         actual.estado === 'activa' || actual.estado === 'en_gracia' ? 'renovacion' : 'recuperacion';
       const base = baseRenovacion(actual.venceEn, n, u, ahora, opciones.desdeHoy);
       inicioPeriodo = base;
-      data = { estado: 'activa', venceEn: sumarDuracion(base, n, u) };
+      data = { estado: 'activa', venceEn: sumarDuracion(base, n, u), motivoSuspension: null };
     } else {
       throw transicionInvalida('La suscripción no admite una renovación en su estado actual.');
     }

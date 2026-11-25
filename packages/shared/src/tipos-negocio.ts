@@ -261,6 +261,12 @@ export interface LugarSuscripcion {
   pistaCuenta: string | null;
   /** Otros clientes vigentes que siguen en la misma cuenta. */
   otrosActivos: number;
+  /**
+   * Cuenta con TODOS sus perfiles a nombre de la misma persona (un revendedor
+   * como «Danyelis Str.»): sale una sola vez, como cuenta completa, con las
+   * suscripciones de los perfiles que están en esta misma lista.
+   */
+  completa?: { suscripcionIds: string[]; perfiles: number } | null;
 }
 
 export interface SuscripcionConLugar extends SuscripcionPublica {
@@ -320,7 +326,15 @@ export interface EntregaWebServicio {
   tipo: 'perfiles' | 'familiar' | 'correo';
   siguientes: LugarEntregaWeb[];
   aptos: number;
+  /** De los aptos, cuántos son cuentas completas (el resto, perfiles o cupos). */
+  aptosIndividuales?: number;
+  /** De los aptos, cuántos están en cuentas cuyo cobro al proveedor es en 7 días o menos. */
+  aptosPorVencer?: number;
   porRevisar: LugarEntregaWeb[];
+  /** Todos los aptos (no solo los siguientes), para ver qué hay disponible por cuenta. */
+  todosAptos?: LugarEntregaWeb[];
+  /** Correo completo de cada cuenta de la lista (solo con permiso de ver datos). */
+  correos?: Record<string, string> | null;
 }
 
 export interface SuscripcionPublica {
@@ -360,6 +374,8 @@ export interface SuscripcionPublica {
   gestionadaPorRevendedor: boolean;
   /** Precio acordado por periodo en USD (p. ej. el del Gestor); null = precio del plan. */
   precioAcordadoUsd?: string | null;
+  /** Se cortó antes de vencer: por qué (solo mientras siga suspendida o vencida). */
+  motivoSuspension?: string | null;
 }
 
 export interface EventoSuscripcionPublico {

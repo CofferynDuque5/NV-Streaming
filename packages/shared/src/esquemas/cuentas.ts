@@ -237,6 +237,16 @@ export const liberarPerfilSchema = z.preprocess(
   z.object({
     nuevaClave: claveCuentaSchema.optional(),
     nuevoPin: pinSchema.optional(),
+    /**
+     * Por qué se corta antes de tiempo. Obligatorio si el cliente aún está vigente:
+     * el cliente lo ve como «Suspendida: <motivo>».
+     */
+    motivo: z
+      .string()
+      .trim()
+      .min(3, 'Escribe el motivo (al menos 3 letras).')
+      .max(300, 'Como máximo 300 caracteres.')
+      .optional(),
   }),
 );
 export type LiberarPerfilEntrada = z.infer<typeof liberarPerfilSchema>;
@@ -253,6 +263,16 @@ export const cortarSuscripcionSchema = z.preprocess(
   z.object({
     nuevaClave: claveCuentaSchema.optional(),
     nuevoPin: pinSchema.optional(),
+    /**
+     * Por qué se corta antes de tiempo. Obligatorio si el cliente aún está vigente:
+     * el cliente lo ve como «Suspendida: <motivo>».
+     */
+    motivo: z
+      .string()
+      .trim()
+      .min(3, 'Escribe el motivo (al menos 3 letras).')
+      .max(300, 'Como máximo 300 caracteres.')
+      .optional(),
   }),
 );
 export type CortarSuscripcionEntrada = z.infer<typeof cortarSuscripcionSchema>;
@@ -267,8 +287,18 @@ export const marcarAptosSchema = z.object({
 });
 export type MarcarAptosEntrada = z.infer<typeof marcarAptosSchema>;
 
-/** Mover al cliente de un perfil a otro libre (de esta u otra cuenta del mismo servicio). */
-export const moverPerfilSchema = z.object({ destinoPerfilId: uuidSchema });
+/**
+ * Mover al cliente de un perfil a otro libre (de esta u otra cuenta del mismo servicio).
+ * - `soloCliente` (alquiler): pasa solo el cliente con su suscripción (vencimiento,
+ *   responsable y precio); el correo y la clave del miembro NO viajan.
+ * - `usuarioMiembro`/`claveMiembro`: correo del cliente para un cupo unido a un plan.
+ */
+export const moverPerfilSchema = z.object({
+  destinoPerfilId: uuidSchema,
+  soloCliente: z.boolean().optional(),
+  usuarioMiembro: usuarioCuentaSchema.optional(),
+  claveMiembro: claveCuentaSchema.optional(),
+});
 
 /** Orden nuevo de los perfiles de una cuenta (flechas de «Editar cuenta», como en el Gestor). */
 export const ordenarPerfilesSchema = z.object({
