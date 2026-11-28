@@ -761,6 +761,74 @@ describe('cuentas de servicio', () => {
     expect(fila.estado).toBe('libre');
   });
 
+  it('vende la cuenta completa: todos los perfiles al mismo cliente y una sola venta', async () => {
+    const e = await escenario();
+    const ruta = `/cuentas/${e.cuenta.id}/alta-completa`;
+    const r = await e.operador.n.post(ruta, {
+      clienteNuevo: { nombre: 'Danyelis Str', whatsapp: '+584141234560', aceptaWhatsapp: true },
+      planId: e.planId,
+      meses: 2,
+      precio: '10',
+      moneda: 'USD',
+      metodoCobroId: e.zelleId,
+    });
+    expect(r.estado).toBe(201);
+    const perfiles = r.cuerpo.cuenta.listaPerfiles as { estado: string }[];
+    expect(perfiles).toHaveLength(3);
+    expect(perfiles.every((p) => p.estado === 'asignado')).toBe(true);
+    const subs = await ctx.prisma.suscripcion.findMany({
+      where: { clienteId: r.cuerpo.clienteId },
+    });
+    expect(subs).toHaveLength(3);
+    expect(new Set(subs.map((s) => s.venceEn!.toISOString())).size).toBe(1);
+    expect(subs.every((s) => s.estado === 'activa')).toBe(true);
+    // Una sola venta por la cuenta entera.
+    const facturas = await ctx.prisma.factura.findMany({
+      where: { clienteId: r.cuerpo.clienteId },
+    });
+    expect(facturas).toHaveLength(1);
+    expect(facturas[0]!.total.toFixed(2)).toBe('20.00');
+    expect(facturas[0]!.id).toBe(r.cuerpo.facturaId);
+
+    // Ya no está libre: no se vende otra vez.
+    const otra = await e.operador.n.post(ruta, {
+      clienteId: r.cuerpo.clienteId,
+      planId: e.planId,
+      meses: 1,
+      precio: '10',
+      moneda: 'USD',
+    });
+    expect(otra.estado).toBe(409);
+    expect(otra.cuerpo.error.codigo).toBe('PERFIL_NO_LIBRE');
+  });
+
+  it('no vende la cuenta completa si un perfil está ocupado (y no deja nada a medias)', async () => {
+    const e = await escenario();
+    const segundo = e.cuenta.listaPerfiles[1] as { id: string };
+    const uno = await e.operador.n.post(`/cuentas/${e.cuenta.id}/perfiles/${segundo.id}/alta`, {
+      clienteNuevo: { nombre: 'Ana Perfil', whatsapp: '+584141234561', aceptaWhatsapp: true },
+      planId: e.planId,
+      meses: 1,
+      precio: '4',
+      moneda: 'USD',
+    });
+    expect(uno.estado).toBe(201);
+    const r = await e.operador.n.post(`/cuentas/${e.cuenta.id}/alta-completa`, {
+      clienteNuevo: { nombre: 'Otro Completo', whatsapp: '+584141234562', aceptaWhatsapp: true },
+      planId: e.planId,
+      meses: 1,
+      precio: '10',
+      moneda: 'USD',
+    });
+    expect(r.estado).toBe(409);
+    expect(r.cuerpo.error.codigo).toBe('PERFIL_NO_LIBRE');
+    expect(await ctx.prisma.cliente.count({ where: { nombre: 'Otro Completo' } })).toBe(0);
+    const libres = await ctx.prisma.perfilCuenta.count({
+      where: { cuentaId: e.cuenta.id, estado: 'libre' },
+    });
+    expect(libres).toBe(2);
+  });
+
   it('muestra una plataforma con sus cuentas (sin las retiradas) y su tipo', async () => {
     const e = await escenario();
     const r = await e.operador.n.get(`/cuentas/plataforma/${e.servicioId}`);
