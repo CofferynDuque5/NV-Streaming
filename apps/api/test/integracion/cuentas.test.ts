@@ -1062,7 +1062,7 @@ describe('Cobros: vencimientos y cortes', () => {
 
     const lista = await e.operador.n.get('/suscripciones/vencimientos-cortes');
     expect(lista.estado).toBe(200);
-    expect(lista.cuerpo.horaCorte).toBe(21);
+    expect(lista.cuerpo.horaCorte).toBe(22);
     const ids = (l: { id: string }[]) => l.map((s) => s.id).sort();
     expect(ids(lista.cuerpo.cortes)).toEqual(subs.slice(1).sort());
     expect(lista.cuerpo.cortes[0].lugar).toMatchObject({

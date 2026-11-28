@@ -220,7 +220,7 @@ export class SuscripcionesService {
   /**
    * Cobros → Vencimientos y Cortes, con las reglas del Gestor (día de Caracas):
    * - Vencimientos: vencen hoy y mañana. Los de hoy se quedan aquí hasta la
-   *   hora de corte (21:00) y después pasan a Cortes.
+   *   hora de corte (22:00) y después pasan a Cortes.
    * - Cortes: ya vencidos (o que vencen hoy, pasada la hora de corte) que
    *   todavía ocupan un perfil o cupo. Al cortarlos el lugar queda libre y
    *   salen de la lista; si renuevan, su fecha avanza y también salen.
