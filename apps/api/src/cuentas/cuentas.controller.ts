@@ -255,6 +255,22 @@ export class CuentasController {
     return this.altas.alta(auth, id, perfilId, cuerpo, cliente);
   }
 
+  /**
+   * Vender la cuenta completa (todos sus perfiles libres) a un solo cliente,
+   * como la opción «Cuenta completa» del Gestor.
+   */
+  @Post(':id/alta-completa')
+  @RequierePermiso('cuentas.gestionar')
+  @DocCuerpo(altaPerfilSchema)
+  altaCompleta(
+    @Auth() auth: ContextoAuth,
+    @Param('id', idValido) id: string,
+    @Body(validar(altaPerfilSchema)) cuerpo: z.output<typeof altaPerfilSchema>,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.altas.altaCompleta(auth, id, cuerpo, cliente);
+  }
+
   @Post(':id/perfiles/:perfilId/liberar')
   @RequierePermiso('cuentas.gestionar')
   @DocCuerpo(liberarPerfilSchema)
