@@ -310,9 +310,12 @@ export class SuscripcionesService {
           ])
         : [],
     );
-    /** El cobro cuenta para este vencimiento si fue desde una semana antes de la fecha. */
+    /**
+     * «Cobrado» vale solo el mismo día (hora de Venezuela): al día siguiente se
+     * desmarca y vuelve a salir «Cobrar» para escribirle otra vez.
+     */
     const cobroDe = (f: Fila) =>
-      f.cobradoEn && (!f.venceEn || f.cobradoEn.getTime() >= f.venceEn.getTime() - 7 * DIA_MS)
+      f.cobradoEn && f.cobradoEn.getTime() >= dia(0).getTime()
         ? {
             en: f.cobradoEn.toISOString(),
             por: f.cobradoPorId ? (nombres.get(f.cobradoPorId)?.nombre ?? null) : null,
