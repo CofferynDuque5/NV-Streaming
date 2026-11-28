@@ -81,9 +81,8 @@ export default async function FichaCuenta({ params }: { params: Promise<{ id: st
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {puedeRevelar && c.estado === 'activa' && (
-            <AvisarDatos cuentaId={c.id} asignados={c.perfiles.asignados} />
-          )}
+          {/* Siempre montado: si la cuenta estaba caída y se arregla en «Editar cuenta», el aviso igual se abre. */}
+          {puedeRevelar && <AvisarDatos cuentaId={c.id} asignados={c.perfiles.asignados} />}
           {puedeRevelar && <VerCredenciales cuentaId={c.id} />}
           {puedeGestionar && <EditarCuenta cuenta={c} puedeRevelar={puedeRevelar} />}
         </div>

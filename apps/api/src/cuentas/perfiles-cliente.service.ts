@@ -197,13 +197,16 @@ export function contratoDe(
 }
 
 /** Contacto del cliente para armar los enlaces (WhatsApp con consentimiento, correo, Telegram). */
+/**
+ * Contactos para enviar los datos A MANO (el equipo abre el chat y envía).
+ * Como en «Cobrar»: WhatsApp o teléfono y Telegram, aunque no haya aceptado
+ * avisos automáticos (eso solo aplica a lo que el sistema envía solo).
+ */
 const SELECCION_CONTACTO = {
   nombre: true,
   correo: true,
   contactos: {
-    where: {
-      OR: [{ tipo: 'whatsapp', consentimientoEn: { not: null } }, { tipo: 'telegram' }],
-    },
+    where: { tipo: { in: ['whatsapp', 'telefono', 'telegram'] } },
     select: { tipo: true, valor: true },
     orderBy: { creadoEn: 'desc' },
   },
@@ -214,7 +217,9 @@ function enlaces(
   asunto: string,
   texto: string,
 ) {
-  const wa = c.contactos.find((x) => x.tipo === 'whatsapp')?.valor;
+  const wa =
+    c.contactos.find((x) => x.tipo === 'whatsapp')?.valor ??
+    c.contactos.find((x) => x.tipo === 'telefono')?.valor;
   const tg = c.contactos.find((x) => x.tipo === 'telegram')?.valor;
   return {
     whatsapp: wa ? `https://wa.me/${numeroWhatsapp(wa)}?text=${encodeURIComponent(texto)}` : null,

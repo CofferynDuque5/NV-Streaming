@@ -442,7 +442,7 @@ describe('cuentas de servicio', () => {
     expect((await otro.n.post(ruta)).estado).toBe(404);
     expect((await otro.n.get('/mi/perfiles')).cuerpo).toEqual([]);
 
-    // El equipo arma el mensaje; el enlace de WhatsApp solo con consentimiento.
+    // El equipo arma el mensaje; el enlace de WhatsApp sale aunque no haya aceptado avisos automáticos (se envía a mano).
     const clienteId = (
       await ctx.prisma.suscripcion.findUniqueOrThrow({ where: { id: suscripcionId } })
     ).clienteId;
@@ -459,13 +459,13 @@ describe('cuentas de servicio', () => {
     expect(m1.cuerpo.texto).toContain(`Contraseña: ${CLAVE}`);
     expect(m1.cuerpo.texto).toContain('Perfil: 2\nPIN: 2468');
     expect(m1.cuerpo.texto).toMatch(/¡Gracias por confiar en NV Streaming!$/);
-    expect(m1.cuerpo.whatsapp).toBeNull();
-    await ctx.prisma.contactoCliente.updateMany({
-      where: { clienteId },
-      data: { consentimientoEn: new Date() },
+    expect(m1.cuerpo.whatsapp).toMatch(/^https:\/\/wa\.me\/584140000000\?text=/);
+    await ctx.prisma.contactoCliente.create({
+      data: { clienteId, tipo: 'telegram', valor: 'cliente_cine' },
     });
     const m2 = await e.operador.n.post(rutaMensaje);
     expect(m2.cuerpo.whatsapp).toMatch(/^https:\/\/wa\.me\/584140000000\?text=/);
+    expect(m2.cuerpo.telegram).toBe('cliente_cine');
 
     // Cuenta caída: el cliente no ve datos viejos.
     await e.operador.n.patch(`/cuentas/${e.cuenta.id}`, { estado: 'caida' });
