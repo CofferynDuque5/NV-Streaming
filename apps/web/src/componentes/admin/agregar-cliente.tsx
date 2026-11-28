@@ -52,7 +52,7 @@ import { type ErrorLlamada, erroresPorCampo, llamarApi } from '@/lib/api-cliente
 import { Dialogo } from './cuentas-gestor';
 
 /** Modo de subir al cliente, como en el Gestor (depende del tipo de plataforma). */
-type Modo = 'perfil' | 'individual' | 'alquiler' | 'plan' | 'correo_cliente';
+type Modo = 'perfil' | 'completa' | 'individual' | 'alquiler' | 'plan' | 'correo_cliente';
 type Canal = 'whatsapp' | 'telegram' | 'correo';
 
 /** Como en el Gestor: con el responsable «Cliente» y sin número, los cobros van a este WhatsApp. */
@@ -122,6 +122,7 @@ const hoyCaracas = () =>
 const MODOS: Record<PlataformaCuentas['tipo'], { modo: Modo; nombre: string }[]> = {
   perfiles: [
     { modo: 'perfil', nombre: 'Perfil' },
+    { modo: 'completa', nombre: 'Cuenta completa' },
     { modo: 'individual', nombre: 'Individual' },
   ],
   familiar: [
@@ -150,6 +151,20 @@ function libresDe(datos: PlataformaCuentas, modo: Modo, hoy: string): Libre[] {
     // Ni caídas ni vencidas (ni sin fecha): no se le da a un cliente una cuenta que no sirve.
     if (!cuentaVigente(c, hoy)) continue;
     const individual = esIndividual(c);
+    // «Cuenta completa» (como en el Gestor): una cuenta compartida con TODOS sus perfiles libres.
+    if (modo === 'completa') {
+      const primero = c.listaPerfiles[0];
+      if (!individual && primero && c.listaPerfiles.every((p) => p.estado === 'libre')) {
+        lista.push({
+          cuenta: c,
+          perfil: primero,
+          cuentaId: c.id,
+          perfilId: primero.id,
+          facturaEn: c.facturaEn,
+        });
+      }
+      continue;
+    }
     for (const p of c.listaPerfiles) {
       if (p.estado !== 'libre') continue;
       const titular = esTitular(datos.tipo, p.numero);
@@ -316,8 +331,8 @@ export function AgregarCliente({
     return {
       correo: cred?.usuario ?? datos.correos?.[cuentaElegida.id] ?? '',
       clave: cred?.clave ?? '',
-      perfil: modo === 'perfil' ? nombreCliente : '',
-      pin: textos.usaPin ? (credPerfil?.pin ?? '') : '',
+      perfil: modo === 'perfil' ? nombreCliente : modo === 'completa' ? 'Cuenta completa' : '',
+      pin: textos.usaPin && modo !== 'completa' ? (credPerfil?.pin ?? '') : '',
     };
   })();
   const vistaContrato = contratoServicio({
@@ -458,7 +473,9 @@ export function AgregarCliente({
     }
     const r = await llamarApi<ResultadoAltaPerfil>(
       'POST',
-      `/cuentas/${destino.cuentaId}/perfiles/${destino.perfilId}/alta`,
+      modo === 'completa'
+        ? `/cuentas/${destino.cuentaId}/alta-completa`
+        : `/cuentas/${destino.cuentaId}/perfiles/${destino.perfilId}/alta`,
       {
         ...(existente
           ? { clienteId: existente.id }
@@ -526,9 +543,11 @@ export function AgregarCliente({
   const tituloLugar =
     modo === 'correo_cliente'
       ? `${servicio.nombre} · Correo del cliente`
-      : cuentaElegida && perfilElegido
-        ? `${servicio.nombre} · ${textos.lugar} ${perfilElegido.numero} de ${cuentaElegida.listaPerfiles.length}${cuentaElegida.plan ? ` · ${cuentaElegida.plan}` : ''}`
-        : servicio.nombre;
+      : modo === 'completa' && cuentaElegida
+        ? `${servicio.nombre} · Cuenta completa (${cuentaElegida.listaPerfiles.length} ${textos.lugares.toLowerCase()})${cuentaElegida.plan ? ` · ${cuentaElegida.plan}` : ''}`
+        : cuentaElegida && perfilElegido
+          ? `${servicio.nombre} · ${textos.lugar} ${perfilElegido.numero} de ${cuentaElegida.listaPerfiles.length}${cuentaElegida.plan ? ` · ${cuentaElegida.plan}` : ''}`
+          : servicio.nombre;
 
   const metodosMoneda = metodos.filter((m) => m.moneda === moneda);
   const monedas = plan ? MONEDAS.filter((m) => plan.precios[m] || m === 'USD') : ['USD' as Moneda];
@@ -658,7 +677,7 @@ export function AgregarCliente({
                   <h3 className="text-lg font-semibold">¿Dónde va el cliente?</h3>
                   <p className="text-sm text-tinta-suave">
                     {datos.tipo === 'perfiles'
-                      ? 'Elige un perfil libre o una cuenta individual.'
+                      ? 'Elige un perfil libre, una cuenta completa (todos sus perfiles para el cliente) o una cuenta individual.'
                       : datos.tipo === 'familiar'
                         ? 'Alquila la cuenta, únelo a un plan con su propio correo o actívalo en su correo.'
                         : 'Usa una cuenta de alquiler o actívalo en el correo del cliente.'}
@@ -689,6 +708,8 @@ export function AgregarCliente({
                       >
                         {m.modo === 'perfil' ? (
                           <Monitor className="size-4" aria-hidden />
+                        ) : m.modo === 'completa' ? (
+                          <Star className="size-4" aria-hidden />
                         ) : m.modo === 'correo_cliente' ? (
                           <User className="size-4" aria-hidden />
                         ) : m.modo === 'individual' ? (
@@ -747,8 +768,9 @@ export function AgregarCliente({
                 ) : (
                   <>
                     <p className="text-sm text-tinta-suave">
-                      {new Set(libres.map((l) => l.cuentaId)).size} cuentas con{' '}
-                      {textos.lugares.toLowerCase()} libres
+                      {modo === 'completa'
+                        ? `${libres.length} ${libres.length === 1 ? 'cuenta' : 'cuentas'} con todos sus ${textos.lugares.toLowerCase()} libres: el cliente se queda con la cuenta entera.`
+                        : `${new Set(libres.map((l) => l.cuentaId)).size} cuentas con ${textos.lugares.toLowerCase()} libres`}
                     </p>
                     {recomendado && (
                       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-aviso/50 bg-aviso/10 p-3">
@@ -760,7 +782,10 @@ export function AgregarCliente({
                             Recomendado · vence más tarde
                           </span>
                           <span className="truncate font-semibold">
-                            {textos.lugar} {recomendado.lugar.perfil.numero} ·{' '}
+                            {modo === 'completa'
+                              ? `Cuenta completa (${recomendado.lugar.cuenta.listaPerfiles.length} ${textos.lugares.toLowerCase()})`
+                              : `${textos.lugar} ${recomendado.lugar.perfil.numero}`}{' '}
+                            ·{' '}
                             <span className="font-mono">
                               {correoCuenta(recomendado.lugar.cuenta)}
                             </span>
@@ -781,138 +806,188 @@ export function AgregarCliente({
                         </Boton>
                       </div>
                     )}
-                    <ul className="grid gap-2">
-                      {[...new Set(libres.map((l) => l.cuentaId))].map((id) => {
-                        const c = datos.cuentas.find((x) => x.id === id)!;
-                        const nLibres = libres.filter((l) => l.cuentaId === id).length;
-                        const abierta = abiertas.has(id);
-                        return (
-                          <li
-                            key={id}
-                            className={clsx(
-                              'rounded-2xl border',
-                              recomendado?.lugar.cuentaId === id
-                                ? 'border-marca/60'
-                                : 'border-borde',
-                            )}
-                          >
-                            <button
-                              type="button"
-                              aria-expanded={abierta}
-                              onClick={() =>
-                                setAbiertas((s) => {
-                                  const n = new Set(s);
-                                  if (n.has(id)) n.delete(id);
-                                  else n.add(id);
-                                  return n;
-                                })
-                              }
-                              className="flex w-full items-center gap-3 p-3 text-left"
-                            >
-                              <span className="grid size-9 place-items-center rounded-xl bg-hundida">
-                                <Monitor className="size-4" aria-hidden />
-                              </span>
-                              <span className="grid min-w-0 flex-1">
-                                <span className="truncate font-mono text-sm font-semibold">
-                                  {correoCuenta(c)}
-                                  {recomendado?.lugar.cuentaId === id && (
-                                    <span className="ml-2 rounded-full bg-marca/15 px-2 py-0.5 font-sans text-xs text-marca">
-                                      ★ Recomendado
-                                    </span>
-                                  )}
-                                </span>
-                                <span className="text-xs text-tinta-suave">
-                                  {c.plan ? `${c.plan} · ` : ''}
-                                  {c.facturaEn
-                                    ? `vence ${diaMes(c.facturaEn)}`
-                                    : 'sin fecha'} · {c.listaPerfiles.length}{' '}
-                                  {textos.lugares.toLowerCase()}
-                                </span>
-                              </span>
-                              <span className="rounded-full bg-exito/15 px-2 py-0.5 text-xs font-semibold text-exito">
-                                {nLibres} {nLibres === 1 ? 'libre' : 'libres'}
-                              </span>
-                              <ChevronDown
+                    {modo === 'completa' ? (
+                      <ul className="grid gap-2">
+                        {libres.map((l) => {
+                          const c = l.cuenta;
+                          const elegida = lugar?.cuentaId === c.id;
+                          return (
+                            <li key={c.id}>
+                              <button
+                                type="button"
+                                aria-pressed={elegida}
+                                aria-label={`Cuenta completa ${correoCuenta(c)}`}
+                                onClick={() => elegirLugar(l)}
                                 className={clsx(
-                                  'size-4 transition-transform',
-                                  abierta && 'rotate-180',
+                                  'flex w-full items-center gap-3 rounded-2xl border p-3 text-left',
+                                  elegida
+                                    ? 'border-marca bg-marca/10'
+                                    : recomendado?.lugar.cuentaId === c.id
+                                      ? 'border-marca/60 hover:border-cian'
+                                      : 'border-borde hover:border-cian',
                                 )}
-                                aria-hidden
-                              />
-                            </button>
-                            {abierta && (
-                              <div className="grid grid-cols-2 gap-2 px-3 pb-3 sm:grid-cols-3">
-                                {c.listaPerfiles.map((p) => {
-                                  const libre = libres.find((l) => l.perfilId === p.id);
-                                  const elegido = lugar?.perfilId === p.id;
-                                  const partes = (p.asignacion?.cliente.nombre ?? '').split(/\s+/);
-                                  return (
-                                    <button
-                                      key={p.id}
-                                      type="button"
-                                      disabled={!libre}
-                                      aria-pressed={elegido}
-                                      aria-label={
-                                        libre
-                                          ? `${textos.lugar} ${p.numero} libre de ${correoCuenta(c)}`
-                                          : undefined
-                                      }
-                                      onClick={() => libre && elegirLugar(libre)}
-                                      className={clsx(
-                                        'flex items-center gap-3 rounded-xl border px-3 py-2 text-left',
-                                        elegido
-                                          ? 'border-marca bg-marca/10'
-                                          : libre
-                                            ? 'border-borde-fuerte bg-elevada hover:border-cian'
-                                            : 'border-dashed border-borde opacity-60',
-                                      )}
-                                    >
-                                      <span
+                              >
+                                <span className="grid size-9 place-items-center rounded-xl bg-hundida">
+                                  <Star className="size-4" aria-hidden />
+                                </span>
+                                <span className="grid min-w-0 flex-1">
+                                  <span className="truncate font-mono text-sm font-semibold">
+                                    {correoCuenta(c)}
+                                    {recomendado?.lugar.cuentaId === c.id && (
+                                      <span className="ml-2 rounded-full bg-marca/15 px-2 py-0.5 font-sans text-xs text-marca">
+                                        ★ Recomendado
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="text-xs text-tinta-suave">
+                                    {c.plan ? `${c.plan} · ` : ''}
+                                    {c.facturaEn ? `vence ${diaMes(c.facturaEn)}` : 'sin fecha'}
+                                  </span>
+                                </span>
+                                <span className="rounded-full bg-exito/15 px-2 py-0.5 text-xs font-semibold text-exito">
+                                  {c.listaPerfiles.length} {textos.lugares.toLowerCase()}
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      <ul className="grid gap-2">
+                        {[...new Set(libres.map((l) => l.cuentaId))].map((id) => {
+                          const c = datos.cuentas.find((x) => x.id === id)!;
+                          const nLibres = libres.filter((l) => l.cuentaId === id).length;
+                          const abierta = abiertas.has(id);
+                          return (
+                            <li
+                              key={id}
+                              className={clsx(
+                                'rounded-2xl border',
+                                recomendado?.lugar.cuentaId === id
+                                  ? 'border-marca/60'
+                                  : 'border-borde',
+                              )}
+                            >
+                              <button
+                                type="button"
+                                aria-expanded={abierta}
+                                onClick={() =>
+                                  setAbiertas((s) => {
+                                    const n = new Set(s);
+                                    if (n.has(id)) n.delete(id);
+                                    else n.add(id);
+                                    return n;
+                                  })
+                                }
+                                className="flex w-full items-center gap-3 p-3 text-left"
+                              >
+                                <span className="grid size-9 place-items-center rounded-xl bg-hundida">
+                                  <Monitor className="size-4" aria-hidden />
+                                </span>
+                                <span className="grid min-w-0 flex-1">
+                                  <span className="truncate font-mono text-sm font-semibold">
+                                    {correoCuenta(c)}
+                                    {recomendado?.lugar.cuentaId === id && (
+                                      <span className="ml-2 rounded-full bg-marca/15 px-2 py-0.5 font-sans text-xs text-marca">
+                                        ★ Recomendado
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="text-xs text-tinta-suave">
+                                    {c.plan ? `${c.plan} · ` : ''}
+                                    {c.facturaEn
+                                      ? `vence ${diaMes(c.facturaEn)}`
+                                      : 'sin fecha'} · {c.listaPerfiles.length}{' '}
+                                    {textos.lugares.toLowerCase()}
+                                  </span>
+                                </span>
+                                <span className="rounded-full bg-exito/15 px-2 py-0.5 text-xs font-semibold text-exito">
+                                  {nLibres} {nLibres === 1 ? 'libre' : 'libres'}
+                                </span>
+                                <ChevronDown
+                                  className={clsx(
+                                    'size-4 transition-transform',
+                                    abierta && 'rotate-180',
+                                  )}
+                                  aria-hidden
+                                />
+                              </button>
+                              {abierta && (
+                                <div className="grid grid-cols-2 gap-2 px-3 pb-3 sm:grid-cols-3">
+                                  {c.listaPerfiles.map((p) => {
+                                    const libre = libres.find((l) => l.perfilId === p.id);
+                                    const elegido = lugar?.perfilId === p.id;
+                                    const partes = (p.asignacion?.cliente.nombre ?? '').split(
+                                      /\s+/,
+                                    );
+                                    return (
+                                      <button
+                                        key={p.id}
+                                        type="button"
+                                        disabled={!libre}
+                                        aria-pressed={elegido}
+                                        aria-label={
+                                          libre
+                                            ? `${textos.lugar} ${p.numero} libre de ${correoCuenta(c)}`
+                                            : undefined
+                                        }
+                                        onClick={() => libre && elegirLugar(libre)}
                                         className={clsx(
-                                          'grid size-8 shrink-0 place-items-center rounded-lg text-sm font-bold',
-                                          libre ? 'bg-exito/20 text-exito' : 'bg-hundida',
+                                          'flex items-center gap-3 rounded-xl border px-3 py-2 text-left',
+                                          elegido
+                                            ? 'border-marca bg-marca/10'
+                                            : libre
+                                              ? 'border-borde-fuerte bg-elevada hover:border-cian'
+                                              : 'border-dashed border-borde opacity-60',
                                         )}
                                       >
-                                        {p.numero}
-                                      </span>
-                                      <span className="grid min-w-0 text-sm">
-                                        {libre ? (
-                                          <>
-                                            <span className="font-semibold">Libre</span>
-                                            <span className="text-xs text-tinta-tenue">
-                                              {esTitular(datos.tipo, p.numero)
-                                                ? 'Titular'
-                                                : p.tienePin
-                                                  ? 'Con PIN'
-                                                  : textos.usaPin
-                                                    ? 'Sin PIN'
-                                                    : textos.lugar}
-                                            </span>
-                                          </>
-                                        ) : (
-                                          <>
-                                            <span className="truncate font-medium">
-                                              {p.asignacion
-                                                ? partes[0]
-                                                : p.estado === 'respaldo'
-                                                  ? 'Respaldo'
-                                                  : 'Bloqueado'}
-                                            </span>
-                                            <span className="truncate text-xs text-tinta-tenue">
-                                              {partes.slice(1).join(' ')}
-                                            </span>
-                                          </>
-                                        )}
-                                      </span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
+                                        <span
+                                          className={clsx(
+                                            'grid size-8 shrink-0 place-items-center rounded-lg text-sm font-bold',
+                                            libre ? 'bg-exito/20 text-exito' : 'bg-hundida',
+                                          )}
+                                        >
+                                          {p.numero}
+                                        </span>
+                                        <span className="grid min-w-0 text-sm">
+                                          {libre ? (
+                                            <>
+                                              <span className="font-semibold">Libre</span>
+                                              <span className="text-xs text-tinta-tenue">
+                                                {esTitular(datos.tipo, p.numero)
+                                                  ? 'Titular'
+                                                  : p.tienePin
+                                                    ? 'Con PIN'
+                                                    : textos.usaPin
+                                                      ? 'Sin PIN'
+                                                      : textos.lugar}
+                                              </span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <span className="truncate font-medium">
+                                                {p.asignacion
+                                                  ? partes[0]
+                                                  : p.estado === 'respaldo'
+                                                    ? 'Respaldo'
+                                                    : 'Bloqueado'}
+                                              </span>
+                                              <span className="truncate text-xs text-tinta-tenue">
+                                                {partes.slice(1).join(' ')}
+                                              </span>
+                                            </>
+                                          )}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
                     {modo === 'plan' && lugar && (
                       <div className="grid gap-2 rounded-2xl border border-borde p-3">
                         <p className="text-xs font-bold tracking-wide text-marca uppercase">
@@ -991,7 +1066,14 @@ export function AgregarCliente({
                   </div>
                   {modo !== 'correo_cliente' && perfilElegido && (
                     <dl className="grid grid-cols-[5rem_1fr_6rem] gap-2 text-sm">
-                      <Dato etiqueta={textos.lugar} valor={String(perfilElegido.numero)} />
+                      <Dato
+                        etiqueta={modo === 'completa' ? textos.lugares : textos.lugar}
+                        valor={
+                          modo === 'completa'
+                            ? `Todos (${cuentaElegida?.listaPerfiles.length ?? 0})`
+                            : String(perfilElegido.numero)
+                        }
+                      />
                       <Dato
                         etiqueta="Contraseña"
                         valor={
@@ -1003,7 +1085,11 @@ export function AgregarCliente({
                       />
                       <Dato
                         etiqueta="PIN"
-                        valor={textos.usaPin ? (credPerfil?.pin ?? '—') : 'No aplica'}
+                        valor={
+                          textos.usaPin && modo !== 'completa'
+                            ? (credPerfil?.pin ?? '—')
+                            : 'No aplica'
+                        }
                         mono
                       />
                     </dl>
@@ -1251,7 +1337,9 @@ export function AgregarCliente({
                     <span className="font-semibold">
                       {modo === 'perfil'
                         ? `Precio del ${textos.lugar.toLowerCase()}`
-                        : 'Precio del servicio'}
+                        : modo === 'completa'
+                          ? 'Precio de la cuenta completa'
+                          : 'Precio del servicio'}
                     </span>
                     <span className="flex items-center gap-2 text-tinta-tenue">
                       {monedas.length > 1 && (
@@ -1297,6 +1385,12 @@ export function AgregarCliente({
                     >
                       Precio de siempre <strong>{formatearMonto(precioSiempre, moneda)}</strong>
                     </button>
+                  )}
+                  {modo === 'completa' && cuentaElegida && (
+                    <p className="text-xs text-tinta-tenue">
+                      Es el precio de toda la cuenta ({cuentaElegida.listaPerfiles.length}{' '}
+                      {textos.lugares.toLowerCase()}) y entra como una sola venta.
+                    </p>
                   )}
                   {campos.precio && <p className="text-xs text-peligro">{campos.precio}</p>}
                 </div>
