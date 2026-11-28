@@ -287,7 +287,7 @@ export interface SuscripcionConLugar extends SuscripcionPublica {
 /**
  * Cobros → Vencimientos y Cortes (como en el Gestor), por día de Caracas.
  * Vencimientos: vencen hoy y mañana. Los de hoy pasan a Cortes a la hora de
- * corte (21:00 de Caracas). Cortes: vencidos que todavía ocupan un perfil o cupo.
+ * corte (22:00 de Caracas). Cortes: vencidos que todavía ocupan un perfil o cupo.
  */
 export interface VencimientosCortes {
   /** Hora de Caracas en que los que vencen hoy pasan a Cortes. */

@@ -63,7 +63,7 @@ export const REGLAS_COBRO = {
    * Hora de Caracas (0–23) en que los que vencen hoy pasan de «Vencimientos»
    * a «Cortes» en Cobros, como en el Gestor.
    */
-  horaCorte: 21,
+  horaCorte: 22,
   /** Suscripciones pendientes de pago que un cliente puede tener a la vez. */
   pendientesPorCliente: 3,
   /** Planes distintos que caben en un pedido del carrito. */

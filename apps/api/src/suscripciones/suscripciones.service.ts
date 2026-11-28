@@ -220,7 +220,7 @@ export class SuscripcionesService {
   /**
    * Cobros → Vencimientos y Cortes, con las reglas del Gestor (día de Caracas):
    * - Vencimientos: vencen hoy y mañana. Los de hoy se quedan aquí hasta la
-   *   hora de corte (21:00) y después pasan a Cortes.
+   *   hora de corte (22:00) y después pasan a Cortes.
    * - Cortes: ya vencidos (o que vencen hoy, pasada la hora de corte) que
    *   todavía ocupan un perfil o cupo. Al cortarlos el lugar queda libre y
    *   salen de la lista; si renuevan, su fecha avanza y también salen.
@@ -310,9 +310,12 @@ export class SuscripcionesService {
           ])
         : [],
     );
-    /** El cobro cuenta para este vencimiento si fue desde una semana antes de la fecha. */
+    /**
+     * «Cobrado» vale solo el mismo día (hora de Venezuela): al día siguiente se
+     * desmarca y vuelve a salir «Cobrar» para escribirle otra vez.
+     */
     const cobroDe = (f: Fila) =>
-      f.cobradoEn && (!f.venceEn || f.cobradoEn.getTime() >= f.venceEn.getTime() - 7 * DIA_MS)
+      f.cobradoEn && f.cobradoEn.getTime() >= dia(0).getTime()
         ? {
             en: f.cobradoEn.toISOString(),
             por: f.cobradoPorId ? (nombres.get(f.cobradoPorId)?.nombre ?? null) : null,

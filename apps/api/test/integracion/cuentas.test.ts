@@ -1062,7 +1062,7 @@ describe('Cobros: vencimientos y cortes', () => {
 
     const lista = await e.operador.n.get('/suscripciones/vencimientos-cortes');
     expect(lista.estado).toBe(200);
-    expect(lista.cuerpo.horaCorte).toBe(21);
+    expect(lista.cuerpo.horaCorte).toBe(22);
     const ids = (l: { id: string }[]) => l.map((s) => s.id).sort();
     expect(ids(lista.cuerpo.cortes)).toEqual(subs.slice(1).sort());
     expect(lista.cuerpo.cortes[0].lugar).toMatchObject({
@@ -1091,6 +1091,13 @@ describe('Cobros: vencimientos y cortes', () => {
     const marcada = conCobro.cuerpo.cortes.find((s: { id: string }) => s.id === subs[1]);
     expect(marcada.cobro).toMatchObject({ en: otraVez.cuerpo.cobradoEn });
     expect(typeof marcada.cobro.por).toBe('string');
+    // Al día siguiente (hora de Venezuela) se desmarca para volver a cobrarle.
+    await ctx.prisma.suscripcion.update({
+      where: { id: subs[1] },
+      data: { cobradoEn: new Date(Date.now() - 2 * DIA) },
+    });
+    const otroDia = await e.operador.n.get('/suscripciones/vencimientos-cortes');
+    expect(otroDia.cuerpo.cortes.find((s: { id: string }) => s.id === subs[1]).cobro).toBeNull();
     expect(
       await ctx.prisma.auditoria.count({
         where: { accion: 'suscripcion.cobrada', entidadId: subs[1] },
