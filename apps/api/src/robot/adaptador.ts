@@ -1,4 +1,4 @@
-import type { PerfilWeb, PlataformaRobot } from '@nv/shared';
+import type { DiagnosticoRobot, PerfilWeb, PlataformaRobot } from '@nv/shared';
 import type { Navegante } from './navegante.js';
 
 /** Lo que el robot sabe de la cuenta en la que trabaja. */
@@ -14,6 +14,8 @@ export interface PaginasCuenta {
   textoCuenta: string;
   perfiles: PerfilWeb[] | null;
   dispositivos: number | null;
+  /** Lo que vio en la página de la suscripción (para «Lo que vio»). */
+  vista?: DiagnosticoRobot | null;
 }
 
 /**
