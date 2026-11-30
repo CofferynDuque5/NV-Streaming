@@ -20,6 +20,11 @@ export interface PedidoSpotify {
   sesion: string | null;
   /** Busca en los buzones el código que Spotify mandó desde `desde`. null si no llegó. */
   pedirCodigo: (desde: Date) => Promise<string | null>;
+  /**
+   * Proxy y país a usar (SPOTIFY_PROXY / SPOTIFY_PROXY_PAIS). El guardado en el panel
+   * manda sobre el del .env del servidor. Sin esto se leen las variables del servidor.
+   */
+  entorno?: NodeJS.ProcessEnv;
 }
 
 export interface PaginasSpotify {
@@ -64,24 +69,55 @@ export function proxySpotify(
   entorno: NodeJS.ProcessEnv = process.env,
   sesion: string = randomBytes(4).toString('hex'),
 ): BrowserContextOptions['proxy'] | null {
-  const crudo = entorno['SPOTIFY_PROXY']?.trim();
+  const u = leerProxy(entorno['SPOTIFY_PROXY']);
+  if (!u) return null;
+  let usuario = u.usuario;
+  let clave = u.clave;
+  const pais = entorno['SPOTIFY_PROXY_PAIS']?.trim().toLowerCase();
+  const conPais = Boolean(pais && /^[a-z]{2}$/.test(pais));
+  if (/iproyal/i.test(u.host) && clave) {
+    if (conPais && !/_country-/i.test(clave)) clave += `_country-${pais}`;
+    if (!/_session-/i.test(clave)) clave += `_session-${sesion}_lifetime-30m`;
+  }
+  // DataImpulse: el país va en el usuario («usuario__cr.in»). La IP fija la da el puerto
+  // (10000 en adelante); el 823 cambia de IP en cada pedido.
+  if (/dataimpulse/i.test(u.host) && usuario && conPais && !/__cr\./i.test(usuario)) {
+    usuario += `__cr.${pais}`;
+  }
+  return {
+    server: `${u.protocolo}//${u.host}`,
+    ...(usuario ? { username: usuario } : {}),
+    ...(clave ? { password: clave } : {}),
+  };
+}
+
+/**
+ * Lee la dirección del proxy: «http://usuario:clave@host:puerto», «host:puerto» o
+ * «host:puerto:usuario:clave» (como la copian algunos paneles). null si no se entiende.
+ */
+export function leerProxy(
+  texto: string | undefined,
+): { protocolo: string; host: string; usuario: string; clave: string } | null {
+  const crudo = texto?.trim();
   if (!crudo) return null;
+  const partes = crudo.split(':');
+  if (!/^[a-z0-9]+:\/\//i.test(crudo) && !crudo.includes('@') && partes.length === 4) {
+    const [h, puerto, usuario, clave] = partes as [string, string, string, string];
+    if (!/^\d+$/.test(puerto)) return null;
+    return { protocolo: 'http:', host: `${h}:${puerto}`, usuario, clave };
+  }
   let u: URL;
   try {
     u = new URL(/^[a-z0-9]+:\/\//i.test(crudo) ? crudo : `http://${crudo}`);
   } catch {
     return null;
   }
-  let clave = decodeURIComponent(u.password);
-  if (/iproyal/i.test(u.hostname) && clave) {
-    const pais = entorno['SPOTIFY_PROXY_PAIS']?.trim().toLowerCase();
-    if (pais && /^[a-z]{2}$/.test(pais) && !/_country-/i.test(clave)) clave += `_country-${pais}`;
-    if (!/_session-/i.test(clave)) clave += `_session-${sesion}_lifetime-30m`;
-  }
+  if (!u.hostname) return null;
   return {
-    server: `${u.protocol}//${u.host}`,
-    ...(u.username ? { username: decodeURIComponent(u.username) } : {}),
-    ...(clave ? { password: clave } : {}),
+    protocolo: u.protocol,
+    host: u.host,
+    usuario: decodeURIComponent(u.username),
+    clave: decodeURIComponent(u.password),
   };
 }
 
@@ -242,6 +278,43 @@ export class RobotSpotify {
 
   constructor(@Inject(RobotProveedor) private readonly base: RobotProveedor) {}
 
+  /** Dónde se pregunta la IP de salida al probar el proxy (en las pruebas, un sitio falso). */
+  urlIp = 'https://ipinfo.io/json';
+
+  /**
+   * Sale por el proxy y pregunta la IP con la que se ve, sin entrar a Spotify.
+   * Los errores no llevan la dirección del proxy (tiene la clave).
+   */
+  probarProxy(entorno: NodeJS.ProcessEnv): Promise<{ ip: string | null; pais: string | null }> {
+    return this.base.usarNavegador(async (navegador) => {
+      const proxy = proxySpotify(entorno);
+      if (!proxy) throw new ErrorSpotify('NAVEGADOR', 'No hay proxy guardado.');
+      const ctx = await navegador.newContext({ proxy });
+      try {
+        const page = await ctx.newPage();
+        const r = await page.goto(this.urlIp, { timeout: 30_000 }).catch(() => null);
+        if (!r || !r.ok()) {
+          throw new ErrorSpotify(
+            'NAVEGADOR',
+            'El proxy no respondió. Revisa la dirección, el usuario, la clave y que tengas saldo.',
+          );
+        }
+        let datos: { ip?: unknown; country?: unknown } = {};
+        try {
+          datos = JSON.parse(await page.innerText('body')) as typeof datos;
+        } catch {
+          datos = {};
+        }
+        return {
+          ip: typeof datos.ip === 'string' ? datos.ip.slice(0, 60) : null,
+          pais: typeof datos.country === 'string' ? datos.country.slice(0, 2).toLowerCase() : null,
+        };
+      } finally {
+        await ctx.close().catch(() => undefined);
+      }
+    });
+  }
+
   /** Entra (o reusa la sesión) y copia las páginas de la cuenta y del plan. Un pedido a la vez. */
   revisar(p: PedidoSpotify): Promise<PaginasSpotify> {
     return this.base.usarNavegador((n) => this.revisarCon(n, p));
@@ -256,12 +329,12 @@ export class RobotSpotify {
     }
     let ctx;
     try {
-      const proxy = proxySpotify();
+      const proxy = proxySpotify(p.entorno);
       ctx = await navegador.newContext({
         ...(proxy ? { proxy } : {}),
         storageState: estado,
         locale: 'es-419',
-        timezoneId: zonaSpotify(),
+        timezoneId: zonaSpotify(p.entorno),
         viewport: { width: 1366, height: 768 },
         extraHTTPHeaders: { 'Accept-Language': 'es-419,es;q=0.9,en;q=0.6' },
         userAgent:

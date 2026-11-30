@@ -315,3 +315,36 @@ export const pegarSesionSpotifySchema = z.object({
     ),
 });
 export type PegarSesionSpotifyEntrada = z.infer<typeof pegarSesionSpotifySchema>;
+
+/**
+ * Proxy residencial del robot de Spotify, guardado desde el panel.
+ * `proxy`: «http://usuario:clave@host:puerto» (o «host:puerto:usuario:clave», como lo
+ * dan algunos paneles). Vacío o ausente = se conserva el que ya está guardado.
+ */
+export const proxySpotifySchema = z.object({
+  proxy: z.string().trim().max(1500, 'La dirección del proxy es demasiado larga.').optional(),
+  pais: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^([a-z]{2})?$/, 'El país son 2 letras, por ejemplo «in» o «ve».')
+    .optional(),
+});
+export type ProxySpotifyEntrada = z.infer<typeof proxySpotifySchema>;
+
+/** Lo que el panel ve del proxy: nunca la clave. */
+export interface ProxySpotifyPublico {
+  /** «panel» si se guardó desde la web, «servidor» si viene del .env, o null si no hay. */
+  origen: 'panel' | 'servidor' | null;
+  pista: string | null;
+  pais: string | null;
+  actualizadoEn: string | null;
+}
+
+/** Resultado de probar el proxy: la IP con la que sale el robot. */
+export interface PruebaProxySpotify {
+  ok: boolean;
+  ip: string | null;
+  pais: string | null;
+  error: string | null;
+}
