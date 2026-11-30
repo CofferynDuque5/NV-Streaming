@@ -279,7 +279,10 @@ describe('gestión automática de Disney+', () => {
       ]),
     );
 
-    const auditoria = JSON.stringify(await ctx.prisma.auditoria.findMany());
+    // Sin los identificadores al azar (un UUID puede traer «4321» por casualidad).
+    const auditoria = JSON.stringify(
+      await ctx.prisma.auditoria.findMany({ select: { accion: true, antes: true, despues: true } }),
+    ).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '');
     expect(auditoria).toContain('robot.tarea_pedida');
     expect(auditoria).toContain('cuenta.clave_cambiada_robot');
     expect(auditoria).not.toContain('Nueva-Disney-77');
