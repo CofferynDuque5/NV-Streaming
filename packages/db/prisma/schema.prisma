@@ -2295,6 +2295,8 @@ model CuentaServicio {
   perfiles        PerfilCuenta[]
   pagos           PagoCuentaServicio[]
   revisionSpotify RevisionSpotify?
+  tareasRobot     TareaRobot[]
+  sesionRobot     SesionRobot?
   accionesSpotify AccionSpotify[]
 
   @@index([servicioId, estado])
@@ -2677,4 +2679,63 @@ model ConfigSpotify {
   actualizadoEn    DateTime @updatedAt @map("actualizado_en") @db.Timestamptz(3)
 
   @@map("config_spotify")
+}
+
+/// Trabajo que el robot hace en una cuenta de Disney+ o Prime Video (revisar, cambiar la
+/// contraseña, sacar dispositivos, perfiles y PIN). Uno a la vez, solo cuando alguien lo pide.
+model TareaRobot {
+  id            String    @id @default(uuid()) @db.Uuid
+  cuentaId      String    @map("cuenta_id") @db.Uuid
+  /// disney | prime
+  plataforma    String    @db.VarChar(20)
+  /// revisar | cambiar_clave | cerrar_sesiones | crear_perfil | editar_perfil | borrar_perfil | poner_pin | quitar_pin
+  tipo          String    @db.VarChar(30)
+  /// Lo que hace falta para el cambio (clave nueva, PIN, nombres), cifrado (contexto "robot:<id>:datos").
+  datosCifrados String?   @map("datos_cifrados")
+  /// Resumen sin claves ni PIN, para la lista: «Ana → Ana TV».
+  detalle       String?   @db.VarChar(160)
+  /// Perfil del panel que se actualiza si el cambio sale bien.
+  perfilId      String?   @map("perfil_id") @db.Uuid
+  /// en_cola | trabajando | esperando_ayuda | lista | error | cancelada
+  estado        String    @default("en_cola") @db.VarChar(20)
+  /// Lo que leyó el robot (sin claves): situación, plan, vencimiento, perfiles.
+  lectura       Json?
+  fechaAplicada Boolean   @default(false) @map("fecha_aplicada")
+  fechaAnterior DateTime? @map("fecha_anterior") @db.Date
+  mensaje       String?   @db.VarChar(300)
+  /// Lo que vio el navegador (textos con correos y números tapados), para ajustar el robot.
+  diagnostico   Json?
+  pedidaPorId   String?   @map("pedida_por_id") @db.Uuid
+  creadoEn      DateTime  @default(now()) @map("creado_en") @db.Timestamptz(3)
+  actualizadoEn DateTime  @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+  terminadaEn   DateTime? @map("terminada_en") @db.Timestamptz(3)
+
+  cuenta CuentaServicio @relation(fields: [cuentaId], references: [id], onDelete: Cascade)
+
+  @@index([estado, creadoEn])
+  @@index([cuentaId, creadoEn])
+  @@map("tareas_robot")
+}
+
+/// Cookies de la sesión del robot en una cuenta de Disney+ o Prime Video, cifradas
+/// (contexto "robot:<cuentaId>:sesion"). Así no tiene que iniciar sesión cada vez.
+model SesionRobot {
+  cuentaId      String   @id @map("cuenta_id") @db.Uuid
+  plataforma    String   @db.VarChar(20)
+  sesionCifrada String   @map("sesion_cifrada")
+  actualizadoEn DateTime @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  cuenta CuentaServicio @relation(fields: [cuentaId], references: [id], onDelete: Cascade)
+
+  @@map("sesiones_robot")
+}
+
+/// País de las IP del proxy por plataforma (el proxy es el mismo del robot de Spotify).
+model ConfigRobot {
+  plataforma       String   @id @db.VarChar(20)
+  pais             String?  @db.VarChar(2)
+  actualizadoPorId String?  @map("actualizado_por_id") @db.Uuid
+  actualizadoEn    DateTime @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  @@map("config_robot")
 }

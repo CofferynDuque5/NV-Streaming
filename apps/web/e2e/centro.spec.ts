@@ -64,9 +64,9 @@ test('administración: colas reales, cifras, módulos con buscador y por área, 
   await expect(page.getByText('Suscripciones por estado')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Actividad reciente' })).toBeVisible();
 
-  // Módulos: los 21 del rol, búsqueda sin tildes y chips por grupo con su cuenta.
-  await expect(page.getByText('21 módulos para tu rol')).toBeVisible();
-  await expect(modulos(page)).toHaveCount(21);
+  // Módulos: los 22 del rol, búsqueda sin tildes y chips por grupo con su cuenta.
+  await expect(page.getByText('22 módulos para tu rol')).toBeVisible();
+  await expect(modulos(page)).toHaveCount(22);
   await page.getByLabel('Buscar módulo').fill('tasa');
   await expect(modulos(page)).toHaveCount(1);
   await expect(modulos(page).first()).toContainText('Monedas y cobro');
@@ -74,7 +74,7 @@ test('administración: colas reales, cifras, módulos con buscador y por área, 
   await expect(page.getByText('Ningún módulo coincide.')).toBeVisible();
   await page.getByRole('button', { name: 'Limpiar búsqueda' }).click();
   // Los módulos se agrupan por área, como en el menú.
-  await expect(modulos(page)).toHaveCount(21);
+  await expect(modulos(page)).toHaveCount(22);
   await expect(
     page.locator('#modulos').getByRole('region', { name: 'Sistema' }).getByRole('listitem'),
   ).toHaveCount(4);
@@ -110,10 +110,10 @@ test('administración: colas reales, cifras, módulos con buscador y por área, 
   await expect(page).toHaveURL(/\/admin\/cobros$/);
 });
 
-test('operación: sus 16 módulos, sin auditoría ni actividad', async ({ page }) => {
+test('operación: sus 17 módulos, sin auditoría ni actividad', async ({ page }) => {
   await entrar(page, 'operador@nv.test');
-  await expect(page.getByText('16 módulos para tu rol')).toBeVisible();
-  await expect(modulos(page)).toHaveCount(16);
+  await expect(page.getByText('17 módulos para tu rol')).toBeVisible();
+  await expect(modulos(page)).toHaveCount(17);
   await expect(page.getByRole('region', { name: 'Actividad reciente' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /^Auditoría/ })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /^Tarjetas y códigos para vender/ })).toHaveCount(0);

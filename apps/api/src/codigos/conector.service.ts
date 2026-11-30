@@ -442,6 +442,41 @@ export class ConectorCodigosService {
     return accionesDelProveedor(conector, cuenta);
   }
 
+  /**
+   * Código de acceso del proveedor para una cuenta suya (lo usa el robot de Gestión
+   * automática cuando la plataforma pide un código). null si la cuenta no es del
+   * proveedor, el conector no está activo o no mostró ningún código.
+   */
+  async codigoParaRobot(cuentaId: string): Promise<string | null> {
+    const c = await this.fila();
+    if (!c?.activo) return null;
+    const cuenta = await this.prisma.cuentaServicio.findUnique({
+      where: { id: cuentaId },
+      select: {
+        id: true,
+        proveedor: true,
+        usuarioCifrado: true,
+        servicio: { select: { nombre: true } },
+      },
+    });
+    if (!cuenta || !esDelProveedor(cuenta.proveedor, c.marcaProveedor)) return null;
+    const plataforma = plataformaProveedor(cuenta.servicio.nombre);
+    if (!plataforma) return null;
+    const botones = ACCIONES_POR_PLATAFORMA[plataforma];
+    const accion = botones.includes('sobre') ? 'sobre' : botones.includes('code6') ? 'code6' : null;
+    if (!accion) return null;
+    const correo = this.cifrador
+      .descifrar(cuenta.usuarioCifrado, contextoUsuario(cuenta.id))
+      .trim()
+      .toLowerCase();
+    try {
+      const r = await this.pulsar(c, correo, plataforma, accion);
+      return r.codigo;
+    } catch {
+      return null;
+    }
+  }
+
   /** El cliente pulsa un botón del proveedor para su propio perfil. */
   pedirMio(
     auth: ContextoAuth,

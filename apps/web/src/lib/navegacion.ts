@@ -151,7 +151,9 @@ export type ModuloEquipo =
   | 'devoluciones'
   | 'por-pagar'
   | 'caidas'
-  | 'spotify';
+  | 'spotify'
+  | 'disney'
+  | 'prime';
 
 export type GrupoEquipo = 'atender' | 'ventas' | 'tienda' | 'sistema';
 
@@ -225,6 +227,37 @@ export const MODULOS_EQUIPO: ModuloInfo[] = [
     color: '#a855f7',
     href: '/admin/revendedores',
     permiso: 'revendedores.ver',
+  },
+  {
+    // La sección «Gestión automática»: su primera pestaña es Spotify.
+    clave: 'spotify',
+    grupo: 'atender',
+    nombre: 'Gestión automática',
+    descripcion:
+      'El robot revisa y cambia tus cuentas de Spotify, Disney+ y Prime Video: vencimiento, contraseña, dispositivos, perfiles y PIN',
+    color: '#1db954',
+    href: '/admin/gestion-automatica/spotify',
+    permiso: 'codigos.consultar',
+  },
+  {
+    clave: 'disney',
+    grupo: 'atender',
+    nombre: 'Gestión automática de Disney+',
+    descripcion: 'Revisar cuentas, cambiar contraseña, sacar dispositivos, perfiles y PIN',
+    color: '#3b82f6',
+    href: '/admin/gestion-automatica/disney',
+    permiso: 'cuentas.ver',
+    dentroDe: 'spotify',
+  },
+  {
+    clave: 'prime',
+    grupo: 'atender',
+    nombre: 'Gestión automática de Prime Video',
+    descripcion: 'Revisar cuentas, cambiar contraseña, sacar dispositivos, perfiles y PIN',
+    color: '#00a8e1',
+    href: '/admin/gestion-automatica/prime',
+    permiso: 'cuentas.ver',
+    dentroDe: 'spotify',
   },
   {
     clave: 'asistente',
@@ -371,16 +404,6 @@ export const MODULOS_EQUIPO: ModuloInfo[] = [
     permiso: 'codigos.consultar',
   },
   {
-    clave: 'spotify',
-    grupo: 'tienda',
-    nombre: 'Revisión de Spotify',
-    descripcion: 'Vencimiento, pago fallido y cupos libres de tus cuentas Spotify principales',
-    color: '#1db954',
-    href: '/admin/codigos/spotify',
-    permiso: 'codigos.consultar',
-    dentroDe: 'codigos',
-  },
-  {
     clave: 'inventario',
     grupo: 'tienda',
     nombre: 'Tarjetas y códigos para vender',
@@ -492,6 +515,9 @@ export function pestanasSecciones(
     'por-pagar': 'Por pagar',
     pasarelas: 'Pagos en línea',
     finanzas: 'Monedas y métodos',
+    spotify: 'Spotify',
+    disney: 'Disney+',
+    prime: 'Prime Video',
   };
   return mios
     .filter((m) => !m.dentroDe)
