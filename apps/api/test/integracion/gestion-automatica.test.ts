@@ -237,7 +237,10 @@ describe('gestión automática de Disney+', () => {
     await esperarFin();
 
     const tareas = await ctx.prisma.tareaRobot.findMany({ orderBy: { creadoEn: 'asc' } });
-    expect(tareas.map((t) => [t.tipo, t.estado])).toEqual([
+    expect(
+      tareas.map((t) => [t.tipo, t.estado]),
+      JSON.stringify(tareas.map((t) => [t.tipo, t.mensaje, t.creadoEn])),
+    ).toEqual([
       ['cambiar_clave', 'lista'],
       ['cerrar_sesiones', 'lista'],
       ['editar_perfil', 'lista'],

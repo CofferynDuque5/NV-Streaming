@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type { Prisma, PrismaClient, TareaRobot } from '@nv/db';
 import {
@@ -346,22 +346,22 @@ export class GestionAutomaticaService implements OnModuleInit {
     if (e.tipo === 'poner_pin') datos.pin = e.pin;
     if ('nombre' in e) datos.nombre = e.nombre;
     if ('nombreWeb' in e) datos.nombreWeb = e.nombreWeb;
-    const t = await this.prisma.tareaRobot.create({
+    // La tarea nace con sus datos cifrados: si la cola ya está corriendo, no la toma a medias.
+    const id = randomUUID();
+    await this.prisma.tareaRobot.create({
       data: {
+        id,
         cuentaId,
         plataforma,
         tipo: e.tipo,
         detalle: detalleDe(e),
         perfilId,
         pedidaPorId: auth.usuario.id,
+        datosCifrados: Object.keys(datos).length
+          ? this.cifrador.cifrar(JSON.stringify(datos), ctxDatos(id))
+          : null,
       },
     });
-    if (Object.keys(datos).length) {
-      await this.prisma.tareaRobot.update({
-        where: { id: t.id },
-        data: { datosCifrados: this.cifrador.cifrar(JSON.stringify(datos), ctxDatos(t.id)) },
-      });
-    }
     await this.auditoria.registrar({
       actorId: auth.usuario.id,
       accion: 'robot.tarea_pedida',
