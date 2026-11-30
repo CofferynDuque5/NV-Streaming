@@ -1,11 +1,4 @@
-import {
-  ConflictException,
-  Inject,
-  Injectable,
-  Logger,
-  NotFoundException,
-  type OnModuleInit,
-} from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type { AccionSpotify, Prisma, PrismaClient, RevisionSpotify } from '@nv/db';
 import {
   type AccionSpotifyEntrada,
@@ -25,6 +18,7 @@ import {
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
 import { Cifrador } from '../comun/cripto.js';
+import { ErrorApp } from '../comun/errores.js';
 import { iso } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
 import { encolarAvisoDatos } from '../cuentas/aviso-datos.js';
@@ -137,17 +131,14 @@ export class RevisionSpotifyService implements OnModuleInit {
     const actual = await this.prisma.configSpotify.findUnique({ where: { id: 1 } });
     const nuevo = e.proxy?.trim();
     if (!nuevo && !actual) {
-      throw new ConflictException({
-        codigo: 'PROXY_REQUERIDO',
-        mensaje: 'Pega la dirección del proxy.',
-      });
+      throw new ErrorApp(409, 'PROXY_REQUERIDO', 'Pega la dirección del proxy.');
     }
     if (nuevo && !leerProxy(nuevo)) {
-      throw new ConflictException({
-        codigo: 'PROXY_INVALIDO',
-        mensaje:
-          'No se entiende la dirección. Usa http://usuario:clave@host:puerto o host:puerto:usuario:clave.',
-      });
+      throw new ErrorApp(
+        409,
+        'PROXY_INVALIDO',
+        'No se entiende la dirección. Usa http://usuario:clave@host:puerto o host:puerto:usuario:clave.',
+      );
     }
     const pais = e.pais === undefined ? (actual?.pais ?? null) : e.pais || null;
     const datos = {
@@ -341,17 +332,19 @@ export class RevisionSpotifyService implements OnModuleInit {
   ) {
     const cuenta = (await this.cuentasDelDominio()).find((c) => c.id === cuentaId);
     if (!cuenta) {
-      throw new NotFoundException({
-        codigo: 'CUENTA_NO_ENCONTRADA',
-        mensaje: `Esa cuenta no es una Spotify con correo @${dominioSpotify()}.`,
-      });
+      throw new ErrorApp(
+        404,
+        'CUENTA_NO_ENCONTRADA',
+        `Esa cuenta no es una Spotify con correo @${dominioSpotify()}.`,
+      );
     }
     const actual = cuenta.revisionSpotify;
     if (actual && ACTIVOS_REVISION.includes(actual.estado)) {
-      throw new ConflictException({
-        codigo: 'REVISION_EN_CURSO',
-        mensaje: 'Esa cuenta se está revisando. Espera a que termine.',
-      });
+      throw new ErrorApp(
+        409,
+        'REVISION_EN_CURSO',
+        'Esa cuenta se está revisando. Espera a que termine.',
+      );
     }
     const unAnio = Math.floor(Date.now() / 1000) + 365 * 24 * 3600;
     const estado = {
@@ -399,19 +392,21 @@ export class RevisionSpotifyService implements OnModuleInit {
   ) {
     const cuenta = (await this.cuentasDelDominio()).find((c) => c.id === cuentaId);
     if (!cuenta) {
-      throw new NotFoundException({
-        codigo: 'CUENTA_NO_ENCONTRADA',
-        mensaje: `Esa cuenta no es una Spotify con correo @${dominioSpotify()}.`,
-      });
+      throw new ErrorApp(
+        404,
+        'CUENTA_NO_ENCONTRADA',
+        `Esa cuenta no es una Spotify con correo @${dominioSpotify()}.`,
+      );
     }
     if (
       ACTIVOS_REVISION.includes(cuenta.revisionSpotify?.estado ?? '') ||
       ACTIVOS_ACCION.includes(cuenta.accionesSpotify[0]?.estado ?? '')
     ) {
-      throw new ConflictException({
-        codigo: 'CUENTA_OCUPADA',
-        mensaje: 'El robot ya está trabajando en esa cuenta. Espera a que termine.',
-      });
+      throw new ErrorApp(
+        409,
+        'CUENTA_OCUPADA',
+        'El robot ya está trabajando en esa cuenta. Espera a que termine.',
+      );
     }
     const accion = await this.prisma.accionSpotify.create({
       data: { cuentaId, tipo: e.tipo, estado: 'en_cola', pedidaPorId: auth.usuario.id },
@@ -442,10 +437,11 @@ export class RevisionSpotifyService implements OnModuleInit {
   async aplicarClaveNueva(auth: ContextoAuth, accionId: string, cliente: InfoCliente) {
     const a = await this.prisma.accionSpotify.findUnique({ where: { id: accionId } });
     if (!a || a.tipo !== 'cambiar_clave' || !a.claveNuevaCifrada || a.estado !== 'error') {
-      throw new NotFoundException({
-        codigo: 'SIN_CLAVE_PENDIENTE',
-        mensaje: 'No hay una clave nueva pendiente en esa acción.',
-      });
+      throw new ErrorApp(
+        404,
+        'SIN_CLAVE_PENDIENTE',
+        'No hay una clave nueva pendiente en esa acción.',
+      );
     }
     const clave = this.cifrador.descifrar(a.claveNuevaCifrada, ctxClaveNueva(a.id));
     await this.guardarClave(
