@@ -348,3 +348,56 @@ export interface PruebaProxySpotify {
   pais: string | null;
   error: string | null;
 }
+
+/** Teclas especiales que se pueden mandar al captcha desde el panel. */
+export const TECLAS_CAPTCHA_SPOTIFY = ['Enter', 'Backspace', 'Tab', 'Escape', 'Space'] as const;
+export type TeclaCaptchaSpotify = (typeof TECLAS_CAPTCHA_SPOTIFY)[number];
+
+/** Clic sobre la imagen del captcha, en píxeles de la página del robot. */
+export const clicCaptchaSpotifySchema = z.object({
+  x: z.number().int().min(0).max(4000),
+  y: z.number().int().min(0).max(4000),
+});
+
+/** Texto o tecla para el captcha (lo que la persona escribiría en el teclado). */
+export const teclasCaptchaSpotifySchema = z
+  .object({
+    texto: z.string().max(100).optional(),
+    tecla: z.enum(TECLAS_CAPTCHA_SPOTIFY).optional(),
+  })
+  .refine((e) => !!e.texto || !!e.tecla, { message: 'Escribe algo o elige una tecla.' });
+
+/** Rueda del mouse sobre el captcha (positivo baja). */
+export const ruedaCaptchaSpotifySchema = z.object({
+  dy: z.number().int().min(-2000).max(2000),
+});
+
+/** Lo que ve el robot mientras espera que alguien resuelva el captcha. */
+export interface CaptchaSpotifyVista {
+  /** data:image/jpeg;base64,… */
+  imagen: string;
+  ancho: number;
+  alto: number;
+  venceEn: string;
+}
+
+/** Lo que el robot puede hacer dentro de una cuenta Spotify principal. */
+export const TIPOS_ACCION_SPOTIFY = ['cerrar_sesiones', 'quitar_apps', 'cambiar_clave'] as const;
+export type TipoAccionSpotify = (typeof TIPOS_ACCION_SPOTIFY)[number];
+
+/** Pide una acción del robot en una cuenta. La clave nueva solo para cambiar_clave. */
+export const accionSpotifySchema = z
+  .object({
+    tipo: z.enum(TIPOS_ACCION_SPOTIFY),
+    claveNueva: z
+      .string()
+      .min(10, 'Spotify pide al menos 10 caracteres.')
+      .max(100)
+      .regex(/^\S+$/, 'Sin espacios.')
+      .optional(),
+  })
+  .refine((e) => e.tipo !== 'cambiar_clave' || !!e.claveNueva, {
+    message: 'Escribe la contraseña nueva.',
+    path: ['claveNueva'],
+  });
+export type AccionSpotifyEntrada = z.infer<typeof accionSpotifySchema>;

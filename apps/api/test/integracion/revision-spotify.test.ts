@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CaptchasSpotify } from '../../src/codigos/captcha-spotify.js';
+import { Cifrador } from '../../src/comun/cripto.js';
+import { contextoClave } from '../../src/cuentas/cuentas.service.js';
 import { LectorImap } from '../../src/codigos/lector-imap.js';
 import { RevisionSpotifyService } from '../../src/codigos/revision-spotify.service.js';
 import {
@@ -70,7 +73,7 @@ async function escenario() {
 async function esperarFin() {
   for (let i = 0; i < 100; i++) {
     const n = await ctx.prisma.revisionSpotify.count({
-      where: { estado: { in: ['en_cola', 'revisando'] } },
+      where: { estado: { in: ['en_cola', 'revisando', 'captcha'] } },
     });
     if (n === 0) return;
     await new Promise((r) => setTimeout(r, 50));
@@ -158,6 +161,81 @@ describe('revisión de cuentas Spotify', () => {
     expect(filas.every((f) => f.estado === 'error')).toBe(true);
     const c = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } });
     expect(c.facturaEn?.toISOString().slice(0, 10)).toBe('2026-11-30');
+  });
+
+  it('captcha a mano: el panel ve la página, le manda clics y el robot sigue', async () => {
+    const e = await escenario();
+    const captchas = ctx.app.get(CaptchasSpotify);
+    captchas.vigilancia = 50;
+    // Página falsa: muestra captcha hasta que alguien hace clic en (100, 200).
+    let url = 'https://challenge.spotify.com/c/123';
+    const clics: [number, number][] = [];
+    const escrito: string[] = [];
+    const pagina = {
+      url: () => url,
+      isClosed: () => false,
+      viewportSize: () => ({ width: 1366, height: 768 }),
+      screenshot: async () => Buffer.from('imagen'),
+      locator: () => ({ count: async () => 0, innerText: async () => '' }),
+      mouse: {
+        click: async (x: number, y: number) => {
+          clics.push([x, y]);
+          if (x === 100 && y === 200) url = 'https://accounts.spotify.com/es/login';
+        },
+        wheel: async () => undefined,
+      },
+      keyboard: {
+        type: async (t: string) => void escrito.push(t),
+        press: async (t: string) => void escrito.push(`[${t}]`),
+      },
+    };
+    let resuelto: boolean | null = null;
+    vi.spyOn(robot, 'revisar').mockImplementation(async (p) => {
+      resuelto = await p.resolverCaptcha!(pagina as never);
+      return paginas('Premium Familiar\nTu próximo pago es el 15/12/26');
+    });
+    expect((await e.admin.get(`/codigos/spotify/${e.alDia}/captcha`)).estado).toBe(404);
+    await e.admin.post('/codigos/spotify/revisar', { cuentaIds: [e.alDia] });
+    for (let i = 0; i < 100 && !captchas.hay(e.alDia); i++)
+      await new Promise((r) => setTimeout(r, 20));
+
+    const lista = await e.admin.get('/codigos/spotify');
+    const fila = lista.cuerpo.cuentas.find((c: { cuentaId: string }) => c.cuentaId === e.alDia);
+    expect(fila.revision.estado).toBe('captcha');
+    // Solo quien configura los códigos puede verlo y tocarlo.
+    expect((await e.operador.get(`/codigos/spotify/${e.alDia}/captcha`)).estado).toBe(403);
+    expect(
+      (await e.operador.post(`/codigos/spotify/${e.alDia}/captcha/clic`, { x: 1, y: 1 })).estado,
+    ).toBe(403);
+    const vista = await e.admin.get(`/codigos/spotify/${e.alDia}/captcha`);
+    expect(vista.estado).toBe(200);
+    expect(vista.cuerpo.imagen).toBe(
+      `data:image/jpeg;base64,${Buffer.from('imagen').toString('base64')}`,
+    );
+    expect(vista.cuerpo.ancho).toBe(1366);
+    expect((await e.admin.post(`/codigos/spotify/${e.alDia}/captcha/teclas`, {})).estado).toBe(400);
+    await e.admin.post(`/codigos/spotify/${e.alDia}/captcha/teclas`, {
+      texto: 'abc',
+      tecla: 'Enter',
+    });
+    expect(escrito).toEqual(['abc', '[Enter]']);
+    // Un clic fuera de lugar no resuelve; el bueno sí.
+    await e.admin.post(`/codigos/spotify/${e.alDia}/captcha/clic`, { x: 5, y: 5 });
+    expect(captchas.hay(e.alDia)).toBe(true);
+    await e.admin.post(`/codigos/spotify/${e.alDia}/captcha/clic`, { x: 100, y: 200 });
+    await esperarFin();
+    expect(clics).toEqual([
+      [5, 5],
+      [100, 200],
+    ]);
+    expect(resuelto).toBe(true);
+    const r = await ctx.prisma.revisionSpotify.findUniqueOrThrow({ where: { cuentaId: e.alDia } });
+    expect(r.estado).toBe('lista');
+    expect((await e.admin.get(`/codigos/spotify/${e.alDia}/captcha`)).estado).toBe(404);
+    const audit = await ctx.prisma.auditoria.findFirstOrThrow({
+      where: { accion: 'spotify.captcha_resuelto' },
+    });
+    expect(audit.entidadId).toBe(e.alDia);
   });
 
   it('pegar la sesión: se guarda cifrada y el robot la usa sin pedir código', async () => {
@@ -310,5 +388,175 @@ describe('revisión de cuentas Spotify', () => {
       'familia1@serviciosnat.com',
       expect.any(Date),
     );
+  });
+});
+
+async function esperarAccion() {
+  for (let i = 0; i < 100; i++) {
+    const n = await ctx.prisma.accionSpotify.count({
+      where: { estado: { in: ['en_cola', 'haciendo', 'captcha'] } },
+    });
+    if (n === 0) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error('La acción no terminó');
+}
+
+describe('acciones del robot en cuentas Spotify', () => {
+  it('permisos, dominio y validación', async () => {
+    const e = await escenario();
+    const espia = vi.spyOn(robot, 'accion');
+    expect(
+      (await e.operador.post(`/codigos/spotify/${e.alDia}/accion`, { tipo: 'quitar_apps' })).estado,
+    ).toBe(403);
+    expect(
+      (await e.admin.post(`/codigos/spotify/${e.ajena}/accion`, { tipo: 'quitar_apps' })).estado,
+    ).toBe(404);
+    expect(
+      (await e.admin.post(`/codigos/spotify/${e.alDia}/accion`, { tipo: 'cambiar_clave' })).estado,
+    ).toBe(400);
+    expect(
+      (
+        await e.admin.post(`/codigos/spotify/${e.alDia}/accion`, {
+          tipo: 'cambiar_clave',
+          claveNueva: 'corta',
+        })
+      ).estado,
+    ).toBe(400);
+    expect(espia).not.toHaveBeenCalled();
+  });
+
+  it('cerrar sesiones: borra la sesión guardada y no deja hacer otra a la vez', async () => {
+    const e = await escenario();
+    await e.admin.post(`/codigos/spotify/${e.alDia}/sesion`, { spDc: 'AQ' + 'x'.repeat(120) });
+    let soltar!: () => void;
+    const espera = new Promise<void>((r) => (soltar = r));
+    vi.spyOn(robot, 'accion').mockImplementation(async (_p, a) => {
+      expect(a.tipo).toBe('cerrar_sesiones');
+      await espera;
+      return {
+        mensaje: 'Se cerró la sesión en todos los dispositivos.',
+        confirmada: true,
+        sesion: null,
+        diagnostico: diag,
+      };
+    });
+    const r = await e.admin.post(`/codigos/spotify/${e.alDia}/accion`, {
+      tipo: 'cerrar_sesiones',
+    });
+    expect(r.estado).toBe(202);
+    // Ocupada: ni otra acción ni revisarla.
+    const otra = await e.admin.post(`/codigos/spotify/${e.alDia}/accion`, { tipo: 'quitar_apps' });
+    expect(otra.estado).toBe(409);
+    soltar();
+    await esperarAccion();
+    const lista = await e.admin.get('/codigos/spotify');
+    const fila = lista.cuerpo.cuentas.find((c: { cuentaId: string }) => c.cuentaId === e.alDia);
+    expect(fila.conSesion).toBe(false);
+    expect(fila.accion).toMatchObject({ tipo: 'cerrar_sesiones', estado: 'lista' });
+    const audit = await ctx.prisma.auditoria.findFirstOrThrow({
+      where: { accion: 'spotify.accion_hecha' },
+    });
+    expect(audit).toBeTruthy();
+  });
+
+  it('cambiar la clave: se guarda cifrada, avisa a los clientes y nunca queda a la vista', async () => {
+    const e = await escenario();
+    const nueva = 'Nueva-Clave-Spotify-77';
+    let recibida: unknown = null;
+    vi.spyOn(robot, 'accion').mockImplementation(async (_p, a) => {
+      recibida = a;
+      return {
+        mensaje: 'Se cambió la contraseña en Spotify.',
+        confirmada: true,
+        sesion: '{"cookies":[]}',
+        diagnostico: diag,
+      };
+    });
+    const r = await e.admin.post(`/codigos/spotify/${e.alDia}/accion`, {
+      tipo: 'cambiar_clave',
+      claveNueva: nueva,
+    });
+    expect(r.estado).toBe(202);
+    expect(JSON.stringify(r.cuerpo)).not.toContain(nueva);
+    await esperarAccion();
+    expect(recibida).toMatchObject({
+      tipo: 'cambiar_clave',
+      claveActual: 'Clave-Spotify-1',
+      claveNueva: nueva,
+    });
+    const cuenta = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } });
+    expect(cuenta.claveCifrada).not.toContain(nueva);
+    const cifrador = ctx.app.get(Cifrador);
+    expect(cifrador.descifrar(cuenta.claveCifrada!, contextoClave(e.alDia))).toBe(nueva);
+    const accion = await ctx.prisma.accionSpotify.findFirstOrThrow({
+      where: { cuentaId: e.alDia },
+    });
+    expect(accion.estado).toBe('lista');
+    expect(accion.claveNuevaCifrada).toBeNull();
+    const audits = await ctx.prisma.auditoria.findMany({
+      where: { accion: { startsWith: 'spotify.' } },
+    });
+    const todo =
+      JSON.stringify(audits) +
+      JSON.stringify(
+        await ctx.prisma.auditoria.findMany({
+          where: { accion: 'cuenta_servicio.clave_spotify' },
+        }),
+      );
+    expect(todo).toContain('cambiar_clave');
+    expect(todo).not.toContain(nueva);
+    expect(todo).not.toContain('Clave-Spotify-1');
+    const lista = await e.admin.get('/codigos/spotify');
+    expect(JSON.stringify(lista.cuerpo)).not.toContain(nueva);
+  });
+
+  it('cambio sin confirmar: no toca la clave hasta «Usar la clave nueva»', async () => {
+    const e = await escenario();
+    const nueva = 'Otra-Clave-Spotify-88';
+    vi.spyOn(robot, 'accion').mockResolvedValue({
+      mensaje: 'Spotify no mostró la confirmación.',
+      confirmada: false,
+      sesion: null,
+      diagnostico: diag,
+    });
+    await e.admin.post(`/codigos/spotify/${e.alDia}/accion`, {
+      tipo: 'cambiar_clave',
+      claveNueva: nueva,
+    });
+    await esperarAccion();
+    const cifrador = ctx.app.get(Cifrador);
+    const antes = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } });
+    expect(cifrador.descifrar(antes.claveCifrada!, contextoClave(e.alDia))).toBe('Clave-Spotify-1');
+    const lista = await e.admin.get('/codigos/spotify');
+    const fila = lista.cuerpo.cuentas.find((c: { cuentaId: string }) => c.cuentaId === e.alDia);
+    expect(fila.accion).toMatchObject({ estado: 'error', claveSinConfirmar: true });
+    expect(
+      (await e.operador.post(`/codigos/spotify/acciones/${fila.accion.id}/aplicar-clave`)).estado,
+    ).toBe(403);
+    const ok = await e.admin.post(`/codigos/spotify/acciones/${fila.accion.id}/aplicar-clave`);
+    expect(ok.estado).toBe(200);
+    const despues = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } });
+    expect(cifrador.descifrar(despues.claveCifrada!, contextoClave(e.alDia))).toBe(nueva);
+    // Solo una vez.
+    expect(
+      (await e.admin.post(`/codigos/spotify/acciones/${fila.accion.id}/aplicar-clave`)).estado,
+    ).toBe(404);
+  });
+
+  it('si el robot falla, la clave nueva se descarta y la cuenta queda igual', async () => {
+    const e = await escenario();
+    vi.spyOn(robot, 'accion').mockRejectedValue(
+      new ErrorSpotify('ACCION', 'Spotify dijo que la contraseña actual es incorrecta.', diag),
+    );
+    await e.admin.post(`/codigos/spotify/${e.alDia}/accion`, {
+      tipo: 'cambiar_clave',
+      claveNueva: 'Clave-Que-Falla-99',
+    });
+    await esperarAccion();
+    const a = await ctx.prisma.accionSpotify.findFirstOrThrow({ where: { cuentaId: e.alDia } });
+    expect(a.estado).toBe('error');
+    expect(a.claveNuevaCifrada).toBeNull();
+    expect(a.resultado).toContain('incorrecta');
   });
 });

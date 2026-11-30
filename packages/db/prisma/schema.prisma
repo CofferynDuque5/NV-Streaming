@@ -2295,6 +2295,7 @@ model CuentaServicio {
   perfiles        PerfilCuenta[]
   pagos           PagoCuentaServicio[]
   revisionSpotify RevisionSpotify?
+  accionesSpotify AccionSpotify[]
 
   @@index([servicioId, estado])
   @@index([estado, facturaEn])
@@ -2635,6 +2636,30 @@ model RevisionSpotify {
   cuenta CuentaServicio @relation(fields: [cuentaId], references: [id], onDelete: Cascade)
 
   @@map("revisiones_spotify")
+}
+
+/// Acciones que el robot hace dentro de una cuenta Spotify principal, pedidas desde el panel.
+model AccionSpotify {
+  id                String   @id @default(uuid()) @db.Uuid
+  cuentaId          String   @map("cuenta_id") @db.Uuid
+  /// cerrar_sesiones | quitar_apps | cambiar_clave
+  tipo              String   @db.VarChar(30)
+  /// en_cola | haciendo | captcha | lista | error
+  estado            String   @default("en_cola") @db.VarChar(20)
+  /// Qué pasó, para mostrar en el panel (sin claves).
+  resultado         String?  @db.VarChar(300)
+  /// Clave nueva cifrada (contexto "spotify:<accionId>:clave_nueva") mientras no se confirma.
+  claveNuevaCifrada String?  @map("clave_nueva_cifrada")
+  diagnostico       Json?
+  pedidaPorId       String?  @map("pedida_por_id") @db.Uuid
+  creadoEn          DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
+  actualizadoEn     DateTime @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  cuenta CuentaServicio @relation(fields: [cuentaId], references: [id], onDelete: Cascade)
+
+  @@index([cuentaId, creadoEn])
+  @@index([estado])
+  @@map("acciones_spotify")
 }
 
 /// Proxy residencial del robot de Spotify, guardado desde el panel (una sola fila, id = 1).
