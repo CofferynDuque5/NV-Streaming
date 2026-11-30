@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import {
+  claveNueva,
+  codigoDelCorreo,
+  compararPerfiles,
+  esCorreoCodigo,
+  fechaAplicable,
+  leerCuenta,
+} from '../../src/robot/leer-plataformas.js';
+import { limpiarNombrePerfil } from '../../src/robot/navegante.js';
+
+describe('lectura de la cuenta de Disney+', () => {
+  it('al día con plan y próxima facturación', () => {
+    const l = leerCuenta(
+      'disney',
+      'Cuenta\nSuscripción\nDisney+ Premium (mensual)\nPróxima fecha de facturación: 5 de diciembre de 2026',
+    );
+    expect(l).toEqual({
+      situacion: 'al_dia',
+      plan: 'Disney+ Premium (mensual)',
+      vencimiento: '2026-12-05',
+    });
+    expect(fechaAplicable(l)).toBe(true);
+  });
+
+  it('pago fallido no permite cambiar la fecha', () => {
+    const l = leerCuenta(
+      'disney',
+      'Disney+ Estándar\nHay un problema con tu pago. Actualiza tu método de pago.\nPróximo pago: 01/12/2026',
+    );
+    expect(l.situacion).toBe('pago_fallido');
+    expect(fechaAplicable(l)).toBe(false);
+  });
+
+  it('suscripción cancelada cuenta como caída', () => {
+    expect(
+      leerCuenta('disney', 'No tienes una suscripción activa. Reinicia tu suscripción').situacion,
+    ).toBe('caida');
+  });
+
+  it('en inglés', () => {
+    expect(
+      leerCuenta('disney', 'Disney+ Premium\nYour next billing date is December 15, 2026'),
+    ).toMatchObject({ situacion: 'al_dia', vencimiento: '2026-12-15' });
+  });
+});
+
+describe('lectura de la cuenta de Prime Video', () => {
+  it('membresía que se renueva', () => {
+    expect(
+      leerCuenta(
+        'prime',
+        'Tu cuenta\nMembresía de Prime Video\nTu membresía se renovará el 10 de diciembre de 2026.',
+      ),
+    ).toMatchObject({ situacion: 'al_dia', vencimiento: '2026-12-10' });
+  });
+
+  it('pausa y no miembro', () => {
+    expect(leerCuenta('prime', 'Prime Video\nTu membresía está en pausa').situacion).toBe('pausa');
+    expect(
+      leerCuenta('prime', 'Únete a Prime y comienza tu prueba gratis de 30 días').situacion,
+    ).toBe('caida');
+  });
+});
+
+describe('perfiles de la web frente al panel', () => {
+  const panel = [
+    { perfilId: 'a', numero: 1, nombre: 'Ana', conPin: false },
+    { perfilId: 'b', numero: 2, nombre: 'Luis', conPin: false },
+    { perfilId: 'c', numero: 3, nombre: 'María', conPin: false },
+  ];
+
+  it('marca cada posición', () => {
+    const r = compararPerfiles(panel, [
+      { nombre: 'ana', conPin: null },
+      { nombre: 'Pedro', conPin: null },
+      { nombre: 'Maria', conPin: true },
+      { nombre: 'Extra', conPin: null },
+    ]);
+    expect(r.map((x) => x.resultado)).toEqual([
+      'igual',
+      'otro_nombre',
+      'pin_distinto',
+      'sobra_en_web',
+    ]);
+  });
+
+  it('falta en la web', () => {
+    const r = compararPerfiles(panel, [{ nombre: 'Ana', conPin: null }]);
+    expect(r.map((x) => x.resultado)).toEqual(['igual', 'falta_en_web', 'falta_en_web']);
+  });
+
+  it('limpia lo que dice el lector de pantalla', () => {
+    expect(limpiarNombrePerfil('Perfil de Ana, bloqueado')).toEqual({
+      nombre: 'Ana',
+      conPin: true,
+    });
+    expect(limpiarNombrePerfil('Editar perfil Luis')).toEqual({ nombre: 'Luis', conPin: null });
+  });
+});
+
+describe('correos con códigos', () => {
+  it('reconoce el de Disney+ y el de Amazon', () => {
+    expect(
+      esCorreoCodigo(
+        'disney',
+        'Disney+ <disneyplus@trx.mail2.disneyplus.com>',
+        'Tu código de acceso único para Disney+',
+      ),
+    ).toBe(true);
+    expect(esCorreoCodigo('disney', 'Amazon <cuenta@amazon.com>', 'Tu código')).toBe(false);
+    expect(
+      esCorreoCodigo(
+        'prime',
+        'Amazon <account-update@amazon.com>',
+        'Verificación de la cuenta de Amazon',
+      ),
+    ).toBe(true);
+    expect(codigoDelCorreo('Tu código', 'Hola\nTu código es:\n482913\nVence en 15 minutos')).toBe(
+      '482913',
+    );
+  });
+});
+
+describe('clave nueva', () => {
+  it('tiene 12 letras con mayúscula, número y símbolo, y empieza con letra', () => {
+    for (let i = 0; i < 50; i++) {
+      const c = claveNueva((n) => Math.floor(Math.random() * n));
+      expect(c).toHaveLength(12);
+      expect(c).toMatch(/[A-Z]/);
+      expect(c).toMatch(/[0-9]/);
+      expect(c).toMatch(/[#@*!]/);
+      expect(c[0]).toMatch(/[a-zA-Z]/);
+    }
+  });
+});

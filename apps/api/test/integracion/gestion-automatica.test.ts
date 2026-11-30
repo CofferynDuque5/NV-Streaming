@@ -1,0 +1,348 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Cifrador } from '../../src/comun/cripto.js';
+import { contextoClave, contextoPin } from '../../src/cuentas/cuentas.service.js';
+import type { AdaptadorPlataforma, PaginasCuenta } from '../../src/robot/adaptador.js';
+import { GestionAutomaticaService } from '../../src/robot/gestion-automatica.service.js';
+import { ErrorCuenta, type Navegante } from '../../src/robot/navegante.js';
+import { RobotPlataformas } from '../../src/robot/robot-plataformas.js';
+import { conectar, type Contexto, crearContexto, limpiar, prepararCatalogo } from './ayudas.js';
+
+let ctx: Contexto;
+let robot: RobotPlataformas;
+let servicio: GestionAutomaticaService;
+let cifrador: Cifrador;
+beforeAll(async () => {
+  ctx = await crearContexto();
+  robot = ctx.app.get(RobotPlataformas);
+  servicio = ctx.app.get(GestionAutomaticaService);
+  cifrador = ctx.app.get(Cifrador);
+  servicio.pausaEntreCuentas = [0, 0];
+});
+afterAll(async () => {
+  await ctx.app.close();
+});
+beforeEach(async () => {
+  await limpiar(ctx.prisma);
+  vi.restoreAllMocks();
+});
+
+const diag = {
+  paso: 'leida',
+  url: 'www.disneyplus.com/account',
+  textos: [],
+  en: new Date().toISOString(),
+};
+const navegante = {
+  diagnostico: async () => diag,
+  error: async (motivo: 'NO_SE_PUDO', mensaje: string) => new ErrorCuenta(motivo, mensaje, diag),
+} as unknown as Navegante;
+
+/** Disney+ falso: guarda lo que el robot «hizo» en la plataforma. */
+function disneyFalso(textoCuenta: Record<string, string>) {
+  const web = {
+    perfiles: [
+      { nombre: 'Ana', conPin: false as boolean | null },
+      { nombre: 'Luis', conPin: false as boolean | null },
+    ],
+    clave: '',
+    cerradas: 0,
+  };
+  const a: AdaptadorPlataforma = {
+    plataforma: 'disney',
+    nombre: 'Disney+',
+    entrar: async () => undefined,
+    leer: async (_n, d): Promise<PaginasCuenta> => ({
+      textoCuenta: textoCuenta[d.correo] ?? '',
+      perfiles: web.perfiles.map((p) => ({ ...p })),
+      dispositivos: null,
+    }),
+    perfiles: async () => web.perfiles.map((p) => ({ ...p })),
+    cambiarClave: async (_n, _d, clave) => {
+      web.clave = clave;
+    },
+    cerrarSesiones: async () => {
+      web.cerradas++;
+    },
+    crearPerfil: async (_n, _d, nombre) => {
+      web.perfiles.push({ nombre, conPin: false });
+    },
+    editarPerfil: async (_n, _d, antes, nombre) => {
+      const p = web.perfiles.find((x) => x.nombre === antes);
+      if (p) p.nombre = nombre;
+    },
+    borrarPerfil: async (_n, _d, nombre) => {
+      web.perfiles = web.perfiles.filter((x) => x.nombre !== nombre);
+    },
+    ponerPin: async (_n, _d, nombre) => {
+      const p = web.perfiles.find((x) => x.nombre === nombre);
+      if (p) p.conPin = true;
+    },
+    quitarPin: async (_n, _d, nombre) => {
+      const p = web.perfiles.find((x) => x.nombre === nombre);
+      if (p) p.conPin = false;
+    },
+  };
+  const trabajar = vi.spyOn(robot, 'trabajar').mockImplementation(async (p, fn) => {
+    const resultado = await fn(a, navegante);
+    return { resultado, sesion: JSON.stringify({ cookies: [{ name: 's', value: p.tareaId }] }) };
+  }) as unknown as ReturnType<typeof vi.fn>;
+  return { web, trabajar };
+}
+
+async function escenario() {
+  const admin = await conectar(ctx, 'admin');
+  const operador = await conectar(ctx, 'operador');
+  const ventas = await conectar(ctx, 'ventas');
+  const catalogo = await prepararCatalogo(admin.n);
+  await ctx.prisma.servicio.update({
+    where: { id: catalogo.servicioId },
+    data: { nombre: 'Disney+ Premium' },
+  });
+  const crear = async (usuario: string, facturaEn: string) => {
+    const r = await operador.n.post('/cuentas', {
+      servicioId: catalogo.servicioId,
+      usuario,
+      clave: 'Clave-Disney-1',
+      perfiles: 2,
+      facturaEn,
+    });
+    expect(r.estado).toBe(201);
+    return r.cuerpo.id as string;
+  };
+  const alDia = await crear('disney1@serviciosnat.com', '2026-11-30');
+  const fallida = await crear('disney2@serviciosnat.com', '2026-11-28');
+  return {
+    admin: admin.n,
+    operador: operador.n,
+    ventas: ventas.n,
+    alDia,
+    fallida,
+    planId: catalogo.planId,
+  };
+}
+
+async function esperarFin() {
+  for (let i = 0; i < 200; i++) {
+    const n = await ctx.prisma.tareaRobot.count({
+      where: { estado: { in: ['en_cola', 'trabajando', 'esperando_ayuda'] } },
+    });
+    if (n === 0) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error('Las tareas del robot no terminaron');
+}
+
+describe('gestión automática de Disney+', () => {
+  it('revisa: solo actualiza la fecha si está al día, y compara los perfiles', async () => {
+    const e = await escenario();
+    const lista = await e.ventas.get('/gestion-automatica/disney');
+    expect(lista.estado).toBe(403);
+    const vista = await e.operador.get('/gestion-automatica/disney');
+    expect(vista.estado).toBe(200);
+    expect(vista.cuerpo.cuentas).toHaveLength(2);
+    expect(JSON.stringify(vista.cuerpo)).not.toContain('disney1@');
+    expect((await e.operador.get('/gestion-automatica/prime')).cuerpo.cuentas).toHaveLength(0);
+    expect((await e.operador.get('/gestion-automatica/netflix')).estado).toBe(400);
+
+    const { trabajar } = disneyFalso({
+      'disney1@serviciosnat.com':
+        'Cuenta\nDisney+ Premium (mensual)\nPróxima fecha de facturación: 5 de diciembre de 2026',
+      'disney2@serviciosnat.com':
+        'Disney+ Estándar\nHay un problema con tu pago. Actualiza tu método de pago.\nPróximo pago: 01/12/2026',
+    });
+    expect((await e.operador.post('/gestion-automatica/disney/revisar', {})).estado).toBe(202);
+    await esperarFin();
+    expect(trabajar).toHaveBeenCalledTimes(2);
+
+    const c1 = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } });
+    expect(c1.facturaEn?.toISOString().slice(0, 10)).toBe('2026-12-05');
+    const c2 = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.fallida } });
+    expect(c2.facturaEn?.toISOString().slice(0, 10)).toBe('2026-11-28');
+    expect(c2.estado).toBe('activa');
+
+    const despues = await e.operador.get('/gestion-automatica/disney');
+    const f1 = despues.cuerpo.cuentas.find((c: { cuentaId: string }) => c.cuentaId === e.alDia);
+    const f2 = despues.cuerpo.cuentas.find((c: { cuentaId: string }) => c.cuentaId === e.fallida);
+    expect(f1.ultimaRevision.fechaAplicada).toBe(true);
+    expect(f1.ultimaRevision.fechaAnterior).toBe('2026-11-30');
+    expect(f1.conSesion).toBe(true);
+    expect(f2.ultimaRevision.lectura.situacion).toBe('pago_fallido');
+    expect(f2.ultimaRevision.fechaAplicada).toBe(false);
+    // Los perfiles del panel se llaman «Perfil 1», «Perfil 2»: no coinciden con Ana y Luis.
+    expect(f1.comparacion.map((x: { resultado: string }) => x.resultado)).toEqual([
+      'otro_nombre',
+      'otro_nombre',
+    ]);
+
+    // Revisar otra vez la misma fecha no la vuelve a «aplicar».
+    await e.operador.post('/gestion-automatica/disney/revisar', { cuentaIds: [e.alDia] });
+    await esperarFin();
+    const otra = await e.operador.get('/gestion-automatica/disney');
+    expect(
+      otra.cuerpo.cuentas.find((c: { cuentaId: string }) => c.cuentaId === e.alDia).ultimaRevision
+        .fechaAplicada,
+    ).toBe(false);
+
+    // La sesión se guarda cifrada.
+    const ses = await ctx.prisma.sesionRobot.findUniqueOrThrow({ where: { cuentaId: e.alDia } });
+    expect(ses.sesionCifrada).not.toContain('cookies');
+  });
+
+  it('cambia la clave, el nombre y el PIN en la web y en el panel, con aviso y sin secretos', async () => {
+    const e = await escenario();
+    const { web } = disneyFalso({});
+    const perfiles = await ctx.prisma.perfilCuenta.findMany({
+      where: { cuentaId: e.alDia },
+      orderBy: { numero: 'asc' },
+    });
+    // El perfil 1 lo usa un cliente: a él le llega el aviso del nombre y el PIN.
+    await e.operador.post('/cuentas/entrega-web/aptos', {
+      perfilIds: perfiles.map((p) => p.id),
+      apto: true,
+    });
+    const cliente = await conectar(ctx, 'cliente');
+    const alta = await cliente.n.post('/mi/suscripciones', { planId: e.planId, moneda: 'USD' });
+    expect(alta.estado, JSON.stringify(alta.cuerpo)).toBe(201);
+    const asignar = await e.operador.post(
+      `/cuentas/${e.alDia}/perfiles/${perfiles[0]!.id}/asignar`,
+      { suscripcionId: alta.cuerpo.suscripcion.id },
+    );
+    expect(asignar.estado).toBeLessThan(300);
+    const url = `/gestion-automatica/disney/cuentas/${e.alDia}/tareas`;
+
+    // Ventas no puede pedir cambios; un perfil de otra cuenta no vale.
+    expect((await e.ventas.post(url, { tipo: 'cerrar_sesiones' })).estado).toBe(403);
+    const ajeno = await ctx.prisma.perfilCuenta.findFirstOrThrow({
+      where: { cuentaId: e.fallida },
+    });
+    expect(
+      (await e.operador.post(url, { tipo: 'quitar_pin', nombreWeb: 'Ana', perfilId: ajeno.id }))
+        .estado,
+    ).toBe(404);
+    expect(
+      (await e.operador.post(url, { tipo: 'poner_pin', nombreWeb: 'Ana', pin: '12' })).estado,
+    ).toBe(400);
+
+    for (const cuerpo of [
+      { tipo: 'cambiar_clave', clave: 'Nueva-Disney-77' },
+      { tipo: 'cerrar_sesiones' },
+      { tipo: 'editar_perfil', nombreWeb: 'Ana', nombre: 'Ana TV', perfilId: perfiles[0]!.id },
+      { tipo: 'poner_pin', nombreWeb: 'Ana TV', pin: '4321', perfilId: perfiles[0]!.id },
+      { tipo: 'crear_perfil', nombre: 'Pedro' },
+      { tipo: 'borrar_perfil', nombreWeb: 'Luis' },
+    ]) {
+      const r = await e.operador.post(url, cuerpo);
+      expect(r.estado).toBe(202);
+    }
+    await esperarFin();
+
+    const tareas = await ctx.prisma.tareaRobot.findMany({ orderBy: { creadoEn: 'asc' } });
+    expect(tareas.map((t) => [t.tipo, t.estado])).toEqual([
+      ['cambiar_clave', 'lista'],
+      ['cerrar_sesiones', 'lista'],
+      ['editar_perfil', 'lista'],
+      ['poner_pin', 'lista'],
+      ['crear_perfil', 'lista'],
+      ['borrar_perfil', 'lista'],
+    ]);
+    // La clave y el PIN pedidos no quedan guardados en la tarea.
+    expect(tareas.every((t) => t.datosCifrados === null)).toBe(true);
+
+    expect(web.clave).toBe('Nueva-Disney-77');
+    expect(web.cerradas).toBe(1);
+    expect(web.perfiles).toEqual([
+      { nombre: 'Ana TV', conPin: true },
+      { nombre: 'Pedro', conPin: false },
+    ]);
+
+    const cuenta = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } });
+    expect(cifrador.descifrar(cuenta.claveCifrada, contextoClave(cuenta.id))).toBe(
+      'Nueva-Disney-77',
+    );
+    const p0 = await ctx.prisma.perfilCuenta.findUniqueOrThrow({ where: { id: perfiles[0]!.id } });
+    expect(p0.nombre).toBe('Ana TV');
+    expect(cifrador.descifrar(p0.pinCifrado!, contextoPin(p0.id))).toBe('4321');
+    // Borrar en la plataforma no borra nada del panel.
+    expect(await ctx.prisma.perfilCuenta.count({ where: { cuentaId: e.alDia } })).toBe(2);
+
+    const avisos = await ctx.prisma.trabajo.findMany({ where: { tipo: 'aviso.datos_acceso' } });
+    expect(avisos.map((a) => a.carga)).toEqual(
+      expect.arrayContaining([
+        { cuentaId: e.alDia, cambios: ['clave'] },
+        { cuentaId: e.alDia, perfilId: p0.id, cambios: ['nombre'] },
+        { cuentaId: e.alDia, perfilId: p0.id, cambios: ['pin'] },
+      ]),
+    );
+
+    const auditoria = JSON.stringify(await ctx.prisma.auditoria.findMany());
+    expect(auditoria).toContain('robot.tarea_pedida');
+    expect(auditoria).toContain('cuenta.clave_cambiada_robot');
+    expect(auditoria).not.toContain('Nueva-Disney-77');
+    expect(auditoria).not.toContain('4321');
+  });
+
+  it('si el robot falla, el panel queda igual y se ve el motivo', async () => {
+    const e = await escenario();
+    vi.spyOn(robot, 'trabajar').mockRejectedValue(
+      new ErrorCuenta(
+        'CLAVE_INCORRECTA',
+        'Disney+ dice que la contraseña de la web es incorrecta.',
+      ),
+    );
+    await ctx.prisma.sesionRobot.create({
+      data: { cuentaId: e.alDia, plataforma: 'disney', sesionCifrada: 'x' },
+    });
+    await e.operador.post(`/gestion-automatica/disney/cuentas/${e.alDia}/tareas`, {
+      tipo: 'cambiar_clave',
+    });
+    await esperarFin();
+    const t = await ctx.prisma.tareaRobot.findFirstOrThrow();
+    expect(t.estado).toBe('error');
+    expect(t.mensaje).toContain('incorrecta');
+    expect(t.datosCifrados).toBeNull();
+    const cuenta = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } });
+    expect(cifrador.descifrar(cuenta.claveCifrada, contextoClave(cuenta.id))).toBe(
+      'Clave-Disney-1',
+    );
+    // Con la clave mala, la sesión guardada tampoco sirve.
+    expect(await ctx.prisma.sesionRobot.count()).toBe(0);
+  });
+
+  it('cancela una tarea en cola y guarda el país', async () => {
+    const e = await escenario();
+    // El robot se queda «trabajando» en la primera para que la segunda espere en cola.
+    let soltar: () => void = () => undefined;
+    vi.spyOn(robot, 'trabajar').mockImplementation(
+      () =>
+        new Promise((_, no) => {
+          soltar = () => no(new ErrorCuenta('NO_SE_PUDO', 'Prueba'));
+        }),
+    );
+    const url = `/gestion-automatica/disney/cuentas/${e.alDia}/tareas`;
+    await e.operador.post(url, { tipo: 'cerrar_sesiones' });
+    await e.operador.post(url, { tipo: 'revisar' });
+    const enCola = await ctx.prisma.tareaRobot.findFirstOrThrow({ where: { tipo: 'revisar' } });
+    const r = await e.operador.post(`/gestion-automatica/tareas/${enCola.id}/cancelar`);
+    expect(r.estado).toBe(200);
+    expect(
+      (await ctx.prisma.tareaRobot.findUniqueOrThrow({ where: { id: enCola.id } })).estado,
+    ).toBe('cancelada');
+    soltar();
+    await esperarFin();
+
+    expect((await e.ventas.put('/gestion-automatica/disney/config', { pais: 'us' })).estado).toBe(
+      403,
+    );
+    expect(
+      (await e.operador.put('/gestion-automatica/disney/config', { pais: 'usa' })).estado,
+    ).toBe(400);
+    const p = await e.operador.put('/gestion-automatica/disney/config', { pais: 'US' });
+    expect(p.estado).toBe(200);
+    expect(p.cuerpo.pais).toBe('us');
+    // Sin ayuda pendiente, la pantalla no existe.
+    expect(
+      (await e.operador.get(`/gestion-automatica/tareas/${enCola.id}/pantalla`)).cuerpo.error
+        .codigo,
+    ).toBe('SIN_AYUDA');
+  });
+});
