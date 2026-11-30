@@ -5,6 +5,8 @@ import type { AdaptadorPlataforma, PaginasCuenta } from '../../src/robot/adaptad
 import { GestionAutomaticaService } from '../../src/robot/gestion-automatica.service.js';
 import { ErrorCuenta, type Navegante } from '../../src/robot/navegante.js';
 import { RobotPlataformas } from '../../src/robot/robot-plataformas.js';
+import { tunelCasa } from '../../src/robot/salida-robot.js';
+import { RobotSpotify } from '../../src/codigos/robot-spotify.js';
 import { conectar, type Contexto, crearContexto, limpiar, prepararCatalogo } from './ayudas.js';
 
 let ctx: Contexto;
@@ -347,6 +349,36 @@ describe('gestión automática de Disney+', () => {
       (await e.operador.get(`/gestion-automatica/tareas/${enCola.id}/pantalla`)).cuerpo.error
         .codigo,
     ).toBe('SIN_AYUDA');
+  });
+
+  it('elige por dónde sale el robot: proxy, tu internet o el servidor', async () => {
+    const e = await escenario();
+    const ruta = '/gestion-automatica/disney/salida';
+    expect((await e.ventas.put(ruta, { salida: 'casa' })).estado).toBe(403);
+    expect((await e.operador.put(ruta, { salida: 'vpn' })).estado).toBe(400);
+    const r = await e.operador.put(ruta, { salida: 'casa' });
+    expect(r.estado).toBe(200);
+    expect(r.cuerpo.salida).toBe('casa');
+    // Prime sigue por el proxy.
+    expect((await e.operador.get('/gestion-automatica/prime')).cuerpo.salida).toBe('proxy');
+
+    const spotify = ctx.app.get(RobotSpotify);
+    const entornos: NodeJS.ProcessEnv[] = [];
+    vi.spyOn(spotify, 'probarProxy').mockImplementation(async (entorno) => {
+      entornos.push(entorno);
+      return { ip: '190.1.2.3', pais: 'co' };
+    });
+    const prueba = await e.operador.post(`${ruta}/probar`);
+    expect(prueba.cuerpo).toEqual({ ok: true, ip: '190.1.2.3', pais: 'co', error: null });
+    expect(entornos[0]).toMatchObject({ SPOTIFY_PROXY: tunelCasa(), ROBOT_SALIDA: 'casa' });
+
+    await e.operador.put(ruta, { salida: 'servidor' });
+    await e.operador.post(`${ruta}/probar`);
+    expect(entornos[1]).toMatchObject({ SPOTIFY_PROXY: '', ROBOT_SALIDA: 'servidor' });
+    const auditado = await ctx.prisma.auditoria.count({
+      where: { accion: 'robot.salida_guardada' },
+    });
+    expect(auditado).toBe(2);
   });
 
   it('muestra lo aprendido y deja olvidarlo (solo con permiso)', async () => {

@@ -13,6 +13,7 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import {
   configRobotSchema,
+  configSalidaSchema,
   gestoAyudaSchema,
   pedirTareaRobotSchema,
   plataformaRobotSchema,
@@ -141,5 +142,26 @@ export class GestionAutomaticaController {
     @Cliente() cliente: InfoCliente,
   ) {
     return this.gestion.guardarPais(auth, plataforma, cuerpo.pais, cliente);
+  }
+
+  /** Por dónde sale el robot en esta plataforma: proxy, tu internet o el servidor. */
+  @Put(':plataforma/salida')
+  @RequierePermiso('cuentas.gestionar')
+  @DocCuerpo(configSalidaSchema)
+  salida(
+    @Auth() auth: ContextoAuth,
+    @Param('plataforma', plataformaValida) plataforma: Plataforma,
+    @Body(validar(configSalidaSchema)) cuerpo: z.output<typeof configSalidaSchema>,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.gestion.guardarSalida(auth, plataforma, cuerpo.salida, cliente);
+  }
+
+  /** Sale como saldría el robot y muestra la IP y el país, sin entrar a la plataforma. */
+  @Post(':plataforma/salida/probar')
+  @HttpCode(200)
+  @RequierePermiso('cuentas.gestionar')
+  probarSalida(@Param('plataforma', plataformaValida) plataforma: Plataforma) {
+    return this.gestion.probarSalida(plataforma);
   }
 }

@@ -154,15 +154,16 @@ export class Navegante {
   ) {}
 
   /** IP y país con que sale el navegador (por el proxy), si se pudo saber. */
-  salida: { ip: string | null; pais: string | null; proxy: boolean } | null = null;
+  salida: { ip: string | null; pais: string | null; por: 'proxy' | 'casa' | 'servidor' } | null =
+    null;
 
-  /** «IP 1.2.3.4 (CO)» o «la IP del servidor (sin proxy)», para los avisos. */
+  /** «la IP 1.2.3.4 (CO) del proxy», «… de tu internet» o «… del servidor», para los avisos. */
   textoSalida(): string {
     const s = this.salida;
     if (!s) return 'una IP que no se pudo comprobar';
-    if (!s.proxy) return 'la IP del servidor (no hay proxy guardado)';
     const ip = `IP ${s.ip ?? '?'}${s.pais ? ` (${s.pais.toUpperCase()})` : ''}`;
-    return `la ${ip} del proxy`;
+    const de = { proxy: 'del proxy', casa: 'de tu internet', servidor: 'del servidor' }[s.por];
+    return `la ${ip} ${de}`;
   }
 
   /** Cuenta en la pantalla en vivo qué hace y, si la persona pidió el control, se lo da. */

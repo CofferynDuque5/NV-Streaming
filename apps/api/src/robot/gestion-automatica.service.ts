@@ -13,7 +13,9 @@ import {
   type PedirTareaRobotEntrada,
   type PerfilWeb,
   type PlataformaRobot,
+  type PruebaProxySpotify,
   type RevisarPlataformaEntrada,
+  type SalidaRobot,
   type TareaRobotPublica,
   type TipoTareaRobot,
 } from '@nv/shared';
@@ -22,6 +24,7 @@ import { contextoClaveBuzon, contextoUsuarioBuzon } from '../codigos/codigos.ser
 import { ConectorCodigosService } from '../codigos/conector.service.js';
 import { textoDeHtml } from '../codigos/extraer.js';
 import { LectorImap } from '../codigos/lector-imap.js';
+import { ErrorSpotify, RobotSpotify } from '../codigos/robot-spotify.js';
 import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
 import { Cifrador } from '../comun/cripto.js';
 import { ErrorApp, Errores } from '../comun/errores.js';
@@ -42,6 +45,7 @@ import {
 } from './leer-plataformas.js';
 import { ErrorCuenta, type Navegante } from './navegante.js';
 import { RobotPlataformas } from './robot-plataformas.js';
+import { comandoTunel, conSalida, esSalida } from './salida-robot.js';
 
 const ctxDatos = (tareaId: string) => `robot:${tareaId}:datos`;
 const ctxSesion = (cuentaId: string) => `robot:${cuentaId}:sesion`;
@@ -114,6 +118,7 @@ export class GestionAutomaticaService implements OnModuleInit {
     @Inject(ConectorCodigosService) private readonly conector: ConectorCodigosService,
     @Inject(RobotPlataformas) private readonly robot: RobotPlataformas,
     @Inject(AyudaEnVivo) private readonly ayuda: AyudaEnVivo,
+    @Inject(RobotSpotify) private readonly robotSpotify: RobotSpotify,
   ) {}
 
   /** Si el servidor se reinició a mitad de un trabajo, esas tareas quedan con aviso. */
@@ -146,7 +151,44 @@ export class GestionAutomaticaService implements OnModuleInit {
         proxy = process.env['SPOTIFY_PROXY'] ?? '';
       }
     }
-    return { SPOTIFY_PROXY: proxy, SPOTIFY_PROXY_PAIS: conf?.pais ?? '' };
+    return conSalida(
+      { SPOTIFY_PROXY: proxy, SPOTIFY_PROXY_PAIS: conf?.pais ?? '' },
+      esSalida(conf?.salida),
+    );
+  }
+
+  /** Por dónde sale el robot en esta plataforma: proxy, tu internet o el servidor. */
+  async guardarSalida(
+    auth: ContextoAuth,
+    plataforma: PlataformaRobot,
+    salida: SalidaRobot,
+    cliente: InfoCliente,
+  ) {
+    await this.prisma.configRobot.upsert({
+      where: { plataforma },
+      create: { plataforma, salida, actualizadoPorId: auth.usuario.id },
+      update: { salida, actualizadoPorId: auth.usuario.id },
+    });
+    await this.auditoria.registrar({
+      actorId: auth.usuario.id,
+      accion: 'robot.salida_guardada',
+      entidad: 'config_robot',
+      entidadId: plataforma,
+      despues: { salida },
+      cliente,
+    });
+    return this.listar(plataforma);
+  }
+
+  /** Sale como saldría el robot y dice con qué IP y país se ve, sin entrar a la plataforma. */
+  async probarSalida(plataforma: PlataformaRobot): Promise<PruebaProxySpotify> {
+    try {
+      const r = await this.robotSpotify.probarProxy(await this.entorno(plataforma), true);
+      return { ok: true, ip: r.ip, pais: r.pais, error: null };
+    } catch (err) {
+      const mensaje = err instanceof ErrorSpotify ? err.message : 'No se pudo salir a internet.';
+      return { ok: false, ip: null, pais: null, error: mensaje };
+    }
   }
 
   async guardarPais(
@@ -248,6 +290,8 @@ export class GestionAutomaticaService implements OnModuleInit {
     return {
       plataforma,
       pais: conf?.pais ?? null,
+      salida: esSalida(conf?.salida),
+      comandoTunel: comandoTunel(),
       conProxy: !!proxy || !!process.env['SPOTIFY_PROXY']?.trim(),
       corriendo: this.corriendo,
       cuentas,

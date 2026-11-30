@@ -13,6 +13,7 @@ import {
   type PruebaProxySpotify,
   type RevisarSpotifyEntrada,
   type RevisionSpotifyPublica,
+  type SalidaRobot,
   type SituacionSpotify,
 } from '@nv/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
@@ -31,6 +32,7 @@ import {
   fechaAplicable,
   leerCuentaSpotify,
 } from './leer-spotify.js';
+import { comandoTunel, conSalida, esSalida } from '../robot/salida-robot.js';
 import { CaptchasSpotify } from './captcha-spotify.js';
 import { LectorImap } from './lector-imap.js';
 import { ErrorSpotify, leerProxy, RobotSpotify } from './robot-spotify.js';
@@ -94,6 +96,37 @@ export class RevisionSpotifyService implements OnModuleInit {
    * .env del servidor. Nunca sale de aquí la clave hacia el panel ni a los registros.
    */
   private async entornoProxy(): Promise<NodeJS.ProcessEnv> {
+    return conSalida(await this.entornoBase(), await this.salida());
+  }
+
+  /** Por dónde sale el robot de Spotify (Gestión automática): proxy, tu internet o servidor. */
+  private async salida(): Promise<SalidaRobot> {
+    const c = await this.prisma.configRobot.findUnique({ where: { plataforma: 'spotify' } });
+    return esSalida(c?.salida);
+  }
+
+  async guardarSalida(
+    auth: ContextoAuth,
+    salida: SalidaRobot,
+    cliente: InfoCliente,
+  ): Promise<ProxySpotifyPublico> {
+    await this.prisma.configRobot.upsert({
+      where: { plataforma: 'spotify' },
+      create: { plataforma: 'spotify', salida, actualizadoPorId: auth.usuario.id },
+      update: { salida, actualizadoPorId: auth.usuario.id },
+    });
+    await this.auditoria.registrar({
+      actorId: auth.usuario.id,
+      accion: 'robot.salida_guardada',
+      entidad: 'config_robot',
+      entidadId: 'spotify',
+      despues: { salida },
+      cliente,
+    });
+    return this.verProxy();
+  }
+
+  private async entornoBase(): Promise<NodeJS.ProcessEnv> {
     const c = await this.prisma.configSpotify.findUnique({ where: { id: 1 } });
     if (!c) return process.env;
     let proxy: string;
@@ -107,9 +140,19 @@ export class RevisionSpotifyService implements OnModuleInit {
 
   /** Lo que el panel ve del proxy (sin la clave). */
   async verProxy(): Promise<ProxySpotifyPublico> {
-    const c = await this.prisma.configSpotify.findUnique({ where: { id: 1 } });
+    const [c, salida] = await Promise.all([
+      this.prisma.configSpotify.findUnique({ where: { id: 1 } }),
+      this.salida(),
+    ]);
     if (c) {
-      return { origen: 'panel', pista: c.pista, pais: c.pais, actualizadoEn: iso(c.actualizadoEn) };
+      return {
+        origen: 'panel',
+        pista: c.pista,
+        pais: c.pais,
+        actualizadoEn: iso(c.actualizadoEn),
+        salida,
+        comandoTunel: comandoTunel(),
+      };
     }
     const env = process.env['SPOTIFY_PROXY']?.trim();
     return env
@@ -118,8 +161,17 @@ export class RevisionSpotifyService implements OnModuleInit {
           pista: pistaProxy(env),
           pais: process.env['SPOTIFY_PROXY_PAIS']?.trim().toLowerCase() || null,
           actualizadoEn: null,
+          salida,
+          comandoTunel: comandoTunel(),
         }
-      : { origen: null, pista: null, pais: null, actualizadoEn: null };
+      : {
+          origen: null,
+          pista: null,
+          pais: null,
+          actualizadoEn: null,
+          salida,
+          comandoTunel: comandoTunel(),
+        };
   }
 
   /** Guarda (cifrado) el proxy y su país. Sin dirección nueva se conserva la guardada. */

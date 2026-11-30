@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { PlataformaRobot } from '@nv/shared';
+import type { PlataformaRobot, SalidaRobot } from '@nv/shared';
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright-core';
 import { RobotProveedor } from '../codigos/robot-proveedor.js';
 import { proxySpotify, zonaSpotify } from '../codigos/robot-spotify.js';
@@ -8,6 +8,7 @@ import { AyudaEnVivo } from './ayuda-en-vivo.js';
 import { AdaptadorDisney } from './disney.js';
 import { ErrorCuenta, Navegante, type PedirAyuda } from './navegante.js';
 import { AdaptadorPrime } from './prime.js';
+import { avisoSinSalida, salidaDe } from './salida-robot.js';
 
 export interface PedidoTrabajo {
   tareaId: string;
@@ -146,7 +147,7 @@ export class RobotPlataformas {
         },
         aprendido: (paso) => p.aprendido?.[paso] ?? [],
       });
-      navegante.salida = await this.salida(ctx, !!proxy);
+      navegante.salida = await this.salida(ctx, salidaDe(p.entorno), !!proxy);
       this.ayuda.salida(p.tareaId, `Sale con ${navegante.textoSalida()}`);
       await adaptador.entrar(navegante, p.datos);
       const resultado = await fn(adaptador, navegante);
@@ -172,20 +173,20 @@ export class RobotPlataformas {
   }
 
   /**
-   * Pregunta con qué IP sale el navegador y lo muestra en la pantalla en vivo. Con proxy,
-   * si no responde se detiene (no sigue con otra IP). Sin proxy no pregunta nada.
+   * Pregunta con qué IP sale el navegador y lo muestra en la pantalla en vivo. Por proxy o
+   * por tu internet, si no responde se detiene (no sigue con otra IP).
    */
   private async salida(
     ctx: BrowserContext,
+    por: SalidaRobot,
     conProxy: boolean,
-  ): Promise<{ ip: string | null; pais: string | null; proxy: boolean }> {
-    if (!conProxy) return { ip: null, pais: null, proxy: false };
+  ): Promise<{ ip: string | null; pais: string | null; por: SalidaRobot }> {
+    // «proxy» sin proxy guardado sale por el servidor.
+    const via: SalidaRobot = conProxy ? por : 'servidor';
     const r = await ctx.request.get(this.urlIp, { timeout: 30_000 }).catch(() => null);
     if (!r || !r.ok()) {
-      throw new ErrorCuenta(
-        'NAVEGADOR',
-        'El proxy no respondió. Revisa la dirección, el usuario, la clave y que tengas saldo.',
-      );
+      if (via === 'servidor') return { ip: null, pais: null, por: via };
+      throw new ErrorCuenta('NAVEGADOR', avisoSinSalida(via));
     }
     let datos: { ip?: unknown; country?: unknown } = {};
     try {
@@ -196,7 +197,7 @@ export class RobotPlataformas {
     return {
       ip: typeof datos.ip === 'string' ? datos.ip.slice(0, 60) : null,
       pais: typeof datos.country === 'string' ? datos.country.slice(0, 2).toLowerCase() : null,
-      proxy: true,
+      por: via,
     };
   }
 }
