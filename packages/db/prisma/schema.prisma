@@ -2739,3 +2739,23 @@ model ConfigRobot {
 
   @@map("config_robot")
 }
+
+/// Lo que el robot de Disney+/Prime aprendió de una persona: cuando no encontraba un
+/// paso («Cuenta», «Cambiar contraseña»), qué botón o enlace pulsó ella. La próxima vez
+/// lo prueba primero. Solo textos de botones (sin correos, claves ni números largos).
+model AprendizajeRobot {
+  id            String   @id @default(uuid()) @db.Uuid
+  /// disney | prime
+  plataforma    String   @db.VarChar(20)
+  /// El paso que buscaba el robot.
+  paso          String   @db.VarChar(80)
+  /// Texto del botón o enlace que pulsó la persona.
+  texto         String   @db.VarChar(80)
+  veces         Int      @default(1)
+  creadoPorId   String?  @map("creado_por_id") @db.Uuid
+  creadoEn      DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
+  actualizadoEn DateTime @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  @@unique([plataforma, paso, texto])
+  @@map("aprendizajes_robot")
+}

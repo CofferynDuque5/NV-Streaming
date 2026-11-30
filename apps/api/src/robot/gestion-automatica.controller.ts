@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Header, HttpCode, Inject, Param, Post, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Put,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   configRobotSchema,
@@ -105,6 +116,18 @@ export class GestionAutomaticaController {
     @Cliente() cliente: InfoCliente,
   ) {
     return this.gestion.pedir(auth, plataforma, cuentaId, cuerpo, cliente);
+  }
+
+  /** Olvida algo que el robot aprendió mal de una persona. */
+  @Delete(':plataforma/aprendizajes/:id')
+  @RequierePermiso('cuentas.gestionar')
+  olvidar(
+    @Auth() auth: ContextoAuth,
+    @Param('plataforma', plataformaValida) plataforma: Plataforma,
+    @Param('id', idValido) id: string,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.gestion.olvidar(auth, plataforma, id, cliente);
   }
 
   /** País de las IP del proxy para esta plataforma. */

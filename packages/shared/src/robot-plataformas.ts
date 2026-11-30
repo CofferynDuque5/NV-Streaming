@@ -137,6 +137,11 @@ export const gestoAyudaSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('listo') }),
   /** La persona no quiere seguir: la tarea se cancela. */
   z.object({ tipo: z.literal('cancelar') }),
+  /**
+   * Mientras se mira en vivo: el robot se detiene en su siguiente paso y le da el control
+   * a la persona (como cuando pide ayuda). Lo que ella pulse lo aprende para la próxima.
+   */
+  z.object({ tipo: z.literal('tomar') }),
 ]);
 export type GestoAyuda = z.infer<typeof gestoAyudaSchema>;
 
@@ -147,8 +152,26 @@ export interface PantallaAyuda {
   alto: number;
   /** Qué tiene que hacer la persona («Resuelve el captcha», «Escribe el código…»). */
   mensaje: string;
-  /** Hasta cuándo espera el robot antes de rendirse. */
-  venceEn: string;
+  /** Hasta cuándo espera el robot antes de rendirse (null: está trabajando solo). */
+  venceEn: string | null;
+  /**
+   * true: el robot espera a la persona (se puede hacer clic y escribir). false: se está
+   * mirando en vivo lo que hace el robot; para intervenir se pide «Tomar el control».
+   */
+  esperando: boolean;
+  /** Se pidió tomar el control y el robot se detendrá en su siguiente paso. */
+  controlPedido?: boolean;
+}
+
+/** Lo que el robot aprendió de una persona: qué pulsó cuando no encontraba un paso. */
+export interface AprendizajeRobotPublico {
+  id: string;
+  /** El paso que buscaba («Cuenta», «Cambiar contraseña»…). */
+  paso: string;
+  /** Lo que pulsó la persona (texto del botón o enlace). */
+  texto: string;
+  veces: number;
+  actualizadoEn: string;
 }
 
 // ── Lo que ve el panel ────────────────────────────────────────────────────────
@@ -230,4 +253,6 @@ export interface ListaRobotPublica {
   conProxy: boolean;
   corriendo: boolean;
   cuentas: CuentaRobotPublica[];
+  /** Lo que el robot aprendió de las personas en esta plataforma. */
+  aprendizajes: AprendizajeRobotPublico[];
 }
