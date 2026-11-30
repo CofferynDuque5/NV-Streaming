@@ -11,6 +11,8 @@ import { clasesEntrada } from '@/componentes/ui/clases';
 import { Insignia } from '@/componentes/ui/insignia';
 import { Celda, Cuerpo, Encabezados, Tabla } from '@/componentes/ui/tabla';
 import { formatearDia, formatearFechaHora } from '@/lib/formato';
+import { ACCION_ACTIVA, AccionesSpotify } from './acciones-spotify';
+import { CaptchaSpotify } from './captcha-spotify';
 import { ErrorGeneral, useAccion } from './piezas';
 
 type Tono = 'neutro' | 'exito' | 'aviso' | 'peligro';
@@ -24,13 +26,20 @@ const SITUACION: Record<SituacionSpotify, { texto: string; tono: Tono }> = {
 };
 
 /** Cada cuánto se refresca la lista mientras el robot está revisando. */
-const REFRESCO_MS = 15_000;
+const REFRESCO_MS = 10_000;
+
+const REVISION_ACTIVA = ['en_cola', 'revisando', 'captcha'];
+
+const estaOcupada = (c: RevisionSpotifyPublica) =>
+  REVISION_ACTIVA.includes(c.revision?.estado ?? '') ||
+  ACCION_ACTIVA.includes(c.accion?.estado ?? '');
 
 function Resultado({ c }: { c: RevisionSpotifyPublica }) {
   const r = c.revision;
   if (!r || r.estado === 'pendiente') return <span className="text-tinta-tenue">Sin revisar</span>;
   if (r.estado === 'en_cola') return <Insignia>En cola</Insignia>;
   if (r.estado === 'revisando') return <Insignia tono="aviso">Revisando…</Insignia>;
+  if (r.estado === 'captcha') return <Insignia tono="peligro">Esperando captcha (arriba)</Insignia>;
   if (r.estado === 'error') {
     return (
       <span className="grid gap-1">
@@ -185,12 +194,7 @@ export function RevisionSpotify({
   const { cargando, error, ejecutar } = useAccion();
   const [elegidas, setElegidas] = useState<Set<string>>(new Set());
   const [pegando, setPegando] = useState<string | null>(null);
-  const pendientes = useMemo(
-    () =>
-      cuentas.filter((c) => c.revision && ['en_cola', 'revisando'].includes(c.revision.estado))
-        .length,
-    [cuentas],
-  );
+  const pendientes = useMemo(() => cuentas.filter(estaOcupada).length, [cuentas]);
   const ocupado = corriendo || pendientes > 0;
 
   // Mientras revisa, la lista se refresca sola para ver avanzar cada cuenta.
@@ -226,8 +230,12 @@ export function RevisionSpotify({
         <p className="text-sm text-tinta-suave">
           {cuentas.length} cuenta{cuentas.length === 1 ? '' : 's'} de Spotify con correo @{dominio}.
           Se revisan una por una, con una pausa de 1 a 2 minutos entre cada una para no parecer un
-          robot. Si Spotify pide un captcha, se detiene.
+          robot. Si Spotify pide un captcha, aparece aquí para que lo resuelvas tú y el robot sigue.
         </p>
+        {puedeRevisar &&
+          cuentas
+            .filter((c) => c.revision?.estado === 'captcha' || c.accion?.estado === 'captcha')
+            .map((c) => <CaptchaSpotify key={c.cuentaId} cuentaId={c.cuentaId} pista={c.pista} />)}
         <details className="text-sm text-tinta-suave">
           <summary className="cursor-pointer font-medium text-tinta">
             ¿Spotify pide captcha? Pega la sesión de la cuenta
@@ -250,8 +258,8 @@ export function RevisionSpotify({
         )}
         {ocupado && (
           <Alerta tono="aviso">
-            Revisando… {pendientes > 0 ? `faltan ${pendientes}. ` : ''}Puedes cerrar esta página: el
-            servidor sigue solo.
+            Trabajando… {pendientes > 0 ? `faltan ${pendientes}. ` : ''}Puedes cerrar esta página:
+            el servidor sigue solo.
           </Alerta>
         )}
         {puedeRevisar && cuentas.length > 0 && (
@@ -314,8 +322,16 @@ export function RevisionSpotify({
                   {c.conSesion ? (
                     <span className="block text-xs text-exito">Sesión guardada</span>
                   ) : null}
+                  {puedeRevisar && (
+                    <AccionesSpotify
+                      cuentaId={c.cuentaId}
+                      pista={c.pista}
+                      accion={c.accion}
+                      ocupada={estaOcupada(c)}
+                    />
+                  )}
                   {puedeRevisar &&
-                    !['en_cola', 'revisando'].includes(c.revision?.estado ?? '') &&
+                    !estaOcupada(c) &&
                     (pegando === c.cuentaId ? (
                       <PegarSesion
                         cuentaId={c.cuentaId}

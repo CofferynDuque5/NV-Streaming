@@ -6,10 +6,13 @@ import {
   NotFoundException,
   type OnModuleInit,
 } from '@nestjs/common';
-import type { Prisma, PrismaClient, RevisionSpotify } from '@nv/db';
+import type { AccionSpotify, Prisma, PrismaClient, RevisionSpotify } from '@nv/db';
 import {
+  type AccionSpotifyEntrada,
+  type AccionSpotifyPublica,
   DOMINIO_SPOTIFY_PREDETERMINADO,
   type DiagnosticoSpotify,
+  type EstadoAccionSpotify,
   type EstadoRevisionSpotify,
   type PegarSesionSpotifyEntrada,
   type ProxySpotifyEntrada,
@@ -24,7 +27,8 @@ import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
 import { Cifrador } from '../comun/cripto.js';
 import { iso } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
-import { contextoUsuario, dia } from '../cuentas/cuentas.service.js';
+import { encolarAvisoDatos } from '../cuentas/aviso-datos.js';
+import { contextoClave, contextoUsuario, dia } from '../cuentas/cuentas.service.js';
 import { contextoClaveBuzon, contextoUsuarioBuzon } from './codigos.service.js';
 import { textoDeHtml } from './extraer.js';
 import {
@@ -33,10 +37,21 @@ import {
   fechaAplicable,
   leerCuentaSpotify,
 } from './leer-spotify.js';
+import { CaptchasSpotify } from './captcha-spotify.js';
 import { LectorImap } from './lector-imap.js';
 import { ErrorSpotify, leerProxy, RobotSpotify } from './robot-spotify.js';
 
 const ctxSesion = (cuentaId: string) => `spotify:${cuentaId}:sesion`;
+const ctxClaveNueva = (accionId: string) => `spotify:${accionId}:clave_nueva`;
+/** Estados de una revisión o acción que todavía no terminó. */
+const ACTIVOS_REVISION = ['en_cola', 'revisando', 'captcha'];
+const ACTIVOS_ACCION = ['en_cola', 'haciendo', 'captcha'];
+
+const NOMBRE_ACCION: Record<AccionSpotifyPublica['tipo'], string> = {
+  cerrar_sesiones: 'Cerrar sesión en todos los dispositivos',
+  quitar_apps: 'Desconectar apps',
+  cambiar_clave: 'Cambiar contraseña',
+};
 const CTX_PROXY = 'spotify:proxy';
 
 /** «gw.dataimpulse.com:10000 · usu•••»: sirve para reconocerlo sin mostrar la clave. */
@@ -67,6 +82,7 @@ const esSpotify = { nombre: { contains: 'spotify', mode: 'insensitive' } } as co
 export class RevisionSpotifyService implements OnModuleInit {
   private readonly log = new Logger('RevisionSpotify');
   private corriendo = false;
+  private haciendo = false;
   /** Pausa al azar entre una cuenta y la siguiente (ms), para no parecer un robot. */
   pausaEntreCuentas: [number, number] = [60_000, 120_000];
 
@@ -76,6 +92,7 @@ export class RevisionSpotifyService implements OnModuleInit {
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
     @Inject(LectorImap) private readonly lector: LectorImap,
     @Inject(RobotSpotify) private readonly robot: RobotSpotify,
+    @Inject(CaptchasSpotify) private readonly captchas: CaptchasSpotify,
   ) {}
 
   /**
@@ -191,11 +208,17 @@ export class RevisionSpotifyService implements OnModuleInit {
   async onModuleInit() {
     await this.prisma.revisionSpotify
       .updateMany({
-        where: { estado: { in: ['en_cola', 'revisando'] } },
+        where: { estado: { in: ACTIVOS_REVISION } },
         data: {
           estado: 'error',
           ultimoError: 'Se reinició el servidor. Vuelve a pedir la revisión.',
         },
+      })
+      .catch(() => undefined);
+    await this.prisma.accionSpotify
+      .updateMany({
+        where: { estado: { in: ACTIVOS_ACCION } },
+        data: { estado: 'error', resultado: 'Se reinició el servidor. Vuelve a pedirla.' },
       })
       .catch(() => undefined);
   }
@@ -213,6 +236,7 @@ export class RevisionSpotifyService implements OnModuleInit {
         facturaEn: true,
         servicio: { select: { nombre: true } },
         revisionSpotify: true,
+        accionesSpotify: { orderBy: { creadoEn: 'desc' }, take: 1 },
       },
       orderBy: [{ facturaEn: { sort: 'asc', nulls: 'last' } }, { creadoEn: 'asc' }],
     });
@@ -243,6 +267,7 @@ export class RevisionSpotifyService implements OnModuleInit {
       estadoCuenta: f.estado,
       facturaEn: dia(f.facturaEn),
       conSesion: !!r?.sesionCifrada,
+      accion: f.accionesSpotify[0] ? accionPublica(f.accionesSpotify[0]) : null,
       revision: r
         ? {
             estado: r.estado as EstadoRevisionSpotify,
@@ -279,7 +304,9 @@ export class RevisionSpotifyService implements OnModuleInit {
     const todas = await this.cuentasDelDominio();
     const pedidas = e.cuentaIds?.length ? todas.filter((c) => e.cuentaIds!.includes(c.id)) : todas;
     const nuevas = pedidas.filter(
-      (c) => !['en_cola', 'revisando'].includes(c.revisionSpotify?.estado ?? ''),
+      (c) =>
+        !ACTIVOS_REVISION.includes(c.revisionSpotify?.estado ?? '') &&
+        !ACTIVOS_ACCION.includes(c.accionesSpotify[0]?.estado ?? ''),
     );
     for (const c of nuevas) {
       await this.prisma.revisionSpotify.upsert({
@@ -320,7 +347,7 @@ export class RevisionSpotifyService implements OnModuleInit {
       });
     }
     const actual = cuenta.revisionSpotify;
-    if (actual && ['en_cola', 'revisando'].includes(actual.estado)) {
+    if (actual && ACTIVOS_REVISION.includes(actual.estado)) {
       throw new ConflictException({
         codigo: 'REVISION_EN_CURSO',
         mensaje: 'Esa cuenta se está revisando. Espera a que termine.',
@@ -357,6 +384,235 @@ export class RevisionSpotifyService implements OnModuleInit {
       cliente,
     });
     return this.listar();
+  }
+
+  /**
+   * Pide una acción del robot dentro de la cuenta: cerrar sesión en todos los
+   * dispositivos, quitar las apps conectadas o cambiar la contraseña. Corre en
+   * segundo plano; si Spotify pide captcha, se resuelve desde el panel.
+   */
+  async accionar(
+    auth: ContextoAuth,
+    cuentaId: string,
+    e: AccionSpotifyEntrada,
+    cliente: InfoCliente,
+  ) {
+    const cuenta = (await this.cuentasDelDominio()).find((c) => c.id === cuentaId);
+    if (!cuenta) {
+      throw new NotFoundException({
+        codigo: 'CUENTA_NO_ENCONTRADA',
+        mensaje: `Esa cuenta no es una Spotify con correo @${dominioSpotify()}.`,
+      });
+    }
+    if (
+      ACTIVOS_REVISION.includes(cuenta.revisionSpotify?.estado ?? '') ||
+      ACTIVOS_ACCION.includes(cuenta.accionesSpotify[0]?.estado ?? '')
+    ) {
+      throw new ConflictException({
+        codigo: 'CUENTA_OCUPADA',
+        mensaje: 'El robot ya está trabajando en esa cuenta. Espera a que termine.',
+      });
+    }
+    const accion = await this.prisma.accionSpotify.create({
+      data: { cuentaId, tipo: e.tipo, estado: 'en_cola', pedidaPorId: auth.usuario.id },
+    });
+    if (e.tipo === 'cambiar_clave' && e.claveNueva) {
+      await this.prisma.accionSpotify.update({
+        where: { id: accion.id },
+        data: { claveNuevaCifrada: this.cifrador.cifrar(e.claveNueva, ctxClaveNueva(accion.id)) },
+      });
+    }
+    await this.auditoria.registrar({
+      actorId: auth.usuario.id,
+      accion: 'spotify.accion_pedida',
+      entidad: 'cuenta_servicio',
+      entidadId: cuentaId,
+      // Solo qué se pidió, nunca la clave.
+      despues: { tipo: e.tipo },
+      cliente,
+    });
+    void this.procesarAcciones();
+    return this.listar();
+  }
+
+  /**
+   * Un cambio de clave que se envió pero Spotify no confirmó: si la clave nueva sí
+   * sirve, se pasa a la cuenta (y se avisa a sus clientes, como al editarla).
+   */
+  async aplicarClaveNueva(auth: ContextoAuth, accionId: string, cliente: InfoCliente) {
+    const a = await this.prisma.accionSpotify.findUnique({ where: { id: accionId } });
+    if (!a || a.tipo !== 'cambiar_clave' || !a.claveNuevaCifrada || a.estado !== 'error') {
+      throw new NotFoundException({
+        codigo: 'SIN_CLAVE_PENDIENTE',
+        mensaje: 'No hay una clave nueva pendiente en esa acción.',
+      });
+    }
+    const clave = this.cifrador.descifrar(a.claveNuevaCifrada, ctxClaveNueva(a.id));
+    await this.guardarClave(
+      a,
+      clave,
+      auth.usuario.id,
+      'Se usó la clave nueva en la cuenta.',
+      cliente,
+    );
+    return this.listar();
+  }
+
+  /** Pasa la clave nueva a la cuenta, avisa a sus clientes y cierra la acción. */
+  private async guardarClave(
+    a: AccionSpotify,
+    clave: string,
+    actorId: string | null,
+    resultado: string,
+    cliente?: InfoCliente,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.cuentaServicio.update({
+        where: { id: a.cuentaId },
+        data: { claveCifrada: this.cifrador.cifrar(clave, contextoClave(a.cuentaId)) },
+      });
+      // Igual que al editar la cuenta: quienes la usan reciben el aviso (sin la clave).
+      await encolarAvisoDatos(tx, a.cuentaId, null, ['clave']);
+      await tx.accionSpotify.update({
+        where: { id: a.id },
+        data: { estado: 'lista', resultado, claveNuevaCifrada: null },
+      });
+      await this.auditoria.registrar(
+        {
+          actorId,
+          accion: 'cuenta_servicio.clave_spotify',
+          entidad: 'cuenta_servicio',
+          entidadId: a.cuentaId,
+          despues: { cambios: ['clave'], accionId: a.id },
+          ...(cliente ? { cliente } : {}),
+        },
+        tx,
+      );
+    });
+  }
+
+  /** Hace las acciones en cola, una a la vez. */
+  private async procesarAcciones() {
+    if (this.haciendo) return;
+    this.haciendo = true;
+    try {
+      for (;;) {
+        const sig = await this.prisma.accionSpotify.findFirst({
+          where: { estado: 'en_cola' },
+          orderBy: { creadoEn: 'asc' },
+        });
+        if (!sig) break;
+        await this.hacerAccion(sig).catch((err) => {
+          this.log.warn(`Acción de Spotify falló: ${(err as Error)?.name ?? 'error'}`);
+        });
+      }
+    } finally {
+      this.haciendo = false;
+    }
+  }
+
+  private async hacerAccion(a: AccionSpotify) {
+    const marcar = (estado: EstadoAccionSpotify, extra: Prisma.AccionSpotifyUpdateInput = {}) =>
+      this.prisma.accionSpotify.update({ where: { id: a.id }, data: { estado, ...extra } });
+    await marcar('haciendo');
+    const cuenta = await this.prisma.cuentaServicio.findUnique({
+      where: { id: a.cuentaId },
+      select: { id: true, usuarioCifrado: true, claveCifrada: true, revisionSpotify: true },
+    });
+    if (!cuenta) return;
+    const correo = this.cifrador
+      .descifrar(cuenta.usuarioCifrado, contextoUsuario(cuenta.id))
+      .trim()
+      .toLowerCase();
+    let sesion: string | null = null;
+    try {
+      sesion = cuenta.revisionSpotify?.sesionCifrada
+        ? this.cifrador.descifrar(cuenta.revisionSpotify.sesionCifrada, ctxSesion(cuenta.id))
+        : null;
+    } catch {
+      sesion = null;
+    }
+    const claveNueva =
+      a.tipo === 'cambiar_clave' && a.claveNuevaCifrada
+        ? this.cifrador.descifrar(a.claveNuevaCifrada, ctxClaveNueva(a.id))
+        : null;
+    if (a.tipo === 'cambiar_clave' && !claveNueva) {
+      await marcar('error', { resultado: 'Falta la contraseña nueva.' });
+      return;
+    }
+    try {
+      const r = await this.robot.accion(
+        {
+          correo,
+          sesion,
+          pedirCodigo: (desde) => this.buscarCodigo(correo, desde),
+          entorno: await this.entornoProxy(),
+          resolverCaptcha: (page) =>
+            this.esperarCaptcha(cuenta.id, a.pedidaPorId, page, (esperando) =>
+              marcar(esperando ? 'captcha' : 'haciendo'),
+            ),
+        },
+        a.tipo === 'cambiar_clave'
+          ? {
+              tipo: 'cambiar_clave',
+              claveActual: this.cifrador.descifrar(cuenta.claveCifrada, contextoClave(cuenta.id)),
+              claveNueva: claveNueva!,
+            }
+          : { tipo: a.tipo as 'cerrar_sesiones' | 'quitar_apps' },
+      );
+      // La sesión del robot: nueva si sigue sirviendo; tras cerrar sesiones ya no sirve.
+      await this.prisma.revisionSpotify.upsert({
+        where: { cuentaId: cuenta.id },
+        create: {
+          cuentaId: cuenta.id,
+          estado: 'pendiente',
+          sesionCifrada: r.sesion ? this.cifrador.cifrar(r.sesion, ctxSesion(cuenta.id)) : null,
+        },
+        update: {
+          sesionCifrada: r.sesion ? this.cifrador.cifrar(r.sesion, ctxSesion(cuenta.id)) : null,
+        },
+      });
+      const diagnostico = r.diagnostico as unknown as Prisma.InputJsonValue;
+      if (a.tipo === 'cambiar_clave' && r.confirmada) {
+        await marcar('haciendo', { diagnostico });
+        await this.guardarClave(a, claveNueva!, a.pedidaPorId, r.mensaje);
+      } else if (r.confirmada) {
+        await marcar('lista', { resultado: r.mensaje, diagnostico });
+      } else {
+        // Sin confirmar: no se da por hecha. La clave nueva queda guardada aparte.
+        await marcar('error', {
+          resultado:
+            a.tipo === 'cambiar_clave'
+              ? `${r.mensaje} Prueba entrar con la clave nueva; si sirve, toca «Usar la clave nueva».`
+              : r.mensaje,
+          diagnostico,
+        });
+      }
+      await this.auditoria
+        .registrar({
+          actorId: a.pedidaPorId,
+          accion: r.confirmada ? 'spotify.accion_hecha' : 'spotify.accion_sin_confirmar',
+          entidad: 'cuenta_servicio',
+          entidadId: cuenta.id,
+          despues: { tipo: a.tipo },
+        })
+        .catch(() => undefined);
+    } catch (err) {
+      const e = err instanceof ErrorSpotify ? err : null;
+      // Si falló antes de enviar la clave, Spotify no la cambió: no se guarda.
+      await marcar('error', {
+        resultado: (
+          e?.message ?? `No se pudo: ${NOMBRE_ACCION[a.tipo as AccionSpotifyPublica['tipo']]}.`
+        ).slice(0, 300),
+        diagnostico: (e?.diagnostico ?? undefined) as Prisma.InputJsonValue | undefined,
+        claveNuevaCifrada: null,
+      });
+      if (e && e.motivo !== 'LECTURA' && e.motivo !== 'NAVEGADOR' && e.motivo !== 'ACCION') {
+        await this.prisma.revisionSpotify
+          .update({ where: { cuentaId: cuenta.id }, data: { sesionCifrada: null } })
+          .catch(() => undefined);
+      }
+    }
   }
 
   /** Revisa las cuentas en cola, una a la vez, con una pausa al azar entre cada una. */
@@ -414,6 +670,7 @@ export class RevisionSpotifyService implements OnModuleInit {
         sesion,
         pedirCodigo: (desde) => this.buscarCodigo(correo, desde),
         entorno: await this.entornoProxy(),
+        resolverCaptcha: (page) => this.esperarCaptcha(cuenta.id, r.pedidaPorId, page),
       });
       const l = leerCuentaSpotify(
         paginas.textoCuenta,
@@ -493,6 +750,34 @@ export class RevisionSpotifyService implements OnModuleInit {
     }
   }
 
+  /**
+   * Spotify pidió un captcha: la cuenta queda «captcha» y el panel muestra lo que ve
+   * el robot para que alguien lo resuelva. Al resolverse sigue la revisión.
+   */
+  private async esperarCaptcha(
+    cuentaId: string,
+    pedidaPorId: string | null,
+    page: Parameters<CaptchasSpotify['esperar']>[1],
+    marcar: (esperando: boolean) => Promise<unknown> = (esperando) =>
+      this.prisma.revisionSpotify.update({
+        where: { cuentaId },
+        data: esperando ? { estado: 'captcha', ultimoError: null } : { estado: 'revisando' },
+      }),
+  ): Promise<boolean> {
+    await marcar(true);
+    const ok = await this.captchas.esperar(cuentaId, page);
+    await marcar(false);
+    await this.auditoria
+      .registrar({
+        actorId: pedidaPorId,
+        accion: ok ? 'spotify.captcha_resuelto' : 'spotify.captcha_sin_resolver',
+        entidad: 'cuenta_servicio',
+        entidadId: cuentaId,
+      })
+      .catch(() => undefined);
+    return ok;
+  }
+
   /** Último código de Spotify enviado a `correo` desde `desde`, en cualquier buzón activo. */
   private async buscarCodigo(correo: string, desde: Date): Promise<string | null> {
     const buzones = await this.prisma.buzonCodigos.findMany({ where: { activo: true } });
@@ -524,4 +809,17 @@ export class RevisionSpotifyService implements OnModuleInit {
     hallados.sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
     return hallados[0]?.codigo ?? null;
   }
+}
+
+function accionPublica(a: AccionSpotify): AccionSpotifyPublica {
+  return {
+    id: a.id,
+    tipo: a.tipo as AccionSpotifyPublica['tipo'],
+    estado: a.estado as EstadoAccionSpotify,
+    resultado: a.resultado,
+    claveSinConfirmar: a.tipo === 'cambiar_clave' && a.estado === 'error' && !!a.claveNuevaCifrada,
+    diagnostico: (a.diagnostico as DiagnosticoSpotify | null) ?? null,
+    creadoEn: a.creadoEn.toISOString(),
+    actualizadoEn: a.actualizadoEn.toISOString(),
+  };
 }

@@ -1,7 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { DiagnosticoSpotify } from '@nv/shared';
-import type { Browser, BrowserContextOptions, Locator, Page } from 'playwright-core';
+import type {
+  Browser,
+  BrowserContext,
+  BrowserContextOptions,
+  Locator,
+  Page,
+} from 'playwright-core';
 import { tapar } from './extraer-proveedor.js';
 import { RobotProveedor } from './robot-proveedor.js';
 
@@ -25,6 +31,12 @@ export interface PedidoSpotify {
    * manda sobre el del .env del servidor. Sin esto se leen las variables del servidor.
    */
   entorno?: NodeJS.ProcessEnv;
+  /**
+   * Si Spotify pide un captcha, deja la página a una persona para que lo resuelva
+   * desde el panel. true cuando ya no hay captcha; false si se acabó el tiempo.
+   * Sin esto, ante un captcha el robot se detiene.
+   */
+  resolverCaptcha?: (page: Page) => Promise<boolean>;
 }
 
 export interface PaginasSpotify {
@@ -37,7 +49,33 @@ export interface PaginasSpotify {
   diagnostico: DiagnosticoSpotify;
 }
 
-export type MotivoErrorSpotify = 'CAPTCHA' | 'SIN_CODIGO' | 'ENTRADA' | 'NAVEGADOR' | 'LECTURA';
+/** Acción dentro de la cuenta. La clave actual y la nueva solo para cambiar_clave. */
+export type AccionRobotSpotify =
+  | { tipo: 'cerrar_sesiones' }
+  | { tipo: 'quitar_apps' }
+  | { tipo: 'cambiar_clave'; claveActual: string; claveNueva: string };
+
+export interface ResultadoAccionSpotify {
+  /** Qué pasó, para mostrar en el panel (sin claves). */
+  mensaje: string;
+  /**
+   * false si la acción se envió pero no se pudo confirmar (p. ej. la página tardó tras
+   * guardar la clave): puede que sí se haya hecho.
+   */
+  confirmada: boolean;
+  /** Cookies para la próxima vez; null si la sesión ya no sirve (tras cerrar sesiones). */
+  sesion: string | null;
+  diagnostico: DiagnosticoSpotify;
+}
+
+export type MotivoErrorSpotify =
+  | 'CAPTCHA'
+  | 'SIN_CODIGO'
+  | 'ENTRADA'
+  | 'NAVEGADOR'
+  | 'LECTURA'
+  /** Entró, pero la acción pedida no se pudo hacer (Spotify la rechazó o no apareció). */
+  | 'ACCION';
 
 /** Error con un mensaje que se puede mostrar al equipo (sin datos sensibles). */
 export class ErrorSpotify extends Error {
@@ -55,6 +93,12 @@ export interface UrlsSpotify {
   familia: string;
   plan: string;
   login: string;
+  /** Apps con acceso a la cuenta. */
+  apps: string;
+  /** Cambiar contraseña. */
+  clave: string;
+  /** Cerrar sesión en todas partes (si no aparece el botón en la cuenta). */
+  cerrarSesiones: string;
 }
 
 const CUENTA = 'https://www.spotify.com/account/overview/';
@@ -141,6 +185,9 @@ export const URLS_SPOTIFY: UrlsSpotify = {
   familia: 'https://www.spotify.com/account/family/',
   plan: 'https://www.spotify.com/account/subscription/',
   login: `https://accounts.spotify.com/es/login?continue=${encodeURIComponent(CUENTA)}`,
+  apps: 'https://www.spotify.com/account/apps/',
+  clave: 'https://www.spotify.com/account/change-password/',
+  cerrarSesiones: 'https://www.spotify.com/account/sign-out-everywhere/',
 };
 /** Cuánto se espera el correo con el código. */
 const ESPERA_CODIGO_MS = 150_000;
@@ -161,6 +208,17 @@ const CONTINUAR =
 /** Aviso que Spotify muestra cuando su filtro anti-robots rechaza el inicio de sesión. */
 const RECHAZO =
   /ha habido un error|se ha producido un error|something went wrong|an error (has )?occurred|int[eé]ntalo de nuevo/i;
+const CERRAR_TODAS =
+  /cerrar sesi[oó]n en todas partes|sign out everywhere|cerrar sesi[oó]n en todos/i;
+const SESIONES_CERRADAS =
+  /(se ha|has|se) cerrado (la )?sesi[oó]n|signed out|cerraste (la )?sesi[oó]n en todas/i;
+const QUITAR_ACCESO = /quitar (el )?acceso|remove access|revocar|revoke/i;
+const GUARDAR_CLAVE =
+  /establecer (la )?(nueva )?contrase[nñ]a|set new password|cambiar contrase[nñ]a|change password|guardar|save/i;
+const CLAVE_CAMBIADA =
+  /contrase[nñ]a (se ha |fue |ha sido )?(actualizad|cambiad|guardad)|password (has been |was )?(updated|changed|saved)/i;
+const CLAVE_RECHAZADA =
+  /incorrect|no coincide|do(es)?n[’']?t match|no es v[aá]lid|not valid|invalid|demasiado (corta|d[eé]bil)|too (short|weak)/i;
 const CAPTCHA = /captcha|no eres un robot|not a robot|verifica que eres|challenge/i;
 
 const azar = (min: number, max: number) => min + Math.random() * (max - min);
@@ -262,7 +320,7 @@ const AVISO_RECAPTCHA =
  * reCAPTCHA invisible (y su aviso al pie): eso no cuenta. Cuenta solo la página de reto,
  * un recuadro de captcha visible y de tamaño real, o un texto que lo pida.
  */
-async function hayCaptcha(page: Page): Promise<boolean> {
+export async function hayCaptcha(page: Page): Promise<boolean> {
   if (/challenge\.spotify\.com/i.test(page.url())) return true;
   const marcos = page.locator(
     'iframe[src*="captcha" i], iframe[title*="captcha" i], iframe[src*="arkoselabs" i], iframe[src*="funcaptcha" i]',
@@ -335,17 +393,260 @@ export class RobotSpotify {
 
   /** Entra (o reusa la sesión) y copia las páginas de la cuenta y del plan. Un pedido a la vez. */
   revisar(p: PedidoSpotify): Promise<PaginasSpotify> {
-    return this.base.usarNavegador((n) => this.revisarCon(n, p));
+    // Si puede quedarse esperando a que alguien resuelva un captcha, no hace fila:
+    // así no tranca los códigos del proveedor mientras tanto.
+    return p.resolverCaptcha
+      ? this.base.usarNavegadorAparte((n) => this.revisarCon(n, p))
+      : this.base.usarNavegador((n) => this.revisarCon(n, p));
   }
 
-  private async revisarCon(navegador: Browser, p: PedidoSpotify): Promise<PaginasSpotify> {
+  /** Entra a la cuenta y hace una acción (cerrar sesiones, quitar apps, cambiar clave). */
+  accion(p: PedidoSpotify, a: AccionRobotSpotify): Promise<ResultadoAccionSpotify> {
+    const hacer = (n: Browser) => this.accionCon(n, p, a);
+    return p.resolverCaptcha
+      ? this.base.usarNavegadorAparte(hacer)
+      : this.base.usarNavegador(hacer);
+  }
+
+  private async accionCon(
+    navegador: Browser,
+    p: PedidoSpotify,
+    a: AccionRobotSpotify,
+  ): Promise<ResultadoAccionSpotify> {
+    const ctx = await this.contexto(navegador, p);
+    try {
+      const page = await this.abrirCuenta(ctx, p);
+      await pausa(1_500, 3_000);
+      const r =
+        a.tipo === 'cerrar_sesiones'
+          ? await this.cerrarSesiones(page, p)
+          : a.tipo === 'quitar_apps'
+            ? await this.quitarApps(page, p)
+            : await this.cambiarClave(page, p, a.claveActual, a.claveNueva);
+      return {
+        ...r,
+        sesion:
+          a.tipo === 'cerrar_sesiones'
+            ? null
+            : await ctx
+                .storageState()
+                .then((e) => JSON.stringify(e))
+                .catch(() => null),
+        diagnostico: await diagnosticoDe(page, a.tipo),
+      };
+    } catch (err) {
+      if (err instanceof ErrorSpotify) throw err;
+      throw new ErrorSpotify('LECTURA', 'Spotify tardó demasiado o cambió su página.');
+    } finally {
+      await ctx.close().catch(() => undefined);
+    }
+  }
+
+  private async ir(page: Page, url: string) {
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+    await pausa(1_500, 3_000);
+  }
+
+  /** «Cerrar sesión en todas partes»: saca la cuenta de todos los dispositivos. */
+  private async cerrarSesiones(
+    page: Page,
+    p: PedidoSpotify,
+  ): Promise<{ mensaje: string; confirmada: boolean }> {
+    const boton = () =>
+      page
+        .getByRole('button', { name: CERRAR_TODAS })
+        .or(page.getByRole('link', { name: CERRAR_TODAS }));
+    if (!(await visible(boton(), 4_000))) await this.ir(page, this.urls.cerrarSesiones);
+    await this.atenderCaptcha(page, p);
+    if (!(await visible(boton(), 8_000))) {
+      throw new ErrorSpotify(
+        'ACCION',
+        'No apareció el botón «Cerrar sesión en todas partes».',
+        await diagnosticoDe(page, 'sin_cerrar_sesiones'),
+      );
+    }
+    // El enlace de la cuenta lleva a una página con el botón de verdad: hasta dos clics.
+    for (let i = 0; i < 2 && (await visible(boton(), 2_000)); i++) {
+      await clicHumano(page, boton().first());
+      await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+      await pausa(1_500, 3_000);
+    }
+    // A veces pide confirmar en un recuadro.
+    const confirmar = page
+      .getByRole('dialog')
+      .getByRole('button', { name: /cerrar sesi[oó]n|sign out|confirmar|confirm|s[ií]/i });
+    if (await visible(confirmar, 3_000)) {
+      await clicHumano(page, confirmar.first());
+      await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+      await pausa(1_500, 3_000);
+    }
+    const texto = await textoDe(page);
+    const fuera =
+      SESIONES_CERRADAS.test(texto) ||
+      /accounts\.spotify\.com|\/login/i.test(sinConsulta(page.url())) ||
+      (await visible(page.locator(CAMPO_CORREO), 1_000));
+    return fuera
+      ? { mensaje: 'Se cerró la sesión en todos los dispositivos.', confirmada: true }
+      : {
+          mensaje: 'Se pulsó «Cerrar sesión en todas partes», pero Spotify no lo confirmó.',
+          confirmada: false,
+        };
+  }
+
+  /** Quita el acceso de todas las apps conectadas a la cuenta. */
+  private async quitarApps(
+    page: Page,
+    p: PedidoSpotify,
+  ): Promise<{ mensaje: string; confirmada: boolean }> {
+    await this.ir(page, this.urls.apps);
+    await this.atenderCaptcha(page, p);
+    if (!enLaCuenta(page)) {
+      throw new ErrorSpotify(
+        'ACCION',
+        'No se pudo abrir la página de apps de la cuenta.',
+        await diagnosticoDe(page, 'sin_apps'),
+      );
+    }
+    const botones = () => page.getByRole('button', { name: QUITAR_ACCESO });
+    let quitadas = 0;
+    for (let i = 0; i < 40; i++) {
+      const antes = await botones().count();
+      if (antes === 0) break;
+      await clicHumano(page, botones().first());
+      await pausa(800, 1_600);
+      const confirmar = page
+        .getByRole('dialog')
+        .getByRole('button', { name: /quitar|remove|revocar|revoke|confirmar|confirm|s[ií]/i });
+      if (await visible(confirmar, 2_000)) await clicHumano(page, confirmar.first());
+      await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+      await pausa(1_000, 2_000);
+      const despues = await botones().count();
+      if (despues >= antes) {
+        throw new ErrorSpotify(
+          'ACCION',
+          quitadas
+            ? `Se quitaron ${quitadas} apps, pero la siguiente no se dejó quitar.`
+            : 'Spotify no dejó quitar el acceso de la app.',
+          await diagnosticoDe(page, 'apps_sin_quitar'),
+        );
+      }
+      quitadas += antes - despues;
+    }
+    return {
+      mensaje:
+        quitadas === 0
+          ? 'No había apps conectadas.'
+          : quitadas === 1
+            ? 'Se quitó el acceso a 1 app.'
+            : `Se quitó el acceso a ${quitadas} apps.`,
+      confirmada: true,
+    };
+  }
+
+  /** Cambia la contraseña: escribe la actual y la nueva (dos veces) y la guarda. */
+  private async cambiarClave(
+    page: Page,
+    p: PedidoSpotify,
+    actual: string,
+    nueva: string,
+  ): Promise<{ mensaje: string; confirmada: boolean }> {
+    await this.ir(page, this.urls.clave);
+    await this.atenderCaptcha(page, p);
+    const campos = page.locator('input[type="password"]');
+    if (!(await visible(campos, 10_000))) {
+      throw new ErrorSpotify(
+        'ACCION',
+        'No apareció el formulario para cambiar la contraseña.',
+        await diagnosticoDe(page, 'sin_formulario_clave'),
+      );
+    }
+    const n = await campos.count();
+    if (n !== 2 && n !== 3) {
+      throw new ErrorSpotify(
+        'ACCION',
+        'El formulario de la contraseña no es el esperado; no se tocó nada.',
+        await diagnosticoDe(page, 'formulario_clave_raro'),
+      );
+    }
+    const valores = n === 3 ? [actual, nueva, nueva] : [nueva, nueva];
+    for (let i = 0; i < n; i++) {
+      await teclear(page, campos.nth(i), valores[i]!);
+      if (
+        (await campos
+          .nth(i)
+          .inputValue()
+          .catch(() => '')) !== valores[i]
+      ) {
+        await campos.nth(i).fill(valores[i]!);
+      }
+      await pausa(500, 1_200);
+    }
+    const guardar = page
+      .locator('button[type="submit"]')
+      .or(page.getByRole('button', { name: GUARDAR_CLAVE }));
+    if (!(await visible(guardar, 4_000))) {
+      throw new ErrorSpotify(
+        'ACCION',
+        'No apareció el botón para guardar la contraseña; no se cambió.',
+        await diagnosticoDe(page, 'sin_boton_clave'),
+      );
+    }
+    await clicHumano(page, guardar.first());
+    // Desde aquí puede que ya se haya cambiado: ante la duda no se da por fallida.
+    try {
+      await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
+      await pausa(2_000, 3_500);
+      if (await this.atenderCaptcha(page, p)) await pausa(1_500, 3_000);
+      const texto = await textoDe(page);
+      if (CLAVE_CAMBIADA.test(texto)) {
+        return { mensaje: 'Se cambió la contraseña en Spotify.', confirmada: true };
+      }
+      if (CLAVE_RECHAZADA.test(texto)) {
+        throw new ErrorSpotify(
+          'ACCION',
+          'Spotify no aceptó el cambio (clave actual incorrecta o la nueva no cumple sus reglas). No se cambió.',
+          await diagnosticoDe(page, 'clave_rechazada'),
+        );
+      }
+    } catch (err) {
+      if (err instanceof ErrorSpotify && err.motivo === 'ACCION') throw err;
+    }
+    return {
+      mensaje: 'Se envió la contraseña nueva, pero Spotify no mostró la confirmación.',
+      confirmada: false,
+    };
+  }
+
+  /**
+   * Si hay captcha: lo pasa a una persona (si se puede) o se detiene.
+   * true si había uno y ya se resolvió; false si no había.
+   */
+  private async atenderCaptcha(page: Page, p: PedidoSpotify): Promise<boolean> {
+    if (!(await hayCaptcha(page))) return false;
+    if (p.resolverCaptcha && (await p.resolverCaptcha(page))) {
+      await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+      await pausa(1_000, 2_000);
+      return true;
+    }
+    throw new ErrorSpotify(
+      'CAPTCHA',
+      p.resolverCaptcha
+        ? 'Spotify pidió un captcha y nadie lo resolvió a tiempo. Prueba de nuevo.'
+        : 'Spotify pidió un captcha. Se detuvo para no insistir; prueba más tarde.',
+      await diagnosticoDe(page, 'captcha'),
+    );
+  }
+
+  /** Contexto nuevo con el proxy, la zona y la sesión guardada de la cuenta. */
+  private async contexto(navegador: Browser, p: PedidoSpotify): Promise<BrowserContext> {
     let estado: BrowserContextOptions['storageState'];
     try {
       estado = p.sesion ? JSON.parse(p.sesion) : undefined;
     } catch {
       estado = undefined;
     }
-    let ctx;
+    let ctx: BrowserContext;
     try {
       const proxy = proxySpotify(p.entorno);
       ctx = await navegador.newContext({
@@ -366,12 +667,23 @@ export class RobotSpotify {
       throw new ErrorSpotify('NAVEGADOR', 'No se pudo abrir el navegador del servidor.');
     }
     ctx.setDefaultTimeout(20_000);
+    return ctx;
+  }
+
+  /** Abre la cuenta (entrando con código si hace falta). */
+  private async abrirCuenta(ctx: BrowserContext, p: PedidoSpotify): Promise<Page> {
+    const page = await ctx.newPage();
+    await page.goto(this.urls.cuenta, { waitUntil: 'domcontentloaded' });
+    await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+    await pausa(1_500, 3_500);
+    if (!enLaCuenta(page)) await this.entrar(page, p);
+    return page;
+  }
+
+  private async revisarCon(navegador: Browser, p: PedidoSpotify): Promise<PaginasSpotify> {
+    const ctx = await this.contexto(navegador, p);
     try {
-      const page = await ctx.newPage();
-      await page.goto(this.urls.cuenta, { waitUntil: 'domcontentloaded' });
-      await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
-      await pausa(1_500, 3_500);
-      if (!enLaCuenta(page)) await this.entrar(page, p);
+      const page = await this.abrirCuenta(ctx, p);
 
       const textoCuenta = await textoDe(page);
       await pausa(2_500, 6_000);
@@ -430,12 +742,13 @@ export class RobotSpotify {
       await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
       await pausa(1_500, 3_000);
     }
-    if (await hayCaptcha(page)) {
-      throw new ErrorSpotify(
-        'CAPTCHA',
-        'Spotify pidió un captcha. Se detuvo para no insistir; prueba más tarde.',
-        await diagnosticoDe(page, 'captcha'),
-      );
+    if (await this.atenderCaptcha(page, p)) {
+      // Tras el captcha Spotify vuelve al inicio de sesión (o ya entró).
+      if (!enLaCuenta(page) && !(await visible(page.locator(CAMPO_CORREO), 3_000))) {
+        await page.goto(this.urls.login, { waitUntil: 'domcontentloaded' });
+        await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+      }
+      if (enLaCuenta(page)) return;
     }
     const correo = page.locator(CAMPO_CORREO).first();
     if (!(await visible(correo, 10_000))) {
@@ -495,12 +808,25 @@ export class RobotSpotify {
         );
       }
     }
-    if (await hayCaptcha(page)) {
-      throw new ErrorSpotify(
-        'CAPTCHA',
-        'Spotify pidió un captcha. Se detuvo para no insistir; prueba más tarde.',
-        await diagnosticoDe(page, 'captcha'),
-      );
+    // Captcha después de Continuar: resuelto, Spotify sigue al código o vuelve a pedir el correo.
+    for (let intento = 0; intento < 2 && (await this.atenderCaptcha(page, p)); intento++) {
+      if (await visible(page.locator(CAMPO_CODIGO), 3_000)) break;
+      if (await visible(correo, 2_000)) {
+        if ((await correo.inputValue().catch(() => '')).trim() !== p.correo) {
+          await correo.fill(p.correo);
+        }
+        await this.pulsarContinuar(page);
+        await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+        await pausa(1_500, 3_000);
+      }
+      const sinClave = page
+        .getByRole('button', { name: SIN_CLAVE })
+        .or(page.getByRole('link', { name: SIN_CLAVE }));
+      if (!(await visible(page.locator(CAMPO_CODIGO), 2_000)) && (await visible(sinClave, 3_000))) {
+        await clicHumano(page, sinClave.first());
+        await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+        await pausa(1_500, 3_000);
+      }
     }
     const campo = page.locator(CAMPO_CODIGO);
     if (!(await visible(campo, 15_000))) {

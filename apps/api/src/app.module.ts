@@ -39,6 +39,7 @@ import {
 import { CodigosService } from './codigos/codigos.service.js';
 import { ConectorCodigosService } from './codigos/conector.service.js';
 import { LectorImap } from './codigos/lector-imap.js';
+import { CaptchasSpotify } from './codigos/captcha-spotify.js';
 import { RevisionSpotifyService } from './codigos/revision-spotify.service.js';
 import { RobotProveedor } from './codigos/robot-proveedor.js';
 import { RobotSpotify } from './codigos/robot-spotify.js';
@@ -181,6 +182,7 @@ export class AppModule {
         RobotProveedor,
         ConectorCodigosService,
         RobotSpotify,
+        CaptchasSpotify,
         RevisionSpotifyService,
         ImportarCuentasService,
         ImportarGestorService,
