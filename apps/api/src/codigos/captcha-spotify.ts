@@ -1,6 +1,7 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type { CaptchaSpotifyVista, TeclaCaptchaSpotify } from '@nv/shared';
 import type { Page } from 'playwright-core';
+import { ErrorApp } from '../comun/errores.js';
 import { hayCaptcha } from './robot-spotify.js';
 
 /** Cuánto espera el robot a que alguien resuelva el captcha desde el panel. */
@@ -50,10 +51,7 @@ export class CaptchasSpotify {
   private pendiente(cuentaId: string): Pendiente {
     const p = this.pendientes.get(cuentaId);
     if (!p || p.page.isClosed()) {
-      throw new NotFoundException({
-        codigo: 'SIN_CAPTCHA',
-        mensaje: 'Esa cuenta no está esperando un captcha.',
-      });
+      throw new ErrorApp(404, 'SIN_CAPTCHA', 'Esa cuenta no está esperando un captcha.');
     }
     return p;
   }
@@ -70,10 +68,7 @@ export class CaptchasSpotify {
     }
     if (!foto) {
       if (!this.pendientes.has(cuentaId) || p.page.isClosed()) this.pendiente(cuentaId);
-      throw new ConflictException({
-        codigo: 'CAPTCHA_CARGANDO',
-        mensaje: 'La página está cargando. Espera un momento.',
-      });
+      throw new ErrorApp(409, 'CAPTCHA_CARGANDO', 'La página está cargando. Espera un momento.');
     }
     return {
       imagen: `data:image/jpeg;base64,${foto.toString('base64')}`,

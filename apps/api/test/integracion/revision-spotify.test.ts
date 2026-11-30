@@ -194,7 +194,10 @@ describe('revisión de cuentas Spotify', () => {
       resuelto = await p.resolverCaptcha!(pagina as never);
       return paginas('Premium Familiar\nTu próximo pago es el 15/12/26');
     });
-    expect((await e.admin.get(`/codigos/spotify/${e.alDia}/captcha`)).estado).toBe(404);
+    const sin = await e.admin.get(`/codigos/spotify/${e.alDia}/captcha`);
+    expect(sin.estado).toBe(404);
+    // La web reconoce este código para dejar de pedir la imagen.
+    expect(sin.cuerpo.error.codigo).toBe('SIN_CAPTCHA');
     await e.admin.post('/codigos/spotify/revisar', { cuentaIds: [e.alDia] });
     for (let i = 0; i < 100 && !captchas.hay(e.alDia); i++)
       await new Promise((r) => setTimeout(r, 20));
@@ -448,6 +451,7 @@ describe('acciones del robot en cuentas Spotify', () => {
     // Ocupada: ni otra acción ni revisarla.
     const otra = await e.admin.post(`/codigos/spotify/${e.alDia}/accion`, { tipo: 'quitar_apps' });
     expect(otra.estado).toBe(409);
+    expect(otra.cuerpo.error.codigo).toBe('CUENTA_OCUPADA');
     soltar();
     await esperarAccion();
     const lista = await e.admin.get('/codigos/spotify');

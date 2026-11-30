@@ -349,6 +349,9 @@ export function estadoModulo(
     case 'caidas':
       return ok('Reponer clientes e historial');
     case 'spotify':
-      return ok('Solo cuando pulsas «Revisar»');
+      return ok('Solo cuando pulsas un botón');
+    case 'disney':
+    case 'prime':
+      return ok('Solo cuando pulsas un botón');
   }
 }
