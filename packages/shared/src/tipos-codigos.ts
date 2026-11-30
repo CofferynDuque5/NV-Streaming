@@ -111,6 +111,22 @@ export type EstadoRevisionSpotify =
 /** Lo que mostró Spotify: al día, pago fallido, en pausa, caída (sin Premium) o no se pudo saber. */
 export type SituacionSpotify = 'al_dia' | 'pago_fallido' | 'pausa' | 'caida' | 'desconocida';
 
+/** en_cola → haciendo (o captcha, esperando a alguien) → lista | error. */
+export type EstadoAccionSpotify = 'en_cola' | 'haciendo' | 'captcha' | 'lista' | 'error';
+
+/** Última acción pedida en una cuenta Spotify (cerrar sesiones, quitar apps, cambiar clave). */
+export interface AccionSpotifyPublica {
+  id: string;
+  tipo: 'cerrar_sesiones' | 'quitar_apps' | 'cambiar_clave';
+  estado: EstadoAccionSpotify;
+  resultado: string | null;
+  /** Cambio de clave sin confirmar: la clave nueva quedó guardada aparte, sin aplicar. */
+  claveSinConfirmar: boolean;
+  diagnostico: DiagnosticoSpotify | null;
+  creadoEn: string;
+  actualizadoEn: string;
+}
+
 export interface RevisionSpotifyPublica {
   cuentaId: string;
   /** «ma•••@serviciosnat.com». */
@@ -121,6 +137,8 @@ export interface RevisionSpotifyPublica {
   facturaEn: string | null;
   /** Hay una sesión de Spotify guardada (cifrada) para entrar sin código ni captcha. */
   conSesion: boolean;
+  /** Última acción pedida en la cuenta, o null. */
+  accion: AccionSpotifyPublica | null;
   /** null si la cuenta nunca se revisó. */
   revision: {
     estado: EstadoRevisionSpotify;

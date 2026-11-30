@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  accionSpotifySchema,
   actualizarBuzonSchema,
   asuntoCodigoSchema,
   buscarCodigoSchema,
@@ -91,6 +92,32 @@ export class CodigosController {
     @Cliente() cliente: InfoCliente,
   ) {
     return this.spotify.pegarSesion(auth, cuentaId, cuerpo, cliente);
+  }
+
+  /** El robot entra a la cuenta y cierra sesiones, quita apps o cambia la clave. */
+  @Post('spotify/:cuentaId/accion')
+  @HttpCode(202)
+  @RequierePermiso('codigos.configurar')
+  @DocCuerpo(accionSpotifySchema)
+  accionSpotify(
+    @Auth() auth: ContextoAuth,
+    @Param('cuentaId', idValido) cuentaId: string,
+    @Body(validar(accionSpotifySchema)) cuerpo: z.output<typeof accionSpotifySchema>,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.spotify.accionar(auth, cuentaId, cuerpo, cliente);
+  }
+
+  /** Un cambio de clave sin confirmar: pasa la clave nueva a la cuenta. */
+  @Post('spotify/acciones/:accionId/aplicar-clave')
+  @HttpCode(200)
+  @RequierePermiso('codigos.configurar')
+  aplicarClaveSpotify(
+    @Auth() auth: ContextoAuth,
+    @Param('accionId', idValido) accionId: string,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.spotify.aplicarClaveNueva(auth, accionId, cliente);
   }
 
   /** Lo que ve el robot cuando Spotify pidió captcha, para resolverlo desde el panel. */

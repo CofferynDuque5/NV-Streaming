@@ -380,3 +380,24 @@ export interface CaptchaSpotifyVista {
   alto: number;
   venceEn: string;
 }
+
+/** Lo que el robot puede hacer dentro de una cuenta Spotify principal. */
+export const TIPOS_ACCION_SPOTIFY = ['cerrar_sesiones', 'quitar_apps', 'cambiar_clave'] as const;
+export type TipoAccionSpotify = (typeof TIPOS_ACCION_SPOTIFY)[number];
+
+/** Pide una acción del robot en una cuenta. La clave nueva solo para cambiar_clave. */
+export const accionSpotifySchema = z
+  .object({
+    tipo: z.enum(TIPOS_ACCION_SPOTIFY),
+    claveNueva: z
+      .string()
+      .min(10, 'Spotify pide al menos 10 caracteres.')
+      .max(100)
+      .regex(/^\S+$/, 'Sin espacios.')
+      .optional(),
+  })
+  .refine((e) => e.tipo !== 'cambiar_clave' || !!e.claveNueva, {
+    message: 'Escribe la contraseña nueva.',
+    path: ['claveNueva'],
+  });
+export type AccionSpotifyEntrada = z.infer<typeof accionSpotifySchema>;

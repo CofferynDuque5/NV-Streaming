@@ -16,7 +16,14 @@ const CODIGO = '482913';
 
 /** Sitio parecido a Spotify: entrar con código de 6 dígitos, cuenta y plan familiar. */
 function spotifyFalso() {
-  const estado = { captcha: false, codigosPedidos: 0, pideClave: true, rechazos: 0 };
+  const estado = {
+    captcha: false,
+    codigosPedidos: 0,
+    pideClave: true,
+    rechazos: 0,
+    clave: 'Clave-Vieja-123',
+    apps: ['Shazam', 'Discord'],
+  };
   const pagina = (cuerpo: string) =>
     `<!doctype html><html lang="es"><body><main>${cuerpo}</main></body></html>`;
   const servidor = createServer((req, res) => {
@@ -32,7 +39,39 @@ function spotifyFalso() {
         return html(
           200,
           pagina(
-            '<h1>Tu cuenta</h1><section><h2>Tu plan</h2><p>Premium Familiar</p><p>Tu próxima factura es de US$ 10,99 y se cobrará el 5/12/26.</p></section>',
+            '<h1>Tu cuenta</h1><section><h2>Tu plan</h2><p>Premium Familiar</p><p>Tu próxima factura es de US$ 10,99 y se cobrará el 5/12/26.</p></section><a href="/account/sign-out-everywhere/">Cerrar sesión en todas partes</a>',
+          ),
+        );
+      }
+      if (url.pathname === '/account/apps/') {
+        const filas = estado.apps
+          .map(
+            (a) =>
+              `<li>${a} <button onclick="fetch('/quitar-app?n=${a}',{method:'POST'}).then(()=>this.parentNode.remove())">Quitar acceso</button></li>`,
+          )
+          .join('');
+        return html(200, pagina(`<h1>Apps</h1><ul>${filas}</ul>`));
+      }
+      if (url.pathname === '/account/change-password/') {
+        return html(
+          200,
+          pagina(`<h1>Cambiar contraseña</h1>
+            <input type="password" id="a"><input type="password" id="b"><input type="password" id="c">
+            <button id="g">Establecer nueva contraseña</button><p id="r"></p>
+            <script>
+              document.getElementById('g').onclick = async () => {
+                const q = new URLSearchParams({ a: a.value, b: b.value, c: c.value });
+                const t = await (await fetch('/cambiar-clave?' + q, { method: 'POST' })).text();
+                document.getElementById('r').textContent = t;
+              };
+            </script>`),
+        );
+      }
+      if (url.pathname === '/account/sign-out-everywhere/') {
+        return html(
+          200,
+          pagina(
+            '<h1>Cerrar sesión en todas partes</h1><button onclick="location.href=\'/cerrar-todo\'">Cerrar sesión en todas partes</button>',
           ),
         );
       }
@@ -89,6 +128,22 @@ function spotifyFalso() {
           </script>`),
       );
     }
+    if (url.pathname === '/quitar-app') {
+      estado.apps = estado.apps.filter((a) => a !== url.searchParams.get('n'));
+      res.writeHead(204);
+      return res.end();
+    }
+    if (url.pathname === '/cambiar-clave') {
+      const [a, b, c] = ['a', 'b', 'c'].map((k) => url.searchParams.get(k));
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+      if (a !== estado.clave) return res.end('La contraseña actual es incorrecta.');
+      if (b !== c) return res.end('Las contraseñas no coinciden.');
+      estado.clave = b!;
+      return res.end('Tu contraseña se ha actualizado.');
+    }
+    if (url.pathname === '/cerrar-todo') {
+      return html(302, '', { location: '/login', 'set-cookie': 'sp_dc=; Path=/; Max-Age=0' });
+    }
     if (url.pathname === '/resuelto') {
       estado.captcha = false;
       return html(302, '', { location: '/login' });
@@ -124,6 +179,9 @@ describe.skipIf(!NAVEGADOR)('robot de Spotify contra un sitio de prueba', () => 
       familia: `${b}/account/family/`,
       plan: `${b}/account/subscription/`,
       login: `${b}/login`,
+      apps: `${b}/account/apps/`,
+      clave: `${b}/account/change-password/`,
+      cerrarSesiones: `${b}/account/sign-out-everywhere/`,
     };
   });
   afterAll(async () => {
@@ -170,6 +228,57 @@ describe.skipIf(!NAVEGADOR)('robot de Spotify contra un sitio de prueba', () => 
     expect(estado.codigosPedidos).toBe(1);
     expect(r.textoCuenta).toContain('Premium Familiar');
   }, 60_000);
+
+  it('quita el acceso de las apps conectadas', async () => {
+    const pedido = {
+      correo: 'familia1@serviciosnat.com',
+      sesion,
+      pedirCodigo: async () => null,
+    };
+    const r = await robot.accion(pedido, { tipo: 'quitar_apps' });
+    expect(r).toMatchObject({ mensaje: 'Se quitó el acceso a 2 apps.', confirmada: true });
+    expect(estado.apps).toEqual([]);
+    expect(r.sesion).toContain('sp_dc');
+    const otra = await robot.accion(pedido, { tipo: 'quitar_apps' });
+    expect(otra.mensaje).toBe('No había apps conectadas.');
+  }, 120_000);
+
+  it('cambia la contraseña solo con la actual correcta', async () => {
+    const pedido = {
+      correo: 'familia1@serviciosnat.com',
+      sesion,
+      pedirCodigo: async () => null,
+    };
+    const mal = await robot
+      .accion(pedido, { tipo: 'cambiar_clave', claveActual: 'otra', claveNueva: 'Nueva-Clave-456' })
+      .catch((x: unknown) => x);
+    expect(mal).toBeInstanceOf(ErrorSpotify);
+    expect((mal as ErrorSpotify).motivo).toBe('ACCION');
+    expect(estado.clave).toBe('Clave-Vieja-123');
+    // El diagnóstico nunca lleva las claves.
+    expect(JSON.stringify((mal as ErrorSpotify).diagnostico)).not.toContain('Nueva-Clave-456');
+
+    const r = await robot.accion(pedido, {
+      tipo: 'cambiar_clave',
+      claveActual: 'Clave-Vieja-123',
+      claveNueva: 'Nueva-Clave-456',
+    });
+    expect(r).toMatchObject({ mensaje: 'Se cambió la contraseña en Spotify.', confirmada: true });
+    expect(estado.clave).toBe('Nueva-Clave-456');
+    expect(JSON.stringify(r.diagnostico)).not.toContain('Nueva-Clave-456');
+  }, 120_000);
+
+  it('cierra la sesión en todos los dispositivos', async () => {
+    const r = await robot.accion(
+      { correo: 'familia1@serviciosnat.com', sesion, pedirCodigo: async () => null },
+      { tipo: 'cerrar_sesiones' },
+    );
+    expect(r).toMatchObject({
+      mensaje: 'Se cerró la sesión en todos los dispositivos.',
+      confirmada: true,
+      sesion: null,
+    });
+  }, 120_000);
 
   it('si no llega el código, avisa', async () => {
     estado.pideClave = false;
