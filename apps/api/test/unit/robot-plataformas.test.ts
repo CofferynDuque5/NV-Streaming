@@ -36,6 +36,10 @@ function disneyFalso() {
   const estado = {
     captcha: false,
     pideCodigo: true,
+    /** Como el Disney+ real: abrir una página interna sin venir del sitio da error. */
+    errorDirecto: true,
+    suscripcionAbierta: 0,
+    cancelada: false,
     codigosPedidos: 0,
     clave: CLAVE,
     cerradas: 0,
@@ -51,7 +55,9 @@ function disneyFalso() {
     const ruta = url.pathname.replace(/^\/es-419/, '');
     const perfil = () => estado.perfiles.find((p) => p.nombre === q('n'));
     const adentro = [
+      '/home',
       '/account',
+      '/account/subscription',
       '/select-profile',
       '/edit-profiles',
       '/edit-profile',
@@ -62,6 +68,18 @@ function disneyFalso() {
     ];
     if (adentro.includes(ruta) && !conSesion(req))
       return html(302, '', { location: '/es-419/login' });
+    if (
+      estado.errorDirecto &&
+      ['/account', '/account/subscription', '/edit-profiles'].includes(ruta) &&
+      !req.headers.referer
+    )
+      return html(302, '', { location: '/es-419/error' });
+    const elegir = estado.perfiles
+      .map(
+        (p) =>
+          `<a data-testid="profile-avatar" aria-label="${esc(p.nombre)}${p.pin ? ', bloqueado' : ''}" href="/es-419/home">${esc(p.nombre)}</a>`,
+      )
+      .join('');
     const tarjetas = estado.perfiles
       .map(
         (p) =>
@@ -69,6 +87,25 @@ function disneyFalso() {
       )
       .join('');
     switch (ruta) {
+      case '/':
+      case '':
+        if (conSesion(req)) return html(302, '', { location: '/es-419/home' });
+        return html(200, pagina('<h1>Bienvenido</h1><a href="/es-419/login">Iniciar sesión</a>'));
+      case '/error':
+        return html(
+          200,
+          pagina(
+            '<p>Sorry, something went wrong. Please try again later.</p><a href="/es-419/home">DISNEY+ HOME</a>',
+          ),
+        );
+      case '/home':
+        return html(
+          200,
+          `<!doctype html><html lang="es"><head><meta charset="utf-8"></head><body><header><a href="/es-419/home">Disney+</a>
+          <button aria-haspopup="menu" aria-label="Perfil" onclick="document.getElementById('menu').hidden=false">A</button>
+          <div id="menu" role="menu" hidden><a role="menuitem" href="/es-419/edit-profiles">Editar perfiles</a><a role="menuitem" href="/es-419/account">Cuenta</a></div>
+          </header><main><h1>Inicio</h1><p>Películas y series</p></main></body></html>`,
+        );
       case '/login':
         if (estado.captcha) {
           return html(
@@ -123,14 +160,26 @@ function disneyFalso() {
           'set-cookie': 'sesion=ok; Path=/',
         });
       case '/select-profile':
-        return html(200, pagina(`<h1>¿Quién está mirando?</h1>${tarjetas}`));
+        return html(200, pagina(`<h1>¿Quién está mirando?</h1>${elegir}`));
       case '/account':
         return html(
           200,
+          `<!doctype html><html lang="es"><head><meta charset="utf-8"></head><body><header><a href="/es-419/home">Disney+</a></header><main>
+          <h1>Cuenta</h1><p>cuenta1@serviciosnat.com</p><a href="/es-419/cambiar">Cambiar contraseña</a>
+          <h2>Suscripción</h2><a href="/es-419/account/subscription">Disney+ Premium</a>
+          <a href="/es-419/cerrar-todo">Cerrar sesión en todos los dispositivos</a></main></body></html>`,
+        );
+      case '/account/subscription':
+        estado.suscripcionAbierta++;
+        return html(
+          200,
           pagina(
-            '<h1>Cuenta</h1><p>Suscripción</p><p>Disney+ Premium (mensual)</p><p>Próxima fecha de facturación: 5 de diciembre de 2026</p><a href="/es-419/cambiar">Cambiar contraseña</a><a href="/es-419/cerrar-todo">Cerrar sesión en todos los dispositivos</a>',
+            '<h1>Disney+ Premium (mensual)</h1><p>Próxima fecha de facturación: 5 de diciembre de 2026</p><a href="/es-419/cancelar">Cancelar suscripción</a>',
           ),
         );
+      case '/cancelar':
+        estado.cancelada = true;
+        return html(200, pagina('Suscripción cancelada'));
       case '/cambiar':
         estado.codigosPedidos++;
         return html(
@@ -331,6 +380,7 @@ describe.skipIf(!NAVEGADOR)('robot de Disney+ y Prime Video contra sitios de pru
     const bp = await escuchar(prime.servidor);
     robot.adaptadores = {
       disney: new AdaptadorDisney({
+        inicio: `${bd}/`,
         login: `${bd}/es-419/login`,
         cuenta: `${bd}/es-419/account`,
         perfiles: `${bd}/es-419/select-profile`,
@@ -396,6 +446,10 @@ describe.skipIf(!NAVEGADOR)('robot de Disney+ y Prime Video contra sitios de pru
       { nombre: 'Luis', conPin: true },
     ]);
     expect(sesionDisney).toContain('sesion');
+    // Llegó a la suscripción por los menús (ir directo da error) y no tocó «Cancelar».
+    expect(disney.estado.suscripcionAbierta).toBeGreaterThan(0);
+    expect(disney.estado.cancelada).toBe(false);
+    expect(ayudas).toEqual([]);
   }, 120_000);
 
   it('Disney+: crea, renombra, pone PIN, quita PIN y borra perfiles con la sesión guardada', async () => {

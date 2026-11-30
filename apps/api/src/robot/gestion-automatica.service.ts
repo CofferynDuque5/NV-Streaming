@@ -596,7 +596,7 @@ export class GestionAutomaticaService implements OnModuleInit {
               : l.vencimiento
                 ? null
                 : 'Entró, pero no se encontró la fecha de vencimiento.',
-          diagnostico: await n.diagnostico('leida'),
+          diagnostico: p.vista ?? (await n.diagnostico('leida')),
         };
       }
       case 'cambiar_clave': {

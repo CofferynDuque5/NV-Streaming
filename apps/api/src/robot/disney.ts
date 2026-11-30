@@ -1,10 +1,13 @@
 import type { PerfilWeb } from '@nv/shared';
 import type { Page } from 'playwright-core';
 import { type AdaptadorPlataforma, type DatosCuenta, nombreExacto } from './adaptador.js';
+import { leerCuenta } from './leer-plataformas.js';
 import { leerTarjetasPerfiles, type Navegante, pausa, visible } from './navegante.js';
 
 /** Direcciones de Disney+ (en las pruebas, las de un sitio falso). */
 export interface UrlsDisney {
+  /** Página de inicio: desde aquí se navega con los menús, como una persona. */
+  inicio: string;
   login: string;
   cuenta: string;
   perfiles: string;
@@ -12,6 +15,7 @@ export interface UrlsDisney {
 }
 
 export const URLS_DISNEY: UrlsDisney = {
+  inicio: 'https://www.disneyplus.com/',
   login: 'https://www.disneyplus.com/es-419/login',
   cuenta: 'https://www.disneyplus.com/es-419/account',
   perfiles: 'https://www.disneyplus.com/es-419/select-profile',
@@ -35,6 +39,25 @@ const CAMPO_PIN =
   'input[data-testid*="pin" i], input[name*="pin" i], input[id*="pin" i], input[maxlength="4"], input[inputmode="numeric"], input[type="tel"]';
 const TARJETAS =
   '[data-testid*="profile-avatar" i], [data-testid*="profile-tile" i], [data-testid*="profile-item" i], main a[href*="profile" i], main button[aria-label]';
+
+/** Botón del menú del perfil (arriba a la derecha). */
+const MENU_PERFIL = [
+  '[data-testid*="profile-menu" i]',
+  '[data-testid*="account-menu" i]',
+  '[data-testid*="avatar-button" i]',
+  'header [aria-haspopup]',
+  'nav [aria-haspopup]',
+  'header [aria-label*="perfil" i]',
+  'header [aria-label*="profile" i]',
+  'header [aria-label*="cuenta" i]',
+  'header [aria-label*="account" i]',
+].join(', ');
+/** Entradas de la página de la cuenta que llevan al detalle de la suscripción. */
+const ENTRADA_SUSCRIPCION =
+  /disney\s*\+|combo\s*\+|premium|est[aá]ndar|standard|b[aá]sico|basic|suscripci[oó]n|subscription|plan|facturaci[oó]n|billing|ver detalles|view details|administrar|gestionar|manage/i;
+/** Página de error de Disney+ («Sorry, something went wrong»). */
+const ERROR_DISNEY =
+  /something went wrong|try again later|algo sali[oó] mal|se produjo un error|ocurri[oó] un error|int[eé]ntalo (de nuevo )?m[aá]s tarde|vuelve a intentarlo m[aá]s tarde/i;
 
 const CONTINUAR =
   /^(continuar|continue|siguiente|next|iniciar sesi[oó]n|log ?in|entrar|enviar|submit|verificar|verify)$/i;
@@ -65,14 +88,18 @@ export class AdaptadorDisney implements AdaptadorPlataforma {
   constructor(readonly urls: UrlsDisney = URLS_DISNEY) {}
 
   async entrar(n: Navegante, d: DatosCuenta) {
-    await n.ir(this.urls.cuenta);
+    // Se empieza por el inicio, como una persona: ir directo a una página interna sin
+    // pasar por el sitio a veces termina en «Sorry, something went wrong».
+    await n.ir(this.urls.inicio);
+    await this.salirDelError(n);
     if (await dentro(n.page)) return this.pasarSelector(n);
     if (!(await n.campo(`${CAMPO_CORREO}, ${CAMPO_CLAVE}, ${CAMPO_CODIGO}`, 3_000))) {
-      await n.ir(this.urls.login);
-      await n.pulsar(/^(iniciar sesi[oó]n|log ?in|inicia sesi[oó]n)$/i, 'Iniciar sesión', {
-        opcional: true,
-        ms: 1_500,
-      });
+      const boton = await n.pulsar(
+        /^(iniciar sesi[oó]n|log ?in|inicia sesi[oó]n|ingresar)$/i,
+        'Iniciar sesión',
+        { opcional: true, ms: 2_500 },
+      );
+      if (!boton) await n.ir(this.urls.login);
     }
     await n.entrar({
       nombre: this.nombre,
@@ -85,55 +112,233 @@ export class AdaptadorDisney implements AdaptadorPlataforma {
       dentro,
       pedirCodigo: d.pedirCodigo,
     });
+    await this.salirDelError(n);
     await this.pasarSelector(n);
   }
 
-  /** Si quedó en «¿Quién está mirando?», elige el primer perfil para poder ir a la cuenta. */
+  /** ¿Disney+ muestra su página de error? */
+  private async enError(n: Navegante): Promise<boolean> {
+    if (/\/error\b/i.test(n.page.url())) return true;
+    const t = await n.page
+      .locator('body')
+      .innerText({ timeout: 2_000 })
+      .catch(() => '');
+    return t.length < 600 && ERROR_DISNEY.test(t);
+  }
+
+  /** Si quedó en la página de error, vuelve al inicio (hasta dos veces). */
+  private async salirDelError(n: Navegante): Promise<boolean> {
+    for (let i = 0; i < 2 && (await this.enError(n)); i++) {
+      await pausa(1_500, 3_000);
+      await n.ir(this.urls.inicio);
+    }
+    return !(await this.enError(n));
+  }
+
+  /** Si quedó en «¿Quién está mirando?», elige un perfil sin PIN para poder seguir. */
   private async pasarSelector(n: Navegante) {
-    if (!/select-profile/i.test(n.page.url())) return;
-    const primero = n.page.locator(TARJETAS).first();
-    if (await visible(primero, 3_000)) {
-      await n.clic(primero);
+    if (!/select-profile|who-?s-?watching/i.test(n.page.url())) return;
+    const tarjetas = n.page.locator(TARJETAS);
+    const total = Math.min(await tarjetas.count().catch(() => 0), 12);
+    let elegida = tarjetas.first();
+    for (let i = 0; i < total; i++) {
+      const t = tarjetas.nth(i);
+      const nombre = `${(await t.getAttribute('aria-label').catch(() => '')) ?? ''} ${await t
+        .innerText({ timeout: 500 })
+        .catch(() => '')}`;
+      const candado = await t
+        .locator('[data-testid*="lock" i], [aria-label*="lock" i], [class*="lock" i]')
+        .count()
+        .catch(() => 0);
+      if (!candado && !/bloquead|locked|\bpin\b/i.test(nombre)) {
+        elegida = t;
+        break;
+      }
+    }
+    if (await visible(elegida, 3_000)) {
+      await n.clic(elegida);
       await n.calmar();
       await pausa(1_000, 2_000);
     }
-    // Un perfil con PIN pide el PIN: se sale de ahí y se va directo a la cuenta.
+    // Si igual pidió un PIN, se vuelve al inicio: los menús de la cuenta no lo necesitan.
+    if (await n.campo(CAMPO_PIN, 1_200)) await n.ir(this.urls.inicio);
   }
 
-  /** Va a la página y, si la sesión se cerró, vuelve a entrar. */
+  /** Abre el menú del perfil (arriba a la derecha) y elige la opción. */
+  private async porMenu(n: Navegante, opcion: RegExp): Promise<boolean> {
+    // Si la opción ya está a la vista (menú abierto o página con enlaces), se usa.
+    const directa = await n.boton(opcion, 800);
+    if (directa) {
+      await n.clic(directa);
+      await n.calmar();
+      await pausa(1_000, 2_000);
+      return true;
+    }
+    const menu = n.page.locator(MENU_PERFIL);
+    if (!(await visible(menu, 4_000))) return false;
+    const boton = menu.first();
+    await boton.hover().catch(() => undefined);
+    await pausa(500, 1_000);
+    if (!(await n.boton(opcion, 1_200))) {
+      await n.clic(boton);
+      await pausa(600, 1_200);
+    }
+    return n.pulsar(opcion, '', { opcional: true, ms: 3_000 });
+  }
+
+  /**
+   * Llega a una página de la cuenta navegando con los menús, como lo haría una persona.
+   * Si el menú no aparece, prueba la dirección directa; si Disney+ da error, pide a la
+   * persona que llegue ella desde el cuadro.
+   */
+  private async navegar(
+    n: Navegante,
+    d: DatosCuenta,
+    o: { opcion: RegExp; url: string; ruta: RegExp; que: string },
+  ) {
+    const llego = async () => o.ruta.test(n.page.url()) && !(await this.enError(n));
+    if (await llego()) return;
+    await n.ir(this.urls.inicio);
+    await this.salirDelError(n);
+    if (!(await dentro(n.page))) await this.entrar(n, d);
+    await this.pasarSelector(n);
+    await n.resolverCaptcha(this.nombre);
+    await this.porMenu(n, o.opcion);
+    if (await llego()) return;
+    await n.ir(o.url);
+    if (!(await dentro(n.page)) && !(await this.enError(n))) {
+      await this.entrar(n, d);
+      await n.ir(o.url);
+    }
+    await n.resolverCaptcha(this.nombre);
+    if (await llego()) return;
+    await n.ayuda(
+      `Disney+ no dejó llegar a «${o.que}» (mostró un error o cambió su menú). Llega tú desde el cuadro: menú del perfil arriba a la derecha → «${o.que}», y pulsa «Listo».`,
+      llego,
+    );
+  }
+
+  private irACuenta(n: Navegante, d: DatosCuenta) {
+    return this.navegar(n, d, {
+      opcion: /^(cuenta|account|mi cuenta|my account)$/i,
+      url: this.urls.cuenta,
+      ruta: /\/account(\/|$|\?)/i,
+      que: 'Cuenta',
+    });
+  }
+
+  private irAEditarPerfiles(n: Navegante, d: DatosCuenta) {
+    return this.navegar(n, d, {
+      opcion: /^(editar perfiles|edit profiles|administrar perfiles|manage profiles)$/i,
+      url: this.urls.editarPerfiles,
+      ruta: /edit-profiles?|manage-profiles?/i,
+      que: 'Editar perfiles',
+    });
+  }
+
+  /** Va a la página (por los menús si es de la cuenta o de los perfiles). */
   private async irAdentro(n: Navegante, d: DatosCuenta, url: string) {
+    if (url === this.urls.cuenta) return this.irACuenta(n, d);
+    if (url === this.urls.editarPerfiles) return this.irAEditarPerfiles(n, d);
     await n.ir(url);
-    if (!(await dentro(n.page))) {
+    if (!(await this.salirDelError(n)) || !(await dentro(n.page))) {
       await this.entrar(n, d);
       await n.ir(url);
     }
     await n.resolverCaptcha(this.nombre);
   }
 
+  /** Texto de la página, salvo que sea la de error. */
+  private async textoUtil(n: Navegante): Promise<string> {
+    return (await this.enError(n)) ? '' : n.texto();
+  }
+
+  /**
+   * Abre cada entrada de la suscripción que muestra la cuenta (plan, facturación,
+   * detalles) y junta lo que dice cada una. Vuelve a la cuenta después de cada una.
+   */
+  private async recorrerSuscripcion(n: Navegante, d: DatosCuenta): Promise<string> {
+    const vistos = new Set<string>();
+    let texto = '';
+    for (let vuelta = 0; vuelta < 4; vuelta++) {
+      const candidatos = n.page
+        .getByRole('link', { name: ENTRADA_SUSCRIPCION })
+        .or(n.page.getByRole('button', { name: ENTRADA_SUSCRIPCION }));
+      const total = Math.min(await candidatos.count().catch(() => 0), 10);
+      let abierto = false;
+      for (let i = 0; i < total; i++) {
+        const c = candidatos.nth(i);
+        if (!(await c.isVisible().catch(() => false))) continue;
+        // El logo y el menú de arriba no son parte de la suscripción.
+        if (await c.evaluate((el) => !!el.closest('header, nav')).catch(() => true)) continue;
+        const nombre = ((await c.innerText({ timeout: 500 }).catch(() => '')) || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 60);
+        // Nada que cambie la cuenta: solo se abren entradas para leer.
+        if (
+          !nombre ||
+          vistos.has(nombre) ||
+          /cancelar|cancel|cambiar (de )?plan|change plan|mejorar|upgrade|contrase|password|cerrar sesi|log ?out|correo|email|eliminar|delete/i.test(
+            nombre,
+          )
+        )
+          continue;
+        vistos.add(nombre);
+        const antes = n.page.url();
+        await n.clic(c);
+        await n.calmar();
+        await pausa(1_000, 2_000);
+        texto += `\n${await this.textoUtil(n)}`;
+        // De vuelta a la cuenta para la siguiente entrada.
+        if (n.page.url() !== antes) {
+          await n.page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => undefined);
+          await n.calmar();
+          await pausa(800, 1_600);
+        } else {
+          await n.page.keyboard.press('Escape').catch(() => undefined);
+        }
+        if (!/\/account(\/|$|\?)/i.test(n.page.url()) || (await this.enError(n))) {
+          await this.irACuenta(n, d);
+        }
+        abierto = true;
+        break;
+      }
+      if (!abierto) break;
+    }
+    return texto;
+  }
+
   async leer(n: Navegante, d: DatosCuenta) {
-    await this.irAdentro(n, d, this.urls.cuenta);
-    let textoCuenta = await n.texto();
-    // La fecha a veces está dentro de la suscripción.
-    if (!/\b20\d\d\b|\d{1,2}\/\d{1,2}\/\d{2,4}/.test(textoCuenta)) {
-      const abrio = await n.pulsar(
-        /disney\s*\+.*(premium|est[aá]ndar|standard|b[aá]sico|basic|anuncios)|suscripci[oó]n|subscription|facturaci[oó]n|billing/i,
-        'Suscripción',
-        {
-          opcional: true,
-          ms: 2_000,
-        },
+    await this.irACuenta(n, d);
+    let textoCuenta = await this.textoUtil(n);
+    let vista = await n.diagnostico('cuenta').catch(() => null);
+    textoCuenta += await this.recorrerSuscripcion(n, d);
+    let l = leerCuenta('disney', textoCuenta);
+    if (l.situacion === 'desconocida' || (l.situacion === 'al_dia' && !l.vencimiento)) {
+      // No apareció: que la persona abra la suscripción en el cuadro y el robot la lee.
+      await n.ayuda(
+        'No encontré el estado o la próxima fecha de pago de la suscripción. Abre tú en el cuadro la suscripción de Disney+ (donde salen el plan y la próxima facturación) y pulsa «Listo».',
       );
-      if (abrio) textoCuenta += `\n${await n.texto()}`;
+      await n.calmar();
+      textoCuenta += `\n${await this.textoUtil(n)}`;
+      l = leerCuenta('disney', textoCuenta);
+      vista = await n.diagnostico('suscripcion').catch(() => vista);
     }
     const perfiles = await this.perfiles(n, d).catch(() => null);
-    return { textoCuenta, perfiles, dispositivos: null };
+    return { textoCuenta, perfiles, dispositivos: null, vista };
   }
 
   async perfiles(n: Navegante, d: DatosCuenta): Promise<PerfilWeb[]> {
-    await this.irAdentro(n, d, this.urls.editarPerfiles);
+    await this.irAEditarPerfiles(n, d);
     let lista = await leerTarjetasPerfiles(n.page, TARJETAS);
     if (!lista.length) {
-      await this.irAdentro(n, d, this.urls.perfiles);
+      // «¿Quién está mirando?» muestra los mismos perfiles en el mismo orden.
+      await n.ir(this.urls.inicio);
+      if (!/select-profile/i.test(n.page.url())) {
+        await this.porMenu(n, /^(cambiar (de )?perfil|switch profiles?|perfiles|profiles)$/i);
+      }
+      if (!/select-profile/i.test(n.page.url())) await this.irAdentro(n, d, this.urls.perfiles);
       lista = await leerTarjetasPerfiles(n.page, TARJETAS);
     }
     if (!lista.length) {
