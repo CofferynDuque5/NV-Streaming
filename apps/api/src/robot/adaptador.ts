@@ -7,6 +7,11 @@ export interface DatosCuenta {
   clave: string;
   /** Código que mandó la plataforma desde `desde` (buzones o proveedor). null si no llegó. */
   pedirCodigo: (desde: Date) => Promise<string | null>;
+  /**
+   * PIN guardado en el panel para el perfil con ese nombre (se descifra solo cuando la
+   * plataforma lo pide para entrar al perfil). null si el perfil no tiene PIN guardado.
+   */
+  pinDe?: (nombre: string) => Promise<string | null>;
 }
 
 /** Lo que el robot copió de la cuenta (texto crudo: lo interpreta leer-plataformas). */

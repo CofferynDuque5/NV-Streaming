@@ -39,6 +39,9 @@ function disneyFalso() {
     /** Como el Disney+ real: abrir una página interna sin venir del sitio da error. */
     errorDirecto: true,
     suscripcionAbierta: 0,
+    /** Al entrar muestra «¿Quién está mirando?» y todos los perfiles tienen PIN. */
+    todosConPin: false,
+    pinUsado: '',
     cancelada: false,
     codigosPedidos: 0,
     clave: CLAVE,
@@ -77,7 +80,7 @@ function disneyFalso() {
     const elegir = estado.perfiles
       .map(
         (p) =>
-          `<a data-testid="profile-avatar" aria-label="${esc(p.nombre)}${p.pin ? ', bloqueado' : ''}" href="/es-419/home">${esc(p.nombre)}</a>`,
+          `<a data-testid="profile-avatar" aria-label="${esc(p.nombre)}${p.pin ? ', bloqueado' : ''}" href="${p.pin ? `/es-419/pin-perfil?n=${encodeURIComponent(p.nombre)}` : '/es-419/home'}">${esc(p.nombre)}</a>`,
       )
       .join('');
     const tarjetas = estado.perfiles
@@ -89,8 +92,25 @@ function disneyFalso() {
     switch (ruta) {
       case '/':
       case '':
-        if (conSesion(req)) return html(302, '', { location: '/es-419/home' });
+        if (conSesion(req))
+          return html(302, '', {
+            location: estado.todosConPin ? '/es-419/select-profile' : '/es-419/home',
+          });
         return html(200, pagina('<h1>Bienvenido</h1><a href="/es-419/login">Iniciar sesión</a>'));
+      case '/pin-perfil':
+        return html(
+          200,
+          pagina(
+            `<p>Ingresa el PIN de tu perfil</p><form action="/es-419/pin-perfil-2"><input type="hidden" name="n" value="${esc(q('n'))}"><input data-testid="pin-input" name="pin" inputmode="numeric" maxlength="4"><button>Continuar</button></form>`,
+          ),
+        );
+      case '/pin-perfil-2': {
+        const p = perfil();
+        if (!p || p.pin !== q('pin'))
+          return html(302, '', { location: `/es-419/pin-perfil?n=${encodeURIComponent(q('n'))}` });
+        estado.pinUsado = `${p.nombre}:${q('pin')}`;
+        return html(302, '', { location: '/es-419/home' });
+      }
       case '/error':
         return html(
           200,
@@ -506,6 +526,22 @@ describe.skipIf(!NAVEGADOR)('robot de Disney+ y Prime Video contra sitios de pru
     expect(ayudas.length).toBeGreaterThan(0);
     expect(p.textoCuenta).toContain('Disney+ Premium');
   }, 180_000);
+
+  it('Disney+: si todos los perfiles tienen PIN, entra con el PIN guardado en la web', async () => {
+    disney.estado.todosConPin = true;
+    disney.estado.perfiles = disney.estado.perfiles.map((p, i) => ({
+      ...p,
+      pin: p.pin ?? `${i + 1}${i + 1}${i + 1}${i + 1}`,
+    }));
+    const pinDe = async (nombre: string) =>
+      disney.estado.perfiles.find((p) => p.nombre === nombre)?.pin ?? null;
+    const base = datos(() => disney.estado.codigosPedidos, 'Nueva-Clave-22');
+    const p = await enDisney((a, n, d) => a.leer(n, d), { ...base, pinDe });
+    expect(disney.estado.pinUsado).toMatch(/^Ana TV:1111$/);
+    expect(leerCuenta('disney', p.textoCuenta).vencimiento).toBe('2026-12-05');
+    expect(ayudas).toEqual([]);
+    disney.estado.todosConPin = false;
+  }, 120_000);
 
   it('Disney+: si la clave de la web está mal, se detiene sin insistir', async () => {
     sesionDisney = null;

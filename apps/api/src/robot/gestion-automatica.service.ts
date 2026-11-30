@@ -511,6 +511,20 @@ export class GestionAutomaticaService implements OnModuleInit {
       correo,
       clave,
       pedirCodigo: (desde) => this.buscarCodigo(plataforma, cuenta.id, correo, desde),
+      pinDe: async (nombre) => {
+        const perfiles = await this.prisma.perfilCuenta.findMany({
+          where: { cuentaId: cuenta.id, pinCifrado: { not: null } },
+          select: { id: true, nombre: true, pinCifrado: true },
+          orderBy: { numero: 'asc' },
+        });
+        const p = perfiles.find((x) => nombreComparable(x.nombre) === nombreComparable(nombre));
+        if (!p?.pinCifrado) return null;
+        try {
+          return this.cifrador.descifrar(p.pinCifrado, contextoPin(p.id));
+        } catch {
+          return null;
+        }
+      },
     };
 
     try {

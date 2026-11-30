@@ -490,3 +490,77 @@ export async function leerTarjetasPerfiles(
   }
   return r.slice(0, 12);
 }
+
+/**
+ * En «¿Quién está mirando?» elige un perfil para seguir: primero uno sin PIN. Si todos
+ * tienen PIN (o igual lo pide), escribe el PIN guardado en el panel para ese perfil; si
+ * no hay PIN guardado, pide a la persona que lo escriba en el cuadro.
+ */
+export async function elegirPerfil(
+  n: Navegante,
+  o: {
+    tarjetas: string;
+    campoPin: string;
+    plataforma: string;
+    pinDe?: (nombre: string) => Promise<string | null>;
+  },
+) {
+  const tarjetas = n.page.locator(o.tarjetas);
+  const total = Math.min(await tarjetas.count().catch(() => 0), 12);
+  let elegida: Locator | null = null;
+  let nombreElegido = '';
+  let primera: { t: Locator; nombre: string } | null = null;
+  for (let i = 0; i < total; i++) {
+    const t = tarjetas.nth(i);
+    if (!(await t.isVisible().catch(() => false))) continue;
+    const crudo = (
+      (await t.getAttribute('aria-label').catch(() => null)) ||
+      (await t.innerText({ timeout: 500 }).catch(() => '')) ||
+      ''
+    ).trim();
+    const { nombre, conPin } = limpiarNombrePerfil(crudo.split('\n')[0] ?? '');
+    if (!nombre || NO_ES_PERFIL.test(nombre)) continue;
+    const candado = await t
+      .locator('[data-testid*="lock" i], [aria-label*="lock" i], [class*="lock" i]')
+      .count()
+      .catch(() => 0);
+    if (!primera) primera = { t, nombre };
+    if (!candado && !conPin && !/bloquead|locked/i.test(crudo)) {
+      elegida = t;
+      nombreElegido = nombre;
+      break;
+    }
+  }
+  if (!elegida && primera) {
+    elegida = primera.t;
+    nombreElegido = primera.nombre;
+  }
+  if (!elegida) return;
+  await n.clic(elegida);
+  await n.calmar();
+  await pausa(800, 1_600);
+  const campo = await n.campo(o.campoPin, 2_000);
+  if (!campo) return;
+  const pin = (await o.pinDe?.(nombreElegido).catch(() => null)) ?? null;
+  if (pin) {
+    await n.clic(campo);
+    await campo.fill('').catch(() => undefined);
+    for (const digito of pin) {
+      await n.page.keyboard.type(digito, { delay: Math.round(azar(80, 160)) });
+      await pausa(120, 300);
+    }
+    await pausa(400, 900);
+    await n.pulsar(/^(continuar|continue|listo|done|entrar|enter|aceptar|ok)$/i, 'Continuar', {
+      opcional: true,
+      ms: 1_500,
+    });
+    await n.calmar();
+    if (!(await n.campo(o.campoPin, 1_500))) return;
+  }
+  await n.ayuda(
+    pin
+      ? `${o.plataforma} no aceptó el PIN guardado en la web para «${nombreElegido}». Escribe el PIN correcto en el cuadro y pulsa «Listo».`
+      : `El perfil «${nombreElegido}» pide PIN y no está guardado en la web. Escríbelo en el cuadro y pulsa «Listo».`,
+    async () => !(await n.campo(o.campoPin, 200)),
+  );
+}

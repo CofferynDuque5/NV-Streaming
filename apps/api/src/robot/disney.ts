@@ -2,7 +2,7 @@ import type { PerfilWeb } from '@nv/shared';
 import type { Page } from 'playwright-core';
 import { type AdaptadorPlataforma, type DatosCuenta, nombreExacto } from './adaptador.js';
 import { leerCuenta } from './leer-plataformas.js';
-import { leerTarjetasPerfiles, type Navegante, pausa, visible } from './navegante.js';
+import { elegirPerfil, leerTarjetasPerfiles, type Navegante, pausa, visible } from './navegante.js';
 
 /** Direcciones de Disney+ (en las pruebas, las de un sitio falso). */
 export interface UrlsDisney {
@@ -92,7 +92,7 @@ export class AdaptadorDisney implements AdaptadorPlataforma {
     // pasar por el sitio a veces termina en «Sorry, something went wrong».
     await n.ir(this.urls.inicio);
     await this.salirDelError(n);
-    if (await dentro(n.page)) return this.pasarSelector(n);
+    if (await dentro(n.page)) return this.pasarSelector(n, d);
     if (!(await n.campo(`${CAMPO_CORREO}, ${CAMPO_CLAVE}, ${CAMPO_CODIGO}`, 3_000))) {
       const boton = await n.pulsar(
         /^(iniciar sesi[oó]n|log ?in|inicia sesi[oó]n|ingresar)$/i,
@@ -113,7 +113,7 @@ export class AdaptadorDisney implements AdaptadorPlataforma {
       pedirCodigo: d.pedirCodigo,
     });
     await this.salirDelError(n);
-    await this.pasarSelector(n);
+    await this.pasarSelector(n, d);
   }
 
   /** ¿Disney+ muestra su página de error? */
@@ -135,33 +135,15 @@ export class AdaptadorDisney implements AdaptadorPlataforma {
     return !(await this.enError(n));
   }
 
-  /** Si quedó en «¿Quién está mirando?», elige un perfil sin PIN para poder seguir. */
-  private async pasarSelector(n: Navegante) {
+  /** Si quedó en «¿Quién está mirando?», entra a un perfil (con su PIN si lo pide). */
+  private async pasarSelector(n: Navegante, d: DatosCuenta) {
     if (!/select-profile|who-?s-?watching/i.test(n.page.url())) return;
-    const tarjetas = n.page.locator(TARJETAS);
-    const total = Math.min(await tarjetas.count().catch(() => 0), 12);
-    let elegida = tarjetas.first();
-    for (let i = 0; i < total; i++) {
-      const t = tarjetas.nth(i);
-      const nombre = `${(await t.getAttribute('aria-label').catch(() => '')) ?? ''} ${await t
-        .innerText({ timeout: 500 })
-        .catch(() => '')}`;
-      const candado = await t
-        .locator('[data-testid*="lock" i], [aria-label*="lock" i], [class*="lock" i]')
-        .count()
-        .catch(() => 0);
-      if (!candado && !/bloquead|locked|\bpin\b/i.test(nombre)) {
-        elegida = t;
-        break;
-      }
-    }
-    if (await visible(elegida, 3_000)) {
-      await n.clic(elegida);
-      await n.calmar();
-      await pausa(1_000, 2_000);
-    }
-    // Si igual pidió un PIN, se vuelve al inicio: los menús de la cuenta no lo necesitan.
-    if (await n.campo(CAMPO_PIN, 1_200)) await n.ir(this.urls.inicio);
+    await elegirPerfil(n, {
+      tarjetas: TARJETAS,
+      campoPin: CAMPO_PIN,
+      plataforma: this.nombre,
+      pinDe: d.pinDe,
+    });
   }
 
   /** Abre el menú del perfil (arriba a la derecha) y elige la opción. */
@@ -201,7 +183,7 @@ export class AdaptadorDisney implements AdaptadorPlataforma {
     await n.ir(this.urls.inicio);
     await this.salirDelError(n);
     if (!(await dentro(n.page))) await this.entrar(n, d);
-    await this.pasarSelector(n);
+    await this.pasarSelector(n, d);
     await n.resolverCaptcha(this.nombre);
     await this.porMenu(n, o.opcion);
     if (await llego()) return;
