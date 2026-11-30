@@ -46,6 +46,9 @@ export class RobotPlataformas {
     prime: new AdaptadorPrime(),
   };
 
+  /** Dónde se pregunta la IP de salida (en las pruebas, un sitio falso). */
+  urlIp = 'https://ipinfo.io/json';
+
   constructor(
     @Inject(RobotProveedor) private readonly base: RobotProveedor,
     @Inject(AyudaEnVivo) private readonly ayuda: AyudaEnVivo,
@@ -70,8 +73,9 @@ export class RobotPlataformas {
       estado = undefined;
     }
     let ctx: BrowserContext;
+    // El país de esta plataforma manda sobre el que traiga la dirección del proxy.
+    const proxy = proxySpotify(p.entorno, undefined, true);
     try {
-      const proxy = proxySpotify(p.entorno);
       ctx = await navegador.newContext({
         ...(proxy ? { proxy } : {}),
         storageState: estado,
@@ -142,6 +146,8 @@ export class RobotPlataformas {
         },
         aprendido: (paso) => p.aprendido?.[paso] ?? [],
       });
+      navegante.salida = await this.salida(ctx, !!proxy);
+      this.ayuda.salida(p.tareaId, `Sale con ${navegante.textoSalida()}`);
       await adaptador.entrar(navegante, p.datos);
       const resultado = await fn(adaptador, navegante);
       return { resultado, sesion: JSON.stringify(await ctx.storageState()) };
@@ -163,5 +169,34 @@ export class RobotPlataformas {
       if (paginaViva) this.ayuda.quitar(p.tareaId, paginaViva);
       await ctx.close().catch(() => undefined);
     }
+  }
+
+  /**
+   * Pregunta con qué IP sale el navegador y lo muestra en la pantalla en vivo. Con proxy,
+   * si no responde se detiene (no sigue con otra IP). Sin proxy no pregunta nada.
+   */
+  private async salida(
+    ctx: BrowserContext,
+    conProxy: boolean,
+  ): Promise<{ ip: string | null; pais: string | null; proxy: boolean }> {
+    if (!conProxy) return { ip: null, pais: null, proxy: false };
+    const r = await ctx.request.get(this.urlIp, { timeout: 30_000 }).catch(() => null);
+    if (!r || !r.ok()) {
+      throw new ErrorCuenta(
+        'NAVEGADOR',
+        'El proxy no respondió. Revisa la dirección, el usuario, la clave y que tengas saldo.',
+      );
+    }
+    let datos: { ip?: unknown; country?: unknown } = {};
+    try {
+      datos = (await r.json()) as typeof datos;
+    } catch {
+      datos = {};
+    }
+    return {
+      ip: typeof datos.ip === 'string' ? datos.ip.slice(0, 60) : null,
+      pais: typeof datos.country === 'string' ? datos.country.slice(0, 2).toLowerCase() : null,
+      proxy: true,
+    };
   }
 }

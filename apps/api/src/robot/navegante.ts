@@ -153,6 +153,18 @@ export class Navegante {
     readonly vivo?: EnVivo,
   ) {}
 
+  /** IP y país con que sale el navegador (por el proxy), si se pudo saber. */
+  salida: { ip: string | null; pais: string | null; proxy: boolean } | null = null;
+
+  /** «IP 1.2.3.4 (CO)» o «la IP del servidor (sin proxy)», para los avisos. */
+  textoSalida(): string {
+    const s = this.salida;
+    if (!s) return 'una IP que no se pudo comprobar';
+    if (!s.proxy) return 'la IP del servidor (no hay proxy guardado)';
+    const ip = `IP ${s.ip ?? '?'}${s.pais ? ` (${s.pais.toUpperCase()})` : ''}`;
+    return `la ${ip} del proxy`;
+  }
+
   /** Cuenta en la pantalla en vivo qué hace y, si la persona pidió el control, se lo da. */
   async contar(texto: string) {
     this.vivo?.paso(texto);
