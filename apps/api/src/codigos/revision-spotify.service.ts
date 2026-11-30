@@ -33,6 +33,7 @@ import {
   fechaAplicable,
   leerCuentaSpotify,
 } from './leer-spotify.js';
+import { CaptchasSpotify } from './captcha-spotify.js';
 import { LectorImap } from './lector-imap.js';
 import { ErrorSpotify, leerProxy, RobotSpotify } from './robot-spotify.js';
 
@@ -76,6 +77,7 @@ export class RevisionSpotifyService implements OnModuleInit {
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
     @Inject(LectorImap) private readonly lector: LectorImap,
     @Inject(RobotSpotify) private readonly robot: RobotSpotify,
+    @Inject(CaptchasSpotify) private readonly captchas: CaptchasSpotify,
   ) {}
 
   /**
@@ -191,7 +193,7 @@ export class RevisionSpotifyService implements OnModuleInit {
   async onModuleInit() {
     await this.prisma.revisionSpotify
       .updateMany({
-        where: { estado: { in: ['en_cola', 'revisando'] } },
+        where: { estado: { in: ['en_cola', 'revisando', 'captcha'] } },
         data: {
           estado: 'error',
           ultimoError: 'Se reinició el servidor. Vuelve a pedir la revisión.',
@@ -279,7 +281,7 @@ export class RevisionSpotifyService implements OnModuleInit {
     const todas = await this.cuentasDelDominio();
     const pedidas = e.cuentaIds?.length ? todas.filter((c) => e.cuentaIds!.includes(c.id)) : todas;
     const nuevas = pedidas.filter(
-      (c) => !['en_cola', 'revisando'].includes(c.revisionSpotify?.estado ?? ''),
+      (c) => !['en_cola', 'revisando', 'captcha'].includes(c.revisionSpotify?.estado ?? ''),
     );
     for (const c of nuevas) {
       await this.prisma.revisionSpotify.upsert({
@@ -320,7 +322,7 @@ export class RevisionSpotifyService implements OnModuleInit {
       });
     }
     const actual = cuenta.revisionSpotify;
-    if (actual && ['en_cola', 'revisando'].includes(actual.estado)) {
+    if (actual && ['en_cola', 'revisando', 'captcha'].includes(actual.estado)) {
       throw new ConflictException({
         codigo: 'REVISION_EN_CURSO',
         mensaje: 'Esa cuenta se está revisando. Espera a que termine.',
@@ -414,6 +416,7 @@ export class RevisionSpotifyService implements OnModuleInit {
         sesion,
         pedirCodigo: (desde) => this.buscarCodigo(correo, desde),
         entorno: await this.entornoProxy(),
+        resolverCaptcha: (page) => this.esperarCaptcha(cuenta.id, r.pedidaPorId, page),
       });
       const l = leerCuentaSpotify(
         paginas.textoCuenta,
@@ -491,6 +494,35 @@ export class RevisionSpotifyService implements OnModuleInit {
         });
       }
     }
+  }
+
+  /**
+   * Spotify pidió un captcha: la cuenta queda «captcha» y el panel muestra lo que ve
+   * el robot para que alguien lo resuelva. Al resolverse sigue la revisión.
+   */
+  private async esperarCaptcha(
+    cuentaId: string,
+    pedidaPorId: string | null,
+    page: Parameters<CaptchasSpotify['esperar']>[1],
+  ): Promise<boolean> {
+    await this.prisma.revisionSpotify.update({
+      where: { cuentaId },
+      data: { estado: 'captcha', ultimoError: null },
+    });
+    const ok = await this.captchas.esperar(cuentaId, page);
+    await this.prisma.revisionSpotify.update({
+      where: { cuentaId },
+      data: { estado: 'revisando' },
+    });
+    await this.auditoria
+      .registrar({
+        actorId: pedidaPorId,
+        accion: ok ? 'spotify.captcha_resuelto' : 'spotify.captcha_sin_resolver',
+        entidad: 'cuenta_servicio',
+        entidadId: cuentaId,
+      })
+      .catch(() => undefined);
+    return ok;
   }
 
   /** Último código de Spotify enviado a `correo` desde `desde`, en cualquier buzón activo. */

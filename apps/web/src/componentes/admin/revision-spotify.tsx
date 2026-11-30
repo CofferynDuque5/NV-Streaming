@@ -11,6 +11,7 @@ import { clasesEntrada } from '@/componentes/ui/clases';
 import { Insignia } from '@/componentes/ui/insignia';
 import { Celda, Cuerpo, Encabezados, Tabla } from '@/componentes/ui/tabla';
 import { formatearDia, formatearFechaHora } from '@/lib/formato';
+import { CaptchaSpotify } from './captcha-spotify';
 import { ErrorGeneral, useAccion } from './piezas';
 
 type Tono = 'neutro' | 'exito' | 'aviso' | 'peligro';
@@ -24,13 +25,14 @@ const SITUACION: Record<SituacionSpotify, { texto: string; tono: Tono }> = {
 };
 
 /** Cada cuánto se refresca la lista mientras el robot está revisando. */
-const REFRESCO_MS = 15_000;
+const REFRESCO_MS = 10_000;
 
 function Resultado({ c }: { c: RevisionSpotifyPublica }) {
   const r = c.revision;
   if (!r || r.estado === 'pendiente') return <span className="text-tinta-tenue">Sin revisar</span>;
   if (r.estado === 'en_cola') return <Insignia>En cola</Insignia>;
   if (r.estado === 'revisando') return <Insignia tono="aviso">Revisando…</Insignia>;
+  if (r.estado === 'captcha') return <Insignia tono="peligro">Esperando captcha (arriba)</Insignia>;
   if (r.estado === 'error') {
     return (
       <span className="grid gap-1">
@@ -187,8 +189,9 @@ export function RevisionSpotify({
   const [pegando, setPegando] = useState<string | null>(null);
   const pendientes = useMemo(
     () =>
-      cuentas.filter((c) => c.revision && ['en_cola', 'revisando'].includes(c.revision.estado))
-        .length,
+      cuentas.filter(
+        (c) => c.revision && ['en_cola', 'revisando', 'captcha'].includes(c.revision.estado),
+      ).length,
     [cuentas],
   );
   const ocupado = corriendo || pendientes > 0;
@@ -226,8 +229,12 @@ export function RevisionSpotify({
         <p className="text-sm text-tinta-suave">
           {cuentas.length} cuenta{cuentas.length === 1 ? '' : 's'} de Spotify con correo @{dominio}.
           Se revisan una por una, con una pausa de 1 a 2 minutos entre cada una para no parecer un
-          robot. Si Spotify pide un captcha, se detiene.
+          robot. Si Spotify pide un captcha, aparece aquí para que lo resuelvas tú y el robot sigue.
         </p>
+        {puedeRevisar &&
+          cuentas
+            .filter((c) => c.revision?.estado === 'captcha')
+            .map((c) => <CaptchaSpotify key={c.cuentaId} cuentaId={c.cuentaId} pista={c.pista} />)}
         <details className="text-sm text-tinta-suave">
           <summary className="cursor-pointer font-medium text-tinta">
             ¿Spotify pide captcha? Pega la sesión de la cuenta
@@ -315,7 +322,7 @@ export function RevisionSpotify({
                     <span className="block text-xs text-exito">Sesión guardada</span>
                   ) : null}
                   {puedeRevisar &&
-                    !['en_cola', 'revisando'].includes(c.revision?.estado ?? '') &&
+                    !['en_cola', 'revisando', 'captcha'].includes(c.revision?.estado ?? '') &&
                     (pegando === c.cuentaId ? (
                       <PegarSesion
                         cuentaId={c.cuentaId}

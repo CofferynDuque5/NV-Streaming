@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { leerCuentaSpotify } from '../../src/codigos/leer-spotify.js';
+import { CaptchasSpotify } from '../../src/codigos/captcha-spotify.js';
 import { RobotProveedor } from '../../src/codigos/robot-proveedor.js';
 import { ErrorSpotify, RobotSpotify, ritmoSpotify } from '../../src/codigos/robot-spotify.js';
 
@@ -49,7 +50,9 @@ function spotifyFalso() {
       if (estado.captcha)
         return html(
           200,
-          pagina('<p>Confirma que no eres un robot</p><iframe title="reCAPTCHA"></iframe>'),
+          pagina(
+            '<p>Confirma que no eres un robot</p><iframe title="reCAPTCHA"></iframe><button id="verificar" style="margin:40px;padding:20px" onclick="location.href=\'/resuelto\'">Verificar</button>',
+          ),
         );
       return html(
         200,
@@ -85,6 +88,10 @@ function spotifyFalso() {
             };
           </script>`),
       );
+    }
+    if (url.pathname === '/resuelto') {
+      estado.captcha = false;
+      return html(302, '', { location: '/login' });
     }
     if (url.pathname === '/enviar-codigo') {
       estado.codigosPedidos++;
@@ -215,5 +222,55 @@ describe.skipIf(!NAVEGADOR)('robot de Spotify contra un sitio de prueba', () => 
       .catch((x: unknown) => x);
     expect(e).toBeInstanceOf(ErrorSpotify);
     expect((e as ErrorSpotify).motivo).toBe('CAPTCHA');
+  }, 60_000);
+  it('con alguien en el panel, el captcha se resuelve a mano y el robot sigue', async () => {
+    estado.captcha = true;
+    estado.pideClave = false;
+    const captchas = new CaptchasSpotify();
+    captchas.vigilancia = 150;
+    const antes = estado.codigosPedidos;
+    let vista: Awaited<ReturnType<CaptchasSpotify['ver']>> | null = null;
+    const r = await robot.revisar({
+      correo: 'familia6@serviciosnat.com',
+      sesion: null,
+      pedirCodigo: async () => (estado.codigosPedidos > antes ? CODIGO : null),
+      resolverCaptcha: async (page) => {
+        const espera = captchas.esperar('c6', page);
+        // Lo que haría la persona: mira la imagen y hace clic en «Verificar».
+        await new Promise((ok) => setTimeout(ok, 200));
+        vista = await captchas.ver('c6');
+        const caja = await page.locator('#verificar').boundingBox();
+        // Si se resuelve al instante, ya no hay captcha que mostrar después del clic.
+        await captchas
+          .clic('c6', Math.round(caja!.x + 10), Math.round(caja!.y + 10))
+          .catch(() => undefined);
+        return espera;
+      },
+    });
+    expect(vista!.imagen.startsWith('data:image/jpeg;base64,')).toBe(true);
+    expect(vista!.ancho).toBe(1366);
+    expect(captchas.hay('c6')).toBe(false);
+    expect(estado.codigosPedidos).toBe(antes + 1);
+    expect(r.textoCuenta).toContain('Premium Familiar');
+  }, 120_000);
+
+  it('si nadie resuelve el captcha a tiempo, se detiene', async () => {
+    estado.captcha = true;
+    const captchas = new CaptchasSpotify();
+    captchas.espera = 1_000;
+    captchas.vigilancia = 150;
+    const e = await robot
+      .revisar({
+        correo: 'familia7@serviciosnat.com',
+        sesion: null,
+        pedirCodigo: async () => CODIGO,
+        resolverCaptcha: (page) => captchas.esperar('c7', page),
+      })
+      .catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ErrorSpotify);
+    expect((e as ErrorSpotify).motivo).toBe('CAPTCHA');
+    expect((e as ErrorSpotify).message).toContain('nadie lo resolvió');
+    expect(captchas.hay('c7')).toBe(false);
+    await expect(captchas.ver('c7')).rejects.toThrow();
   }, 60_000);
 });

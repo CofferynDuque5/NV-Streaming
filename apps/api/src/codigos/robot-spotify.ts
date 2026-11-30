@@ -25,6 +25,12 @@ export interface PedidoSpotify {
    * manda sobre el del .env del servidor. Sin esto se leen las variables del servidor.
    */
   entorno?: NodeJS.ProcessEnv;
+  /**
+   * Si Spotify pide un captcha, deja la página a una persona para que lo resuelva
+   * desde el panel. true cuando ya no hay captcha; false si se acabó el tiempo.
+   * Sin esto, ante un captcha el robot se detiene.
+   */
+  resolverCaptcha?: (page: Page) => Promise<boolean>;
 }
 
 export interface PaginasSpotify {
@@ -262,7 +268,7 @@ const AVISO_RECAPTCHA =
  * reCAPTCHA invisible (y su aviso al pie): eso no cuenta. Cuenta solo la página de reto,
  * un recuadro de captcha visible y de tamaño real, o un texto que lo pida.
  */
-async function hayCaptcha(page: Page): Promise<boolean> {
+export async function hayCaptcha(page: Page): Promise<boolean> {
   if (/challenge\.spotify\.com/i.test(page.url())) return true;
   const marcos = page.locator(
     'iframe[src*="captcha" i], iframe[title*="captcha" i], iframe[src*="arkoselabs" i], iframe[src*="funcaptcha" i]',
@@ -335,7 +341,31 @@ export class RobotSpotify {
 
   /** Entra (o reusa la sesión) y copia las páginas de la cuenta y del plan. Un pedido a la vez. */
   revisar(p: PedidoSpotify): Promise<PaginasSpotify> {
-    return this.base.usarNavegador((n) => this.revisarCon(n, p));
+    // Si puede quedarse esperando a que alguien resuelva un captcha, no hace fila:
+    // así no tranca los códigos del proveedor mientras tanto.
+    return p.resolverCaptcha
+      ? this.base.usarNavegadorAparte((n) => this.revisarCon(n, p))
+      : this.base.usarNavegador((n) => this.revisarCon(n, p));
+  }
+
+  /**
+   * Si hay captcha: lo pasa a una persona (si se puede) o se detiene.
+   * true si había uno y ya se resolvió; false si no había.
+   */
+  private async atenderCaptcha(page: Page, p: PedidoSpotify): Promise<boolean> {
+    if (!(await hayCaptcha(page))) return false;
+    if (p.resolverCaptcha && (await p.resolverCaptcha(page))) {
+      await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+      await pausa(1_000, 2_000);
+      return true;
+    }
+    throw new ErrorSpotify(
+      'CAPTCHA',
+      p.resolverCaptcha
+        ? 'Spotify pidió un captcha y nadie lo resolvió a tiempo. Prueba de nuevo.'
+        : 'Spotify pidió un captcha. Se detuvo para no insistir; prueba más tarde.',
+      await diagnosticoDe(page, 'captcha'),
+    );
   }
 
   private async revisarCon(navegador: Browser, p: PedidoSpotify): Promise<PaginasSpotify> {
@@ -430,12 +460,13 @@ export class RobotSpotify {
       await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
       await pausa(1_500, 3_000);
     }
-    if (await hayCaptcha(page)) {
-      throw new ErrorSpotify(
-        'CAPTCHA',
-        'Spotify pidió un captcha. Se detuvo para no insistir; prueba más tarde.',
-        await diagnosticoDe(page, 'captcha'),
-      );
+    if (await this.atenderCaptcha(page, p)) {
+      // Tras el captcha Spotify vuelve al inicio de sesión (o ya entró).
+      if (!enLaCuenta(page) && !(await visible(page.locator(CAMPO_CORREO), 3_000))) {
+        await page.goto(this.urls.login, { waitUntil: 'domcontentloaded' });
+        await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+      }
+      if (enLaCuenta(page)) return;
     }
     const correo = page.locator(CAMPO_CORREO).first();
     if (!(await visible(correo, 10_000))) {
@@ -495,12 +526,25 @@ export class RobotSpotify {
         );
       }
     }
-    if (await hayCaptcha(page)) {
-      throw new ErrorSpotify(
-        'CAPTCHA',
-        'Spotify pidió un captcha. Se detuvo para no insistir; prueba más tarde.',
-        await diagnosticoDe(page, 'captcha'),
-      );
+    // Captcha después de Continuar: resuelto, Spotify sigue al código o vuelve a pedir el correo.
+    for (let intento = 0; intento < 2 && (await this.atenderCaptcha(page, p)); intento++) {
+      if (await visible(page.locator(CAMPO_CODIGO), 3_000)) break;
+      if (await visible(correo, 2_000)) {
+        if ((await correo.inputValue().catch(() => '')).trim() !== p.correo) {
+          await correo.fill(p.correo);
+        }
+        await this.pulsarContinuar(page);
+        await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+        await pausa(1_500, 3_000);
+      }
+      const sinClave = page
+        .getByRole('button', { name: SIN_CLAVE })
+        .or(page.getByRole('link', { name: SIN_CLAVE }));
+      if (!(await visible(page.locator(CAMPO_CODIGO), 2_000)) && (await visible(sinClave, 3_000))) {
+        await clicHumano(page, sinClave.first());
+        await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+        await pausa(1_500, 3_000);
+      }
     }
     const campo = page.locator(CAMPO_CODIGO);
     if (!(await visible(campo, 15_000))) {

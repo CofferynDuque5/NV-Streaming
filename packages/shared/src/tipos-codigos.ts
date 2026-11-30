@@ -105,7 +105,9 @@ export interface ResultadoProveedor {
 // ── Revisión automática de cuentas Spotify principales ──────────────────────
 
 /** «pendiente»: tiene una sesión pegada y aún no se revisó. */
-export type EstadoRevisionSpotify = 'pendiente' | 'en_cola' | 'revisando' | 'lista' | 'error';
+/** «captcha»: el robot espera a que alguien resuelva el captcha desde el panel. */
+export type EstadoRevisionSpotify =
+  'pendiente' | 'en_cola' | 'revisando' | 'captcha' | 'lista' | 'error';
 /** Lo que mostró Spotify: al día, pago fallido, en pausa, caída (sin Premium) o no se pudo saber. */
 export type SituacionSpotify = 'al_dia' | 'pago_fallido' | 'pausa' | 'caida' | 'desconocida';
 

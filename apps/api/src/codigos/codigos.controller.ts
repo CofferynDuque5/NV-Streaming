@@ -21,7 +21,10 @@ import {
   pedirProveedorClienteSchema,
   pedirProveedorSchema,
   pegarSesionSpotifySchema,
+  clicCaptchaSpotifySchema,
   proxySpotifySchema,
+  ruedaCaptchaSpotifySchema,
+  teclasCaptchaSpotifySchema,
   revisarSpotifySchema,
   uuidSchema,
 } from '@nv/shared';
@@ -37,6 +40,7 @@ import { DocCuerpo } from '../comun/documentacion.js';
 import { validar } from '../comun/zod.pipe.js';
 import { CodigosService } from './codigos.service.js';
 import { ConectorCodigosService } from './conector.service.js';
+import { CaptchasSpotify } from './captcha-spotify.js';
 import { RevisionSpotifyService } from './revision-spotify.service.js';
 
 const idValido = validar(uuidSchema);
@@ -51,6 +55,7 @@ export class CodigosController {
     @Inject(CodigosService) private readonly codigos: CodigosService,
     @Inject(ConectorCodigosService) private readonly conector: ConectorCodigosService,
     @Inject(RevisionSpotifyService) private readonly spotify: RevisionSpotifyService,
+    @Inject(CaptchasSpotify) private readonly captchas: CaptchasSpotify,
   ) {}
 
   /** Cuentas Spotify del dominio propio y lo que encontró la última revisión de cada una. */
@@ -86,6 +91,47 @@ export class CodigosController {
     @Cliente() cliente: InfoCliente,
   ) {
     return this.spotify.pegarSesion(auth, cuentaId, cuerpo, cliente);
+  }
+
+  /** Lo que ve el robot cuando Spotify pidió captcha, para resolverlo desde el panel. */
+  @Get('spotify/:cuentaId/captcha')
+  @Header('Cache-Control', SIN_CACHE)
+  @RequierePermiso('codigos.configurar')
+  verCaptchaSpotify(@Param('cuentaId', idValido) cuentaId: string) {
+    return this.captchas.ver(cuentaId);
+  }
+
+  @Post('spotify/:cuentaId/captcha/clic')
+  @HttpCode(200)
+  @RequierePermiso('codigos.configurar')
+  @DocCuerpo(clicCaptchaSpotifySchema)
+  clicCaptchaSpotify(
+    @Param('cuentaId', idValido) cuentaId: string,
+    @Body(validar(clicCaptchaSpotifySchema)) cuerpo: z.output<typeof clicCaptchaSpotifySchema>,
+  ) {
+    return this.captchas.clic(cuentaId, cuerpo.x, cuerpo.y);
+  }
+
+  @Post('spotify/:cuentaId/captcha/teclas')
+  @HttpCode(200)
+  @RequierePermiso('codigos.configurar')
+  @DocCuerpo(teclasCaptchaSpotifySchema)
+  teclasCaptchaSpotify(
+    @Param('cuentaId', idValido) cuentaId: string,
+    @Body(validar(teclasCaptchaSpotifySchema)) cuerpo: z.output<typeof teclasCaptchaSpotifySchema>,
+  ) {
+    return this.captchas.teclas(cuentaId, cuerpo);
+  }
+
+  @Post('spotify/:cuentaId/captcha/rueda')
+  @HttpCode(200)
+  @RequierePermiso('codigos.configurar')
+  @DocCuerpo(ruedaCaptchaSpotifySchema)
+  ruedaCaptchaSpotify(
+    @Param('cuentaId', idValido) cuentaId: string,
+    @Body(validar(ruedaCaptchaSpotifySchema)) cuerpo: z.output<typeof ruedaCaptchaSpotifySchema>,
+  ) {
+    return this.captchas.rueda(cuentaId, cuerpo.dy);
   }
 
   /** Proxy del robot de Spotify: de dónde sale y su pista, nunca la clave. */
