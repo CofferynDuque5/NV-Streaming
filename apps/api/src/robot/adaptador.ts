@@ -1,4 +1,4 @@
-import type { PerfilWeb, PlataformaRobot } from '@nv/shared';
+import type { DiagnosticoRobot, PerfilWeb, PlataformaRobot } from '@nv/shared';
 import type { Navegante } from './navegante.js';
 
 /** Lo que el robot sabe de la cuenta en la que trabaja. */
@@ -7,6 +7,11 @@ export interface DatosCuenta {
   clave: string;
   /** Código que mandó la plataforma desde `desde` (buzones o proveedor). null si no llegó. */
   pedirCodigo: (desde: Date) => Promise<string | null>;
+  /**
+   * PIN guardado en el panel para el perfil con ese nombre (se descifra solo cuando la
+   * plataforma lo pide para entrar al perfil). null si el perfil no tiene PIN guardado.
+   */
+  pinDe?: (nombre: string) => Promise<string | null>;
 }
 
 /** Lo que el robot copió de la cuenta (texto crudo: lo interpreta leer-plataformas). */
@@ -14,6 +19,8 @@ export interface PaginasCuenta {
   textoCuenta: string;
   perfiles: PerfilWeb[] | null;
   dispositivos: number | null;
+  /** Lo que vio en la página de la suscripción (para «Lo que vio»). */
+  vista?: DiagnosticoRobot | null;
 }
 
 /**

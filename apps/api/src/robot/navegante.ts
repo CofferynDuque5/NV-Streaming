@@ -33,7 +33,27 @@ export class ErrorCuenta extends Error {
  * Pide ayuda a una persona desde el panel. Vuelve cuando se resolvió (o pulsó «Listo»);
  * lanza ErrorCuenta CANCELADA o SIN_AYUDA si la cancelan o nadie responde a tiempo.
  */
-export type PedirAyuda = (mensaje: string, resuelto?: () => Promise<boolean>) => Promise<void>;
+export type PedirAyuda = (
+  mensaje: string,
+  resuelto?: () => Promise<boolean>,
+  /** El paso que el robot no encontró: lo que pulse la persona se aprende para ese paso. */
+  aprender?: string,
+) => Promise<void>;
+
+/** Pantalla en vivo y lo aprendido (lo pone el robot; en las pruebas puede faltar). */
+export interface EnVivo {
+  /** Cuenta lo que está haciendo el robot ahora. */
+  paso(texto: string): void;
+  /** Antes de cada acción: si la persona pidió el control, se lo da y espera. */
+  antes(): Promise<void>;
+  /** Lo que pulsó una persona otras veces para este paso (lo más usado primero). */
+  aprendido(paso: string): string[];
+}
+
+/** Expresión que reconoce exactamente ese texto de botón (sin importar mayúsculas). */
+export function textoExacto(texto: string): RegExp {
+  return new RegExp(`^\\s*${texto.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i');
+}
 
 const azar = (min: number, max: number) => min + Math.random() * (max - min);
 /** Multiplica todas las pausas (en las pruebas se acorta). */
@@ -130,9 +150,21 @@ export class Navegante {
   constructor(
     readonly page: Page,
     readonly ayuda: PedirAyuda,
+    readonly vivo?: EnVivo,
   ) {}
 
+  /** Cuenta en la pantalla en vivo qué hace y, si la persona pidió el control, se lo da. */
+  async contar(texto: string) {
+    this.vivo?.paso(texto);
+    await this.vivo?.antes();
+  }
+
   async ir(url: string) {
+    await this.contar(
+      `Abriendo ${sinConsulta(url)
+        .replace(/^https?:\/\//, '')
+        .slice(0, 80)}`,
+    );
     await this.page.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => undefined);
     await this.calmar();
     await pausa(1_200, 2_500);
@@ -184,6 +216,7 @@ export class Navegante {
 
   /** Mueve el mouse hasta el elemento como lo haría una persona y hace clic. */
   async clic(el: Locator) {
+    await this.vivo?.antes();
     await el.scrollIntoViewIfNeeded().catch(() => undefined);
     const caja = await el.boundingBox().catch(() => null);
     if (caja) {
@@ -234,7 +267,15 @@ export class Navegante {
     que: string,
     o: { opcional?: boolean; ms?: number; dentroDe?: Locator } = {},
   ) {
-    const b = await this.boton(nombre, o.ms ?? 5_000, o.dentroDe);
+    if (que) await this.contar(`Buscando «${que}»`);
+    let b = await this.boton(nombre, o.ms ?? 5_000, o.dentroDe);
+    // Si no aparece como lo conoce, prueba lo que una persona pulsó otras veces.
+    if (!b && que) {
+      for (const texto of this.vivo?.aprendido(que) ?? []) {
+        b = await this.boton(textoExacto(texto), 1_200, o.dentroDe);
+        if (b) break;
+      }
+    }
     if (b) {
       await this.clic(b);
       await this.calmar(6_000);
@@ -242,7 +283,11 @@ export class Navegante {
       return true;
     }
     if (o.opcional) return false;
-    await this.ayuda(`No encontré «${que}». Púlsalo tú en el cuadro y luego pulsa «Listo».`);
+    await this.ayuda(
+      `No encontré «${que}». Púlsalo tú en el cuadro y luego pulsa «Listo». La próxima vez lo buscaré ahí.`,
+      undefined,
+      que,
+    );
     await this.calmar(6_000);
     return true;
   }
@@ -489,4 +534,78 @@ export async function leerTarjetasPerfiles(
     r.push({ nombre: l.nombre, conPin: c.candado ? true : l.conPin });
   }
   return r.slice(0, 12);
+}
+
+/**
+ * En «¿Quién está mirando?» elige un perfil para seguir: primero uno sin PIN. Si todos
+ * tienen PIN (o igual lo pide), escribe el PIN guardado en el panel para ese perfil; si
+ * no hay PIN guardado, pide a la persona que lo escriba en el cuadro.
+ */
+export async function elegirPerfil(
+  n: Navegante,
+  o: {
+    tarjetas: string;
+    campoPin: string;
+    plataforma: string;
+    pinDe?: (nombre: string) => Promise<string | null>;
+  },
+) {
+  const tarjetas = n.page.locator(o.tarjetas);
+  const total = Math.min(await tarjetas.count().catch(() => 0), 12);
+  let elegida: Locator | null = null;
+  let nombreElegido = '';
+  let primera: { t: Locator; nombre: string } | null = null;
+  for (let i = 0; i < total; i++) {
+    const t = tarjetas.nth(i);
+    if (!(await t.isVisible().catch(() => false))) continue;
+    const crudo = (
+      (await t.getAttribute('aria-label').catch(() => null)) ||
+      (await t.innerText({ timeout: 500 }).catch(() => '')) ||
+      ''
+    ).trim();
+    const { nombre, conPin } = limpiarNombrePerfil(crudo.split('\n')[0] ?? '');
+    if (!nombre || NO_ES_PERFIL.test(nombre)) continue;
+    const candado = await t
+      .locator('[data-testid*="lock" i], [aria-label*="lock" i], [class*="lock" i]')
+      .count()
+      .catch(() => 0);
+    if (!primera) primera = { t, nombre };
+    if (!candado && !conPin && !/bloquead|locked/i.test(crudo)) {
+      elegida = t;
+      nombreElegido = nombre;
+      break;
+    }
+  }
+  if (!elegida && primera) {
+    elegida = primera.t;
+    nombreElegido = primera.nombre;
+  }
+  if (!elegida) return;
+  await n.clic(elegida);
+  await n.calmar();
+  await pausa(800, 1_600);
+  const campo = await n.campo(o.campoPin, 2_000);
+  if (!campo) return;
+  const pin = (await o.pinDe?.(nombreElegido).catch(() => null)) ?? null;
+  if (pin) {
+    await n.clic(campo);
+    await campo.fill('').catch(() => undefined);
+    for (const digito of pin) {
+      await n.page.keyboard.type(digito, { delay: Math.round(azar(80, 160)) });
+      await pausa(120, 300);
+    }
+    await pausa(400, 900);
+    await n.pulsar(/^(continuar|continue|listo|done|entrar|enter|aceptar|ok)$/i, 'Continuar', {
+      opcional: true,
+      ms: 1_500,
+    });
+    await n.calmar();
+    if (!(await n.campo(o.campoPin, 1_500))) return;
+  }
+  await n.ayuda(
+    pin
+      ? `${o.plataforma} no aceptó el PIN guardado en la web para «${nombreElegido}». Escribe el PIN correcto en el cuadro y pulsa «Listo».`
+      : `El perfil «${nombreElegido}» pide PIN y no está guardado en la web. Escríbelo en el cuadro y pulsa «Listo».`,
+    async () => !(await n.campo(o.campoPin, 200)),
+  );
 }

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { PlataformaRobot } from '@nv/shared';
-import type { Browser, BrowserContext, BrowserContextOptions } from 'playwright-core';
+import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright-core';
 import { RobotProveedor } from '../codigos/robot-proveedor.js';
 import { proxySpotify, zonaSpotify } from '../codigos/robot-spotify.js';
 import type { AdaptadorPlataforma, DatosCuenta } from './adaptador.js';
@@ -20,6 +20,10 @@ export interface PedidoTrabajo {
   /** Avisa que el robot quedó esperando a una persona (o que siguió). */
   alPedirAyuda: (mensaje: string) => Promise<void>;
   alSeguir: () => Promise<void>;
+  /** Lo que pulsaron personas otras veces, por paso (lo más usado primero). */
+  aprendido?: Record<string, string[]>;
+  /** Guarda lo que pulsó la persona cuando el robot no encontraba un paso. */
+  alAprender?: (paso: string, texto: string) => Promise<void>;
 }
 
 /** User-Agent de Chrome en Linux con la versión real del navegador del servidor. */
@@ -86,12 +90,30 @@ export class RobotPlataformas {
     ctx.setDefaultTimeout(20_000);
     const adaptador = this.adaptadores[p.plataforma];
     let navegante: Navegante | null = null;
+    let paginaViva: Page | null = null;
     try {
       const page = await ctx.newPage();
-      const pedirAyuda: PedirAyuda = async (mensaje, resuelto) => {
+      paginaViva = page;
+      this.ayuda.registrar(p.tareaId, page);
+      const pedirAyuda: PedirAyuda = async (mensaje, resuelto, aprender) => {
         await p.alPedirAyuda(mensaje).catch(() => undefined);
-        const fin = await this.ayuda.esperar(p.tareaId, page, mensaje, resuelto);
+        const pulsados: string[] = [];
+        const fin = await this.ayuda.esperar(
+          p.tareaId,
+          page,
+          mensaje,
+          resuelto,
+          undefined,
+          aprender ? (t) => pulsados.push(t) : undefined,
+        );
         await p.alSeguir().catch(() => undefined);
+        // Lo último que pulsó es lo que llevó al paso (lo de antes suele ser abrir un menú).
+        const ultimo = pulsados.at(-1);
+        if (aprender && ultimo && (fin === 'listo' || fin === 'resuelto')) {
+          await p.alAprender?.(aprender, ultimo).catch(() => undefined);
+          const lista = (p.aprendido ??= {});
+          lista[aprender] = [ultimo, ...(lista[aprender] ?? []).filter((x) => x !== ultimo)];
+        }
         if (fin === 'cancelado') {
           throw new ErrorCuenta('CANCELADA', 'Se canceló desde el panel.');
         }
@@ -102,7 +124,24 @@ export class RobotPlataformas {
           );
         }
       };
-      navegante = new Navegante(page, pedirAyuda);
+      let buscando: string | undefined;
+      navegante = new Navegante(page, pedirAyuda, {
+        paso: (t) => {
+          buscando = /^Buscando «(.+)»$/.exec(t)?.[1];
+          this.ayuda.paso(p.tareaId, t);
+        },
+        antes: async () => {
+          if (!this.ayuda.tomarControl(p.tareaId)) return;
+          await pedirAyuda(
+            buscando
+              ? `Tienes el control. El robot iba a buscar «${buscando}»: si lo pulsas tú, lo recordará para la próxima. Pulsa «Listo, sigue» para devolvérselo.`
+              : 'Tienes el control. Haz lo que haga falta en el cuadro y pulsa «Listo, sigue» para devolvérselo al robot.',
+            undefined,
+            buscando,
+          );
+        },
+        aprendido: (paso) => p.aprendido?.[paso] ?? [],
+      });
       await adaptador.entrar(navegante, p.datos);
       const resultado = await fn(adaptador, navegante);
       return { resultado, sesion: JSON.stringify(await ctx.storageState()) };
@@ -121,6 +160,7 @@ export class RobotPlataformas {
         navegante ? await navegante.diagnostico('error').catch(() => null) : null,
       );
     } finally {
+      if (paginaViva) this.ayuda.quitar(p.tareaId, paginaViva);
       await ctx.close().catch(() => undefined);
     }
   }

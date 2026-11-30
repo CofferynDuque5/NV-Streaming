@@ -1,7 +1,7 @@
 import type { PerfilWeb } from '@nv/shared';
 import type { Page } from 'playwright-core';
 import { type AdaptadorPlataforma, type DatosCuenta, nombreExacto } from './adaptador.js';
-import { leerTarjetasPerfiles, type Navegante, pausa, visible } from './navegante.js';
+import { elegirPerfil, leerTarjetasPerfiles, type Navegante, pausa, visible } from './navegante.js';
 
 /** Direcciones de Prime Video (en las pruebas, las de un sitio falso). */
 export interface UrlsPrime {
@@ -117,18 +117,19 @@ export class AdaptadorPrime implements AdaptadorPlataforma {
   }
 
   /** Quién está viendo: elige el primero si la página lo pide para seguir. */
-  private async pasarSelector(n: Navegante) {
+  private async pasarSelector(n: Navegante, d: DatosCuenta) {
     if (!(await n.hayTexto(/quien esta viendo|who.?s watching/))) return;
-    const primero = n.page.locator(TARJETAS).first();
-    if (await visible(primero, 2_000)) {
-      await n.clic(primero);
-      await n.calmar();
-    }
+    await elegirPerfil(n, {
+      tarjetas: TARJETAS,
+      campoPin: CAMPO_PIN,
+      plataforma: this.nombre,
+      pinDe: d.pinDe,
+    });
   }
 
   async leer(n: Navegante, d: DatosCuenta) {
     await this.irAdentro(n, d, this.urls.ajustes);
-    await this.pasarSelector(n);
+    await this.pasarSelector(n, d);
     let textoCuenta = await n.texto();
     if (
       await n.pulsar(
@@ -220,7 +221,7 @@ export class AdaptadorPrime implements AdaptadorPlataforma {
 
   async cambiarClave(n: Navegante, d: DatosCuenta, nueva: string) {
     await this.irAdentro(n, d, this.urls.ajustes);
-    await this.pasarSelector(n);
+    await this.pasarSelector(n, d);
     await n.pulsar(/^(tu cuenta|your account|cuenta|account)$/i, 'Tu cuenta', {
       opcional: true,
       ms: 1_500,
