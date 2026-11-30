@@ -15,7 +15,7 @@ const CODIGO = '482913';
 
 /** Sitio parecido a Spotify: entrar con código de 6 dígitos, cuenta y plan familiar. */
 function spotifyFalso() {
-  const estado = { captcha: false, codigosPedidos: 0, pideClave: true };
+  const estado = { captcha: false, codigosPedidos: 0, pideClave: true, rechazos: 0 };
   const pagina = (cuerpo: string) =>
     `<!doctype html><html lang="es"><body><main>${cuerpo}</main></body></html>`;
   const servidor = createServer((req, res) => {
@@ -69,7 +69,14 @@ function spotifyFalso() {
                 location.href = '/verificar?codigo=' + document.getElementById('otp').value;
               };
             };
+            // Como el filtro de Spotify: si el navegador se delata como robot, rechaza siempre.
+            let rechazos = navigator.webdriver ? 99 : ${estado.rechazos};
             document.getElementById('login-button').onclick = () => {
+              if (rechazos > 0) {
+                rechazos--;
+                paso2.innerHTML = '<div role="alert">Ha habido un error. Inténtalo de nuevo o visita nuestra zona de ayuda.</div>';
+                return;
+              }
               document.getElementById('login-button').remove();
               if (${estado.pideClave}) {
                 paso2.innerHTML = '<input type="password" id="login-password"><button id="sin-clave">Iniciar sesión sin contraseña</button>';
@@ -164,6 +171,37 @@ describe.skipIf(!NAVEGADOR)('robot de Spotify contra un sitio de prueba', () => 
       .catch((x: unknown) => x);
     expect(e).toBeInstanceOf(ErrorSpotify);
     expect((e as ErrorSpotify).motivo).toBe('SIN_CODIGO');
+  }, 120_000);
+
+  it('si Spotify dice «Ha habido un error», escribe el correo y reintenta una vez', async () => {
+    estado.pideClave = false;
+    estado.rechazos = 1;
+    const antes = estado.codigosPedidos;
+    const r = await robot.revisar({
+      correo: 'familia4@serviciosnat.com',
+      sesion: null,
+      pedirCodigo: async () => (estado.codigosPedidos > antes ? CODIGO : null),
+    });
+    expect(estado.codigosPedidos).toBe(antes + 1);
+    expect(r.textoCuenta).toContain('Premium Familiar');
+  }, 120_000);
+
+  it('si el error sigue, se detiene como captcha sin pedir código', async () => {
+    estado.rechazos = 5;
+    const antes = estado.codigosPedidos;
+    const e = await robot
+      .revisar({
+        correo: 'familia5@serviciosnat.com',
+        sesion: null,
+        pedirCodigo: async () => CODIGO,
+      })
+      .catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ErrorSpotify);
+    expect((e as ErrorSpotify).motivo).toBe('CAPTCHA');
+    expect((e as ErrorSpotify).message).toContain('Ha habido un error');
+    expect((e as ErrorSpotify).diagnostico?.paso).toBe('rechazo');
+    expect(estado.codigosPedidos).toBe(antes);
+    estado.rechazos = 0;
   }, 120_000);
 
   it('ante un captcha se detiene sin insistir', async () => {
