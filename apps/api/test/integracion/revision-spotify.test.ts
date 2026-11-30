@@ -197,6 +197,65 @@ describe('revisión de cuentas Spotify', () => {
     expect(recibida).toContain('.spotify.com');
   });
 
+  it('proxy desde el panel: se guarda cifrado, nunca se muestra y el robot lo usa', async () => {
+    const e = await escenario();
+    const clave = 'ClaveDelProxy-9876';
+    const direccion = `gw.dataimpulse.com:10000:miusuario:${clave}`;
+    // Sin proxy guardado ni en el servidor.
+    const antes = await e.admin.get('/codigos/spotify/proxy');
+    expect(antes.cuerpo.origen).toBeNull();
+    // El operador no puede ni verlo ni cambiarlo.
+    expect((await e.operador.get('/codigos/spotify/proxy')).estado).toBe(403);
+    expect((await e.operador.put('/codigos/spotify/proxy', { proxy: direccion })).estado).toBe(403);
+    expect((await e.admin.put('/codigos/spotify/proxy', { pais: 'in' })).estado).toBe(409);
+    expect((await e.admin.put('/codigos/spotify/proxy', { proxy: 'host:abc:u:p' })).estado).toBe(
+      409,
+    );
+    expect(
+      (await e.admin.put('/codigos/spotify/proxy', { proxy: direccion, pais: 'india' })).estado,
+    ).toBe(400);
+
+    const r = await e.admin.put('/codigos/spotify/proxy', { proxy: direccion, pais: 'IN' });
+    expect(r.estado).toBe(200);
+    expect(r.cuerpo).toMatchObject({
+      origen: 'panel',
+      pista: 'gw.dataimpulse.com:10000 · miu•••',
+      pais: 'in',
+    });
+    expect(JSON.stringify(r.cuerpo)).not.toContain(clave);
+    const fila = await ctx.prisma.configSpotify.findUniqueOrThrow({ where: { id: 1 } });
+    expect(fila.proxyCifrado).not.toContain(clave);
+    const audit = await ctx.prisma.auditoria.findFirstOrThrow({
+      where: { accion: 'spotify.proxy_guardado' },
+    });
+    expect(JSON.stringify(audit)).not.toContain(clave);
+
+    // Cambiar solo el país conserva la dirección.
+    expect((await e.admin.put('/codigos/spotify/proxy', { pais: 've' })).cuerpo.pais).toBe('ve');
+
+    let entorno: NodeJS.ProcessEnv | undefined;
+    vi.spyOn(robot, 'revisar').mockImplementation(async (p) => {
+      entorno = p.entorno;
+      return paginas('Premium Familiar\nTu próximo pago es el 15/12/26');
+    });
+    await e.admin.post('/codigos/spotify/revisar', { cuentaIds: [e.alDia] });
+    await esperarFin();
+    expect(entorno).toEqual({ SPOTIFY_PROXY: direccion, SPOTIFY_PROXY_PAIS: 've' });
+
+    // Probar: dice la IP sin entrar a Spotify; un fallo no deja ver la dirección.
+    vi.spyOn(robot, 'probarProxy').mockResolvedValueOnce({ ip: '1.2.3.4', pais: 've' });
+    const ok = await e.admin.post('/codigos/spotify/proxy/probar');
+    expect(ok.cuerpo).toEqual({ ok: true, ip: '1.2.3.4', pais: 've', error: null });
+    vi.spyOn(robot, 'probarProxy').mockRejectedValueOnce(new Error(`fallo ${direccion}`));
+    const mal = await e.admin.post('/codigos/spotify/proxy/probar');
+    expect(mal.cuerpo.ok).toBe(false);
+    expect(JSON.stringify(mal.cuerpo)).not.toContain(clave);
+
+    // Quitar vuelve a «sin proxy».
+    const quitado = await e.admin.delete('/codigos/spotify/proxy');
+    expect(quitado.cuerpo.origen).toBeNull();
+  });
+
   it('con un captcha, las que tienen sesión guardada siguen', async () => {
     const e = await escenario();
     await e.admin.post(`/codigos/spotify/${e.fallida}/sesion`, { spDc: 'AQ' + 'y'.repeat(120) });
