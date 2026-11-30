@@ -157,7 +157,13 @@ export class RobotProveedor implements OnModuleDestroy {
       this.navegador = await chromium.launch({
         executablePath: rutaNavegador(),
         headless: true,
-        args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+        args: [
+          '--no-sandbox',
+          '--disable-dev-shm-usage',
+          '--disable-gpu',
+          // Sin esto la página ve navigator.webdriver = true y sabe que es un robot.
+          '--disable-blink-features=AutomationControlled',
+        ],
       });
     } catch {
       throw new ErrorRobot(

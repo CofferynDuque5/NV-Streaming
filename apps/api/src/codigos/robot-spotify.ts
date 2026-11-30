@@ -158,6 +158,9 @@ const SIN_CLAVE =
   /sin contrase[nñ]a|without (a )?password|c[oó]digo de 6|6-digit code|enviar (un )?c[oó]digo|send (a )?code|con un c[oó]digo|with a code/i;
 const CONTINUAR =
   /^(continuar|continue|siguiente|next|iniciar sesi[oó]n|log ?in|entrar|enviar|submit)$/i;
+/** Aviso que Spotify muestra cuando su filtro anti-robots rechaza el inicio de sesión. */
+const RECHAZO =
+  /ha habido un error|se ha producido un error|something went wrong|an error (has )?occurred|int[eé]ntalo de nuevo/i;
 const CAPTCHA = /captcha|no eres un robot|not a robot|verifica que eres|challenge/i;
 
 const azar = (min: number, max: number) => min + Math.random() * (max - min);
@@ -218,6 +221,21 @@ async function clicHumano(page: Page, el: Locator) {
 }
 
 /** Escribe letra por letra con pausas irregulares. */
+/** User-Agent de Chrome en Linux con la versión real del navegador del servidor. */
+function agenteDe(navegador: Browser): string {
+  const mayor = /^(\d+)/.exec(navegador.version())?.[1] ?? '140';
+  return `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${mayor}.0.0.0 Safari/537.36`;
+}
+
+/** ¿Spotify respondió con su aviso de error (rechazo del filtro anti-robots)? */
+async function hayRechazo(page: Page): Promise<boolean> {
+  const aviso = page
+    .locator('[data-encore-id="banner"], [role="alert"], [aria-live]')
+    .filter({ hasText: RECHAZO });
+  if (await visible(aviso, 500)) return true;
+  return RECHAZO.test(await textoDe(page));
+}
+
 async function teclear(page: Page, el: Locator, texto: string) {
   await clicHumano(page, el);
   await pausa(250, 700);
@@ -337,8 +355,12 @@ export class RobotSpotify {
         timezoneId: zonaSpotify(p.entorno),
         viewport: { width: 1366, height: 768 },
         extraHTTPHeaders: { 'Accept-Language': 'es-419,es;q=0.9,en;q=0.6' },
-        userAgent:
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
+        // La misma versión y sistema que el navegador real: si no cuadran, el filtro
+        // anti-robots de Spotify lo nota y responde «Ha habido un error».
+        userAgent: agenteDe(navegador),
+      });
+      await ctx.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => undefined });
       });
     } catch {
       throw new ErrorSpotify('NAVEGADOR', 'No se pudo abrir el navegador del servidor.');
@@ -424,12 +446,37 @@ export class RobotSpotify {
       );
     }
     await teclear(page, correo, p.correo);
+    // Si alguna letra se perdió, se escribe de nuevo completo.
+    if ((await correo.inputValue().catch(() => '')).trim() !== p.correo) {
+      await correo.fill(p.correo);
+    }
     await pausa(600, 1_500);
     // El código se pide desde aquí: el correo que llegue antes no sirve.
     const desde = new Date(Date.now() - 30_000);
     await this.pulsarContinuar(page);
     await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
     await pausa(1_500, 3_000);
+
+    // «Ha habido un error»: se espera un poco y se pulsa Continuar una vez más.
+    if (!(await visible(page.locator(CAMPO_CODIGO), 1_000)) && (await hayRechazo(page))) {
+      await pausa(4_000, 8_000);
+      if (await visible(correo, 1_000)) {
+        if ((await correo.inputValue().catch(() => '')).trim() !== p.correo) {
+          await correo.fill(p.correo);
+        }
+        await this.pulsarContinuar(page);
+        await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+        await pausa(1_500, 3_000);
+      }
+      if (!(await visible(page.locator(CAMPO_CODIGO), 1_000)) && (await hayRechazo(page))) {
+        // Se trata como captcha: no se insiste con las demás cuentas.
+        throw new ErrorSpotify(
+          'CAPTCHA',
+          'Spotify respondió «Ha habido un error» al pulsar Continuar: su filtro anti-robots no dejó pasar. Se detuvo; prueba más tarde o usa «Pegar sesión».',
+          await diagnosticoDe(page, 'rechazo'),
+        );
+      }
+    }
 
     // Si pide la clave, se elige entrar con un código.
     if (!(await visible(page.locator(CAMPO_CODIGO), 2_000))) {
