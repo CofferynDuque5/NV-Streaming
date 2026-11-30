@@ -559,7 +559,7 @@ function LoAprendido({
                   Para «{a.paso}» pulsa «<span className="text-tinta">{a.texto}</span>»
                 </span>
                 <span className="text-tinta-tenue">
-                  ({a.veces} vez{a.veces === 1 ? '' : 'es'})
+                  ({a.veces} {a.veces === 1 ? 'vez' : 'veces'})
                 </span>
                 {puedeGestionar && (
                   <Boton
