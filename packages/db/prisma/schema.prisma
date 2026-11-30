@@ -2636,3 +2636,20 @@ model RevisionSpotify {
 
   @@map("revisiones_spotify")
 }
+
+/// Proxy residencial del robot de Spotify, guardado desde el panel (una sola fila, id = 1).
+/// Si no hay fila, se usa SPOTIFY_PROXY / SPOTIFY_PROXY_PAIS del .env del servidor.
+model ConfigSpotify {
+  id               Int      @id @default(1)
+  /// Dirección completa del proxy con usuario y clave, cifrada (contexto "spotify:proxy").
+  proxyCifrado     String   @map("proxy_cifrado") @db.VarChar(2000)
+  /// Para reconocerlo: «gw.dataimpulse.com:10000 · usu•••».
+  pista            String   @db.VarChar(160)
+  /// País de las IP (2 letras, p. ej. «in»), o null.
+  pais             String?  @db.VarChar(2)
+  actualizadoPorId String?  @map("actualizado_por_id") @db.Uuid
+  creadoEn         DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
+  actualizadoEn    DateTime @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  @@map("config_spotify")
+}

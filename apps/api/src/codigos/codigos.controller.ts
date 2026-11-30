@@ -21,6 +21,7 @@ import {
   pedirProveedorClienteSchema,
   pedirProveedorSchema,
   pegarSesionSpotifySchema,
+  proxySpotifySchema,
   revisarSpotifySchema,
   uuidSchema,
 } from '@nv/shared';
@@ -85,6 +86,40 @@ export class CodigosController {
     @Cliente() cliente: InfoCliente,
   ) {
     return this.spotify.pegarSesion(auth, cuentaId, cuerpo, cliente);
+  }
+
+  /** Proxy del robot de Spotify: de dónde sale y su pista, nunca la clave. */
+  @Get('spotify/proxy')
+  @Header('Cache-Control', SIN_CACHE)
+  @RequierePermiso('codigos.configurar')
+  verProxySpotify() {
+    return this.spotify.verProxy();
+  }
+
+  /** Guarda cifrado el proxy residencial (y su país) desde el panel. */
+  @Put('spotify/proxy')
+  @RequierePermiso('codigos.configurar')
+  @DocCuerpo(proxySpotifySchema)
+  guardarProxySpotify(
+    @Auth() auth: ContextoAuth,
+    @Body(validar(proxySpotifySchema)) cuerpo: z.output<typeof proxySpotifySchema>,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.spotify.guardarProxy(auth, cuerpo, cliente);
+  }
+
+  @Delete('spotify/proxy')
+  @RequierePermiso('codigos.configurar')
+  quitarProxySpotify(@Auth() auth: ContextoAuth, @Cliente() cliente: InfoCliente) {
+    return this.spotify.quitarProxy(auth, cliente);
+  }
+
+  /** Sale por el proxy y muestra la IP y el país con que se ve, sin entrar a Spotify. */
+  @Post('spotify/proxy/probar')
+  @HttpCode(200)
+  @RequierePermiso('codigos.configurar')
+  probarProxySpotify() {
+    return this.spotify.probarProxy();
   }
 
   /** Conexión con el panel del proveedor (ikercuentas): sin usuario ni clave. */

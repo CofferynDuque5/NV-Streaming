@@ -7,7 +7,7 @@ import {
   fechaDe,
   leerCuentaSpotify,
 } from '../../src/codigos/leer-spotify.js';
-import { proxySpotify, zonaSpotify } from '../../src/codigos/robot-spotify.js';
+import { leerProxy, proxySpotify, zonaSpotify } from '../../src/codigos/robot-spotify.js';
 
 describe('correo con el código de Spotify', () => {
   it('reconoce el remitente y el asunto', () => {
@@ -161,5 +161,27 @@ describe('proxy del robot de Spotify', () => {
       proxySpotify({ SPOTIFY_PROXY: 'http://u:p_session-fija@geo.iproyal.com:1' }, 'x')?.password,
     ).toBe('p_session-fija');
     expect(proxySpotify({ SPOTIFY_PROXY: 'http://u:p@otro.proxy:8080' }, 'x')?.password).toBe('p');
+  });
+  it('DataImpulse: el país va en el usuario y acepta host:puerto:usuario:clave', () => {
+    expect(
+      proxySpotify(
+        { SPOTIFY_PROXY: 'gw.dataimpulse.com:10000:miusuario:miclave', SPOTIFY_PROXY_PAIS: 'in' },
+        'x',
+      ),
+    ).toEqual({
+      server: 'http://gw.dataimpulse.com:10000',
+      username: 'miusuario__cr.in',
+      password: 'miclave',
+    });
+    expect(
+      proxySpotify(
+        { SPOTIFY_PROXY: 'http://u__cr.co:p@gw.dataimpulse.com:10000', SPOTIFY_PROXY_PAIS: 'in' },
+        'x',
+      )?.username,
+    ).toBe('u__cr.co');
+  });
+  it('una dirección que no se entiende no se usa', () => {
+    expect(leerProxy('host:abc:u:p')).toBeNull();
+    expect(leerProxy('')).toBeNull();
   });
 });

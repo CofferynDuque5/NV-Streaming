@@ -12,6 +12,9 @@ import {
   type DiagnosticoSpotify,
   type EstadoRevisionSpotify,
   type PegarSesionSpotifyEntrada,
+  type ProxySpotifyEntrada,
+  type ProxySpotifyPublico,
+  type PruebaProxySpotify,
   type RevisarSpotifyEntrada,
   type RevisionSpotifyPublica,
   type SituacionSpotify,
@@ -31,9 +34,18 @@ import {
   leerCuentaSpotify,
 } from './leer-spotify.js';
 import { LectorImap } from './lector-imap.js';
-import { ErrorSpotify, RobotSpotify } from './robot-spotify.js';
+import { ErrorSpotify, leerProxy, RobotSpotify } from './robot-spotify.js';
 
 const ctxSesion = (cuentaId: string) => `spotify:${cuentaId}:sesion`;
+const CTX_PROXY = 'spotify:proxy';
+
+/** «gw.dataimpulse.com:10000 · usu•••»: sirve para reconocerlo sin mostrar la clave. */
+function pistaProxy(texto: string): string {
+  const u = leerProxy(texto);
+  if (!u) return 'proxy';
+  const usuario = u.usuario ? ` · ${u.usuario.slice(0, 3)}•••` : '';
+  return `${u.host}${usuario}`.slice(0, 160);
+}
 
 /** Dominio de las cuentas principales propias (se puede cambiar con DOMINIO_SPOTIFY). */
 export const dominioSpotify = () =>
@@ -65,6 +77,115 @@ export class RevisionSpotifyService implements OnModuleInit {
     @Inject(LectorImap) private readonly lector: LectorImap,
     @Inject(RobotSpotify) private readonly robot: RobotSpotify,
   ) {}
+
+  /**
+   * Proxy y país que usa el robot: el guardado en el panel manda; si no hay, los del
+   * .env del servidor. Nunca sale de aquí la clave hacia el panel ni a los registros.
+   */
+  private async entornoProxy(): Promise<NodeJS.ProcessEnv> {
+    const c = await this.prisma.configSpotify.findUnique({ where: { id: 1 } });
+    if (!c) return process.env;
+    let proxy: string;
+    try {
+      proxy = this.cifrador.descifrar(c.proxyCifrado, CTX_PROXY);
+    } catch {
+      return process.env;
+    }
+    return { SPOTIFY_PROXY: proxy, SPOTIFY_PROXY_PAIS: c.pais ?? '' };
+  }
+
+  /** Lo que el panel ve del proxy (sin la clave). */
+  async verProxy(): Promise<ProxySpotifyPublico> {
+    const c = await this.prisma.configSpotify.findUnique({ where: { id: 1 } });
+    if (c) {
+      return { origen: 'panel', pista: c.pista, pais: c.pais, actualizadoEn: iso(c.actualizadoEn) };
+    }
+    const env = process.env['SPOTIFY_PROXY']?.trim();
+    return env
+      ? {
+          origen: 'servidor',
+          pista: pistaProxy(env),
+          pais: process.env['SPOTIFY_PROXY_PAIS']?.trim().toLowerCase() || null,
+          actualizadoEn: null,
+        }
+      : { origen: null, pista: null, pais: null, actualizadoEn: null };
+  }
+
+  /** Guarda (cifrado) el proxy y su país. Sin dirección nueva se conserva la guardada. */
+  async guardarProxy(
+    auth: ContextoAuth,
+    e: ProxySpotifyEntrada,
+    cliente: InfoCliente,
+  ): Promise<ProxySpotifyPublico> {
+    const actual = await this.prisma.configSpotify.findUnique({ where: { id: 1 } });
+    const nuevo = e.proxy?.trim();
+    if (!nuevo && !actual) {
+      throw new ConflictException({
+        codigo: 'PROXY_REQUERIDO',
+        mensaje: 'Pega la dirección del proxy.',
+      });
+    }
+    if (nuevo && !leerProxy(nuevo)) {
+      throw new ConflictException({
+        codigo: 'PROXY_INVALIDO',
+        mensaje:
+          'No se entiende la dirección. Usa http://usuario:clave@host:puerto o host:puerto:usuario:clave.',
+      });
+    }
+    const pais = e.pais === undefined ? (actual?.pais ?? null) : e.pais || null;
+    const datos = {
+      ...(nuevo
+        ? { proxyCifrado: this.cifrador.cifrar(nuevo, CTX_PROXY), pista: pistaProxy(nuevo) }
+        : {}),
+      pais,
+      actualizadoPorId: auth.usuario.id,
+    };
+    await this.prisma.configSpotify.upsert({
+      where: { id: 1 },
+      create: {
+        id: 1,
+        proxyCifrado: '',
+        pista: '',
+        ...datos,
+      } as Prisma.ConfigSpotifyUncheckedCreateInput,
+      update: datos,
+    });
+    await this.auditoria.registrar({
+      actorId: auth.usuario.id,
+      accion: 'spotify.proxy_guardado',
+      entidad: 'config_spotify',
+      entidadId: '1',
+      despues: { direccionNueva: Boolean(nuevo), pais },
+      cliente,
+    });
+    return this.verProxy();
+  }
+
+  /** Quita el proxy guardado en el panel (vuelve al del .env, si hay). */
+  async quitarProxy(auth: ContextoAuth, cliente: InfoCliente): Promise<ProxySpotifyPublico> {
+    const { count } = await this.prisma.configSpotify.deleteMany({ where: { id: 1 } });
+    if (count) {
+      await this.auditoria.registrar({
+        actorId: auth.usuario.id,
+        accion: 'spotify.proxy_quitado',
+        entidad: 'config_spotify',
+        entidadId: '1',
+        cliente,
+      });
+    }
+    return this.verProxy();
+  }
+
+  /** Sale por el proxy y dice con qué IP y país se ve, sin entrar a Spotify. */
+  async probarProxy(): Promise<PruebaProxySpotify> {
+    try {
+      const r = await this.robot.probarProxy(await this.entornoProxy());
+      return { ok: true, ip: r.ip, pais: r.pais, error: null };
+    } catch (err) {
+      const mensaje = err instanceof ErrorSpotify ? err.message : 'No se pudo salir por el proxy.';
+      return { ok: false, ip: null, pais: null, error: mensaje };
+    }
+  }
 
   /** Si el servidor se reinició a mitad de una revisión, esas cuentas quedan con aviso. */
   async onModuleInit() {
@@ -292,6 +413,7 @@ export class RevisionSpotifyService implements OnModuleInit {
         correo,
         sesion,
         pedirCodigo: (desde) => this.buscarCodigo(correo, desde),
+        entorno: await this.entornoProxy(),
       });
       const l = leerCuentaSpotify(
         paginas.textoCuenta,
