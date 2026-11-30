@@ -112,6 +112,8 @@ const CUENTA = 'https://www.spotify.com/account/overview/';
 export function proxySpotify(
   entorno: NodeJS.ProcessEnv = process.env,
   sesion: string = randomBytes(4).toString('hex'),
+  /** El país dado manda sobre el que ya traiga la dirección (robot de Disney+/Prime). */
+  cambiarPais = false,
 ): BrowserContextOptions['proxy'] | null {
   const u = leerProxy(entorno['SPOTIFY_PROXY']);
   if (!u) return null;
@@ -119,6 +121,10 @@ export function proxySpotify(
   let clave = u.clave;
   const pais = entorno['SPOTIFY_PROXY_PAIS']?.trim().toLowerCase();
   const conPais = Boolean(pais && /^[a-z]{2}$/.test(pais));
+  if (conPais && cambiarPais) {
+    clave = clave.replace(/_country-[a-z]{2}/i, '');
+    usuario = usuario.replace(/__cr\.[a-z]{2}(?:,[a-z]{2})*/i, '');
+  }
   if (/iproyal/i.test(u.host) && clave) {
     if (conPais && !/_country-/i.test(clave)) clave += `_country-${pais}`;
     if (!/_session-/i.test(clave)) clave += `_session-${sesion}_lifetime-30m`;

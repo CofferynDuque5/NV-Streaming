@@ -161,6 +161,8 @@ export interface PantallaAyuda {
   esperando: boolean;
   /** Se pidió tomar el control y el robot se detendrá en su siguiente paso. */
   controlPedido?: boolean;
+  /** Con qué IP sale el robot («IP 1.2.3.4 (CO) del proxy»), si se sabe. */
+  salida?: string;
 }
 
 /** Lo que el robot aprendió de una persona: qué pulsó cuando no encontraba un paso. */
