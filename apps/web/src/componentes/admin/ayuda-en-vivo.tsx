@@ -1,7 +1,7 @@
 'use client';
 
 import type { GestoAyuda, PantallaAyuda } from '@nv/shared';
-import { Hand } from 'lucide-react';
+import { Eye, Hand } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Alerta } from '@/componentes/ui/alerta';
@@ -13,14 +13,17 @@ import { llamarApi } from '@/lib/api-cliente';
 const REFRESCO_MS = 1_500;
 
 /**
- * Cuadro con lo que ve el robot cuando pide ayuda (un captcha, un paso que no
- * reconoce). Haz clic en la imagen como si fuera la pantalla, escribe o pulsa
- * teclas. Si el robot no sigue solo, pulsa «Listo, sigue».
+ * Pantalla en vivo del robot. Mientras trabaja solo, se ve lo que hace y se puede
+ * «Tomar el control». Cuando pide ayuda (un captcha, un paso que no reconoce) o se le
+ * tomó el control, haz clic en la imagen como si fuera la pantalla, escribe o pulsa
+ * teclas, y pulsa «Listo, sigue». Lo que pulses cuando no encontraba un paso lo recuerda.
  */
 export function AyudaEnVivo({ tareaId, titulo }: { tareaId: string; titulo: string }) {
   const router = useRouter();
   const [vista, setVista] = useState<PantallaAyuda | null>(null);
-  const [terminado, setTerminado] = useState(false);
+  // Sin pantalla por ahora (el robot aún no abre el navegador, o ya terminó): no se
+  // muestra nada, pero se sigue mirando hasta que la lista quite esta tarea.
+  const [oculto, setOculto] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [texto, setTexto] = useState('');
   const [minutos, setMinutos] = useState<number | null>(null);
@@ -31,19 +34,25 @@ export function AyudaEnVivo({ tareaId, titulo }: { tareaId: string; titulo: stri
     (r: Awaited<ReturnType<typeof llamarApi<PantallaAyuda | null>>>) => {
       if (r.ok) {
         if (!r.datos) {
-          setTerminado(true);
+          // «Listo» o «Cancelar»: el robot sigue (o se detiene); se sigue mirando.
+          setVista(null);
           router.refresh();
           return;
         }
+        setOculto(false);
         setVista(r.datos);
+        const vence = r.datos.venceEn;
         setMinutos(
-          Math.max(0, Math.ceil((new Date(r.datos.venceEn).getTime() - Date.now()) / 60_000)),
+          vence ? Math.max(0, Math.ceil((new Date(vence).getTime() - Date.now()) / 60_000)) : null,
         );
         setError(null);
       } else if (r.error.codigo === 'SIN_AYUDA') {
-        // El robot ya siguió (se resolvió solo) o se acabó el tiempo.
-        setTerminado(true);
-        router.refresh();
+        // El robot terminó, aún no abre el navegador o ya siguió solo.
+        setOculto((antes) => {
+          if (!antes) router.refresh();
+          return true;
+        });
+        setVista(null);
       } else if (r.error.codigo !== 'PANTALLA_CARGANDO') {
         setError(r.error.mensaje);
       }
@@ -52,7 +61,6 @@ export function AyudaEnVivo({ tareaId, titulo }: { tareaId: string; titulo: stri
   );
 
   useEffect(() => {
-    if (terminado) return;
     let vivo = true;
     const mirar = async () => {
       if (ocupado.current) return;
@@ -67,7 +75,7 @@ export function AyudaEnVivo({ tareaId, titulo }: { tareaId: string; titulo: stri
       vivo = false;
       clearInterval(t);
     };
-  }, [ruta, recibir, terminado]);
+  }, [ruta, recibir]);
 
   async function enviar(g: GestoAyuda) {
     ocupado.current = true;
@@ -77,6 +85,7 @@ export function AyudaEnVivo({ tareaId, titulo }: { tareaId: string; titulo: stri
   }
 
   function clic(ev: MouseEvent<HTMLImageElement>) {
+    if (!vista?.esperando) return;
     const caja = ev.currentTarget.getBoundingClientRect();
     const x = Math.min(1, Math.max(0, (ev.clientX - caja.left) / caja.width));
     const y = Math.min(1, Math.max(0, (ev.clientY - caja.top) / caja.height));
@@ -91,7 +100,46 @@ export function AyudaEnVivo({ tareaId, titulo }: { tareaId: string; titulo: stri
     void enviar({ tipo: 'texto', texto: t });
   }
 
-  if (terminado) return null;
+  if (oculto && !vista) return null;
+
+  if (vista && !vista.esperando) {
+    return (
+      <section
+        aria-label={titulo}
+        className="grid gap-3 rounded-2xl border border-white/10 bg-superficie p-4"
+      >
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-tinta">
+          <Eye className="size-4 text-marca" aria-hidden="true" />
+          {titulo}
+        </h3>
+        <p className="text-xs text-tinta-suave" aria-live="polite">
+          Ahora: {vista.mensaje}
+        </p>
+        <img
+          src={vista.imagen}
+          alt="Lo que está haciendo el robot"
+          width={vista.ancho}
+          height={vista.alto}
+          className="h-auto w-full max-w-4xl rounded-lg border border-white/10"
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Boton
+            tamano="sm"
+            variante="secundario"
+            disabled={!!vista.controlPedido}
+            onClick={() => void enviar({ tipo: 'tomar' })}
+          >
+            {vista.controlPedido ? 'Deteniendo al robot…' : 'Tomar el control'}
+          </Boton>
+          <span className="text-xs text-tinta-tenue">
+            Si va mal, toma el control y hazlo tú. Lo que pulses cuando busca un botón lo recordará
+            la próxima vez.
+          </span>
+        </div>
+        {error && <Alerta tono="peligro">{error}</Alerta>}
+      </section>
+    );
+  }
 
   return (
     <section

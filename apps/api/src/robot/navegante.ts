@@ -33,7 +33,27 @@ export class ErrorCuenta extends Error {
  * Pide ayuda a una persona desde el panel. Vuelve cuando se resolvió (o pulsó «Listo»);
  * lanza ErrorCuenta CANCELADA o SIN_AYUDA si la cancelan o nadie responde a tiempo.
  */
-export type PedirAyuda = (mensaje: string, resuelto?: () => Promise<boolean>) => Promise<void>;
+export type PedirAyuda = (
+  mensaje: string,
+  resuelto?: () => Promise<boolean>,
+  /** El paso que el robot no encontró: lo que pulse la persona se aprende para ese paso. */
+  aprender?: string,
+) => Promise<void>;
+
+/** Pantalla en vivo y lo aprendido (lo pone el robot; en las pruebas puede faltar). */
+export interface EnVivo {
+  /** Cuenta lo que está haciendo el robot ahora. */
+  paso(texto: string): void;
+  /** Antes de cada acción: si la persona pidió el control, se lo da y espera. */
+  antes(): Promise<void>;
+  /** Lo que pulsó una persona otras veces para este paso (lo más usado primero). */
+  aprendido(paso: string): string[];
+}
+
+/** Expresión que reconoce exactamente ese texto de botón (sin importar mayúsculas). */
+export function textoExacto(texto: string): RegExp {
+  return new RegExp(`^\\s*${texto.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i');
+}
 
 const azar = (min: number, max: number) => min + Math.random() * (max - min);
 /** Multiplica todas las pausas (en las pruebas se acorta). */
@@ -130,9 +150,21 @@ export class Navegante {
   constructor(
     readonly page: Page,
     readonly ayuda: PedirAyuda,
+    readonly vivo?: EnVivo,
   ) {}
 
+  /** Cuenta en la pantalla en vivo qué hace y, si la persona pidió el control, se lo da. */
+  async contar(texto: string) {
+    this.vivo?.paso(texto);
+    await this.vivo?.antes();
+  }
+
   async ir(url: string) {
+    await this.contar(
+      `Abriendo ${sinConsulta(url)
+        .replace(/^https?:\/\//, '')
+        .slice(0, 80)}`,
+    );
     await this.page.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => undefined);
     await this.calmar();
     await pausa(1_200, 2_500);
@@ -184,6 +216,7 @@ export class Navegante {
 
   /** Mueve el mouse hasta el elemento como lo haría una persona y hace clic. */
   async clic(el: Locator) {
+    await this.vivo?.antes();
     await el.scrollIntoViewIfNeeded().catch(() => undefined);
     const caja = await el.boundingBox().catch(() => null);
     if (caja) {
@@ -234,7 +267,15 @@ export class Navegante {
     que: string,
     o: { opcional?: boolean; ms?: number; dentroDe?: Locator } = {},
   ) {
-    const b = await this.boton(nombre, o.ms ?? 5_000, o.dentroDe);
+    if (que) await this.contar(`Buscando «${que}»`);
+    let b = await this.boton(nombre, o.ms ?? 5_000, o.dentroDe);
+    // Si no aparece como lo conoce, prueba lo que una persona pulsó otras veces.
+    if (!b && que) {
+      for (const texto of this.vivo?.aprendido(que) ?? []) {
+        b = await this.boton(textoExacto(texto), 1_200, o.dentroDe);
+        if (b) break;
+      }
+    }
     if (b) {
       await this.clic(b);
       await this.calmar(6_000);
@@ -242,7 +283,11 @@ export class Navegante {
       return true;
     }
     if (o.opcional) return false;
-    await this.ayuda(`No encontré «${que}». Púlsalo tú en el cuadro y luego pulsa «Listo».`);
+    await this.ayuda(
+      `No encontré «${que}». Púlsalo tú en el cuadro y luego pulsa «Listo». La próxima vez lo buscaré ahí.`,
+      undefined,
+      que,
+    );
     await this.calmar(6_000);
     return true;
   }

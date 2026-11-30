@@ -251,7 +251,59 @@ export class GestionAutomaticaService implements OnModuleInit {
       conProxy: !!proxy || !!process.env['SPOTIFY_PROXY']?.trim(),
       corriendo: this.corriendo,
       cuentas,
+      aprendizajes: (
+        await this.prisma.aprendizajeRobot.findMany({
+          where: { plataforma },
+          orderBy: [{ paso: 'asc' }, { veces: 'desc' }],
+          take: 200,
+        })
+      ).map((a) => ({
+        id: a.id,
+        paso: a.paso,
+        texto: a.texto,
+        veces: a.veces,
+        actualizadoEn: a.actualizadoEn.toISOString(),
+      })),
     };
+  }
+
+  // ── Lo aprendido ───────────────────────────────────────────────────────────
+
+  /** Lo aprendido por paso, lo más usado (y reciente) primero. */
+  private async aprendido(plataforma: PlataformaRobot): Promise<Record<string, string[]>> {
+    const filas = await this.prisma.aprendizajeRobot.findMany({
+      where: { plataforma },
+      orderBy: [{ veces: 'desc' }, { actualizadoEn: 'desc' }],
+    });
+    const r: Record<string, string[]> = {};
+    for (const f of filas) (r[f.paso] ??= []).push(f.texto);
+    return r;
+  }
+
+  private async aprender(plataforma: PlataformaRobot, paso: string, texto: string) {
+    const p = paso.slice(0, 80);
+    const t = texto.slice(0, 80);
+    await this.prisma.aprendizajeRobot.upsert({
+      where: { plataforma_paso_texto: { plataforma, paso: p, texto: t } },
+      create: { plataforma, paso: p, texto: t },
+      update: { veces: { increment: 1 } },
+    });
+  }
+
+  /** Olvida algo que el robot aprendió mal (lo pide una persona desde el panel). */
+  async olvidar(auth: ContextoAuth, plataforma: PlataformaRobot, id: string, cliente: InfoCliente) {
+    const a = await this.prisma.aprendizajeRobot.findFirst({ where: { id, plataforma } });
+    if (!a) throw Errores.noEncontrado('Lo aprendido');
+    await this.prisma.aprendizajeRobot.delete({ where: { id: a.id } });
+    await this.auditoria.registrar({
+      actorId: auth.usuario.id,
+      accion: 'robot.aprendizaje_olvidado',
+      entidad: 'aprendizaje_robot',
+      entidadId: a.id,
+      antes: { paso: a.paso, texto: a.texto, veces: a.veces },
+      cliente,
+    });
+    return this.listar(plataforma);
   }
 
   // ── Pedir trabajos ─────────────────────────────────────────────────────────
@@ -427,11 +479,16 @@ export class GestionAutomaticaService implements OnModuleInit {
     cliente: InfoCliente,
   ): Promise<PantallaAyuda | null> {
     const r = await this.ayuda.gesto(tareaId, g);
-    if (g.tipo === 'listo' || g.tipo === 'cancelar') {
+    if (g.tipo === 'listo' || g.tipo === 'cancelar' || g.tipo === 'tomar') {
       // Solo que se pulsó, nunca lo que se escribió ni la imagen.
       await this.auditoria.registrar({
         actorId: auth.usuario.id,
-        accion: g.tipo === 'listo' ? 'robot.ayuda_lista' : 'robot.ayuda_cancelada',
+        accion:
+          g.tipo === 'listo'
+            ? 'robot.ayuda_lista'
+            : g.tipo === 'tomar'
+              ? 'robot.control_tomado'
+              : 'robot.ayuda_cancelada',
         entidad: 'tarea_robot',
         entidadId: tareaId,
         cliente,
@@ -541,6 +598,8 @@ export class GestionAutomaticaService implements OnModuleInit {
               data: { estado: 'esperando_ayuda', mensaje: mensaje.slice(0, 300) },
             });
           },
+          aprendido: await this.aprendido(plataforma),
+          alAprender: (paso, texto) => this.aprender(plataforma, paso, texto),
           alSeguir: async () => {
             await this.prisma.tareaRobot.updateMany({
               where: { id: t.id, estado: 'esperando_ayuda' },

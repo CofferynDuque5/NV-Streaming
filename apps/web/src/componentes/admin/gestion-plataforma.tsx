@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  type AprendizajeRobotPublico,
   type ComparacionPerfil,
   type CuentaRobotPublica,
   type ListaRobotPublica,
@@ -529,6 +530,62 @@ function DetalleCuenta({
   );
 }
 
+/** Lo que el robot aprendió de las personas; se puede olvidar lo que aprendió mal. */
+function LoAprendido({
+  plataforma,
+  lista,
+  puedeGestionar,
+}: {
+  plataforma: string;
+  lista: AprendizajeRobotPublico[];
+  puedeGestionar: boolean;
+}) {
+  const { cargando, error, ejecutar } = useAccion();
+  return (
+    <details className="text-xs text-tinta-suave">
+      <summary className="cursor-pointer">Lo que el robot aprendió ({lista.length})</summary>
+      <div className="mt-2 grid gap-2">
+        <p className="text-tinta-tenue">
+          Cuando el robot no encuentra un botón y tú lo pulsas en la pantalla en vivo, lo recuerda y
+          la próxima vez lo busca solo.
+        </p>
+        {lista.length === 0 ? (
+          <p className="text-tinta-tenue">Todavía no ha aprendido nada.</p>
+        ) : (
+          <ul className="grid gap-1">
+            {lista.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center gap-2">
+                <span>
+                  Para «{a.paso}» pulsa «<span className="text-tinta">{a.texto}</span>»
+                </span>
+                <span className="text-tinta-tenue">
+                  ({a.veces} vez{a.veces === 1 ? '' : 'es'})
+                </span>
+                {puedeGestionar && (
+                  <Boton
+                    tamano="sm"
+                    variante="fantasma"
+                    cargando={cargando}
+                    onClick={() =>
+                      void ejecutar(
+                        'DELETE',
+                        `/gestion-automatica/${plataforma}/aprendizajes/${a.id}`,
+                      )
+                    }
+                  >
+                    Olvidar
+                  </Boton>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <ErrorGeneral error={error} />
+      </div>
+    </details>
+  );
+}
+
 function Pais({ plataforma, inicial }: { plataforma: string; inicial: string | null }) {
   const { cargando, error, ejecutar } = useAccion();
   const [pais, setPais] = useState(inicial ?? '');
@@ -584,7 +641,9 @@ export function GestionPlataforma({
   const esperando = useMemo(
     () =>
       cuentas.flatMap((c) =>
-        c.tareas.filter((t) => t.estado === 'esperando_ayuda').map((t) => ({ c, t })),
+        c.tareas
+          .filter((t) => t.estado === 'esperando_ayuda' || t.estado === 'trabajando')
+          .map((t) => ({ c, t })),
       ),
     [cuentas],
   );
@@ -657,9 +716,13 @@ export function GestionPlataforma({
             <AyudaEnVivo
               key={t.id}
               tareaId={t.id}
-              titulo={`${NOMBRE_TAREA_ROBOT[t.tipo]} en ${c.pista}: el robot necesita ayuda`}
+              titulo={
+                t.estado === 'esperando_ayuda'
+                  ? `${NOMBRE_TAREA_ROBOT[t.tipo]} en ${c.pista}: el robot necesita ayuda`
+                  : `${NOMBRE_TAREA_ROBOT[t.tipo]} en ${c.pista}: en vivo`
+              }
             />
-          ) : (
+          ) : t.estado === 'trabajando' ? null : (
             <Alerta key={t.id} tono="aviso">
               El robot espera ayuda en {c.pista}. Pídele a alguien con permiso para ver claves que
               abra esta página.
@@ -694,6 +757,11 @@ export function GestionPlataforma({
           )}
         </div>
         <ErrorGeneral error={error} />
+        <LoAprendido
+          plataforma={datos.plataforma}
+          lista={datos.aprendizajes}
+          puedeGestionar={puedeGestionar}
+        />
         {ocupado && (
           <p className="text-xs text-tinta-tenue">
             {pendientes} tarea{pendientes === 1 ? '' : 's'} pendiente{pendientes === 1 ? '' : 's'}.

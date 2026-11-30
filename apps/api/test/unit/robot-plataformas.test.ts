@@ -3,13 +3,14 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RobotProveedor } from '../../src/codigos/robot-proveedor.js';
+import type { Page } from 'playwright-core';
 import type { AdaptadorPlataforma, DatosCuenta } from '../../src/robot/adaptador.js';
 import { AyudaEnVivo } from '../../src/robot/ayuda-en-vivo.js';
 import { AdaptadorDisney } from '../../src/robot/disney.js';
 import { leerCuenta } from '../../src/robot/leer-plataformas.js';
 import { ErrorCuenta, type Navegante, ritmoRobot } from '../../src/robot/navegante.js';
 import { AdaptadorPrime } from '../../src/robot/prime.js';
-import { RobotPlataformas } from '../../src/robot/robot-plataformas.js';
+import { type PedidoTrabajo, RobotPlataformas } from '../../src/robot/robot-plataformas.js';
 
 const NAVEGADOR = [
   process.env['NAVEGADOR_PRUEBAS'],
@@ -41,6 +42,8 @@ function disneyFalso() {
     suscripcionAbierta: 0,
     /** Al entrar muestra «¿Quién está mirando?» y todos los perfiles tienen PIN. */
     todosConPin: false,
+    /** Nombre de la opción «Cuenta» en el menú del perfil (para probar lo aprendido). */
+    opcionCuenta: 'Cuenta',
     pinUsado: '',
     cancelada: false,
     codigosPedidos: 0,
@@ -123,7 +126,7 @@ function disneyFalso() {
           200,
           `<!doctype html><html lang="es"><head><meta charset="utf-8"></head><body><header><a href="/es-419/home">Disney+</a>
           <button aria-haspopup="menu" aria-label="Perfil" onclick="document.getElementById('menu').hidden=false">A</button>
-          <div id="menu" role="menu" hidden><a role="menuitem" href="/es-419/edit-profiles">Editar perfiles</a><a role="menuitem" href="/es-419/account">Cuenta</a></div>
+          <div id="menu" role="menu" hidden><a role="menuitem" href="/es-419/edit-profiles">Editar perfiles</a><a role="menuitem" href="/es-419/account">${esc(estado.opcionCuenta)}</a></div>
           </header><main><h1>Inicio</h1><p>Películas y series</p></main></body></html>`,
         );
       case '/login':
@@ -434,6 +437,7 @@ describe.skipIf(!NAVEGADOR)('robot de Disney+ y Prime Video contra sitios de pru
   async function enDisney<T>(
     fn: (a: AdaptadorPlataforma, n: Navegante, d: DatosCuenta) => Promise<T>,
     d: DatosCuenta = datos(() => disney.estado.codigosPedidos),
+    extra: Partial<PedidoTrabajo> = {},
   ) {
     ayudas = [];
     const r = await robot.trabajar(
@@ -443,6 +447,7 @@ describe.skipIf(!NAVEGADOR)('robot de Disney+ y Prime Video contra sitios de pru
         sesion: sesionDisney,
         entorno: {},
         datos: d,
+        ...extra,
         alPedirAyuda: async (m) => {
           ayudas.push(m);
         },
@@ -525,6 +530,91 @@ describe.skipIf(!NAVEGADOR)('robot de Disney+ y Prime Video contra sitios de pru
     expect(vista!.mensaje).toContain('captcha');
     expect(ayudas.length).toBeGreaterThan(0);
     expect(p.textoCuenta).toContain('Disney+ Premium');
+  }, 180_000);
+
+  /** Clic de la «persona» sobre un elemento de la página del robot (como en el panel). */
+  async function clicEn(selector: string) {
+    const page = (ayuda as unknown as { pendientes: Map<string, { page: Page }> }).pendientes.get(
+      't-disney',
+    )!.page;
+    const caja = (await page.locator(selector).first().boundingBox())!;
+    const tam = page.viewportSize()!;
+    await ayuda.gesto('t-disney', {
+      tipo: 'clic',
+      x: (caja.x + caja.width / 2) / tam.width,
+      y: (caja.y + caja.height / 2) / tam.height,
+    });
+  }
+
+  async function hasta(cond: () => boolean | Promise<boolean>, ms = 60_000) {
+    const fin = Date.now() + ms;
+    while (!(await cond())) {
+      if (Date.now() > fin) throw new Error('No pasó a tiempo');
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+
+  it('Disney+: se ve en vivo y se le puede tomar el control', async () => {
+    const vistas: string[] = [];
+    const persona = (async () => {
+      // Mientras trabaja solo: pantalla en vivo, sin poder hacer clic.
+      await hasta(async () => {
+        const v = await ayuda.ver('t-disney').catch(() => null);
+        if (v && !v.esperando) vistas.push(v.mensaje);
+        return vistas.length > 0;
+      });
+      await expect(ayuda.gesto('t-disney', { tipo: 'clic', x: 0.5, y: 0.5 })).rejects.toMatchObject(
+        { codigo: 'SIN_CONTROL' },
+      );
+      await ayuda.gesto('t-disney', { tipo: 'tomar' });
+      await hasta(() => ayuda.hay('t-disney'));
+      const v = await ayuda.ver('t-disney');
+      expect(v.esperando).toBe(true);
+      expect(v.mensaje).toContain('Tienes el control');
+      await ayuda.gesto('t-disney', { tipo: 'listo' });
+    })();
+    const p = await enDisney(
+      (a, n, d) => a.leer(n, d),
+      datos(() => disney.estado.codigosPedidos, 'Nueva-Clave-22'),
+    );
+    await persona;
+    expect(vistas[0]!.length).toBeGreaterThan(3);
+    expect(ayudas.some((m) => m.includes('Tienes el control'))).toBe(true);
+    expect(leerCuenta('disney', p.textoCuenta).vencimiento).toBe('2026-12-05');
+    // Al terminar ya no hay nada que mirar.
+    await expect(ayuda.ver('t-disney')).rejects.toMatchObject({ codigo: 'SIN_AYUDA' });
+  }, 120_000);
+
+  it('Disney+: aprende lo que pulsa la persona y la próxima vez lo hace solo', async () => {
+    disney.estado.opcionCuenta = 'Mi perfil y cuenta';
+    const aprendido: Record<string, string[]> = {};
+    const guardados: string[] = [];
+    const pedido: Partial<PedidoTrabajo> = {
+      aprendido,
+      alAprender: async (paso, texto) => {
+        guardados.push(`${paso} → ${texto}`);
+        (aprendido[paso] ??= []).unshift(texto);
+      },
+    };
+    const d = () => datos(() => disney.estado.codigosPedidos, 'Nueva-Clave-22');
+    const persona = (async () => {
+      await hasta(() => ayuda.hay('t-disney'));
+      expect(ayuda.mensaje('t-disney')).toContain('Cuenta');
+      // Desde la página de error: inicio → menú del perfil → «Mi perfil y cuenta».
+      await clicEn('a[href="/es-419/home"]');
+      await clicEn('button[aria-haspopup]');
+      await clicEn('a[role="menuitem"][href="/es-419/account"]');
+    })();
+    const p = await enDisney((a, n, dd) => a.leer(n, dd), d(), pedido);
+    await persona;
+    expect(guardados).toEqual(['Cuenta → Mi perfil y cuenta']);
+    expect(leerCuenta('disney', p.textoCuenta).vencimiento).toBe('2026-12-05');
+
+    // La próxima vez lo encuentra solo, sin pedir ayuda.
+    const p2 = await enDisney((a, n, dd) => a.leer(n, dd), d(), pedido);
+    expect(ayudas).toEqual([]);
+    expect(leerCuenta('disney', p2.textoCuenta).vencimiento).toBe('2026-12-05');
+    disney.estado.opcionCuenta = 'Cuenta';
   }, 180_000);
 
   it('Disney+: si todos los perfiles tienen PIN, entra con el PIN guardado en la web', async () => {

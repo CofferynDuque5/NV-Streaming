@@ -348,4 +348,34 @@ describe('gestión automática de Disney+', () => {
         .codigo,
     ).toBe('SIN_AYUDA');
   });
+
+  it('muestra lo aprendido y deja olvidarlo (solo con permiso)', async () => {
+    const e = await escenario();
+    const a = await ctx.prisma.aprendizajeRobot.create({
+      data: { plataforma: 'disney', paso: 'Cuenta', texto: 'Mi perfil y cuenta', veces: 2 },
+    });
+    await ctx.prisma.aprendizajeRobot.create({
+      data: { plataforma: 'prime', paso: 'Cuenta', texto: 'Ajustes' },
+    });
+    const l = await e.operador.get('/gestion-automatica/disney');
+    expect(l.cuerpo.aprendizajes).toEqual([
+      expect.objectContaining({ id: a.id, paso: 'Cuenta', texto: 'Mi perfil y cuenta', veces: 2 }),
+    ]);
+    const ruta = `/gestion-automatica/disney/aprendizajes/${a.id}`;
+    expect((await e.ventas.delete(ruta)).estado).toBe(403);
+    // Lo de otra plataforma no se puede borrar desde esta.
+    const otro = await ctx.prisma.aprendizajeRobot.findFirstOrThrow({
+      where: { plataforma: 'prime' },
+    });
+    expect(
+      (await e.operador.delete(`/gestion-automatica/disney/aprendizajes/${otro.id}`)).estado,
+    ).toBe(404);
+    const r = await e.operador.delete(ruta);
+    expect(r.estado).toBe(200);
+    expect(r.cuerpo.aprendizajes).toEqual([]);
+    expect(await ctx.prisma.aprendizajeRobot.count()).toBe(1);
+    expect(
+      await ctx.prisma.auditoria.count({ where: { accion: 'robot.aprendizaje_olvidado' } }),
+    ).toBe(1);
+  });
 });

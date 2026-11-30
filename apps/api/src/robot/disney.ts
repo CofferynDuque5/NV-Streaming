@@ -147,15 +147,9 @@ export class AdaptadorDisney implements AdaptadorPlataforma {
   }
 
   /** Abre el menú del perfil (arriba a la derecha) y elige la opción. */
-  private async porMenu(n: Navegante, opcion: RegExp): Promise<boolean> {
+  private async porMenu(n: Navegante, opcion: RegExp, que: string): Promise<boolean> {
     // Si la opción ya está a la vista (menú abierto o página con enlaces), se usa.
-    const directa = await n.boton(opcion, 800);
-    if (directa) {
-      await n.clic(directa);
-      await n.calmar();
-      await pausa(1_000, 2_000);
-      return true;
-    }
+    if (await n.pulsar(opcion, que, { opcional: true, ms: 800 })) return true;
     const menu = n.page.locator(MENU_PERFIL);
     if (!(await visible(menu, 4_000))) return false;
     const boton = menu.first();
@@ -165,7 +159,7 @@ export class AdaptadorDisney implements AdaptadorPlataforma {
       await n.clic(boton);
       await pausa(600, 1_200);
     }
-    return n.pulsar(opcion, '', { opcional: true, ms: 3_000 });
+    return n.pulsar(opcion, que, { opcional: true, ms: 3_000 });
   }
 
   /**
@@ -185,7 +179,7 @@ export class AdaptadorDisney implements AdaptadorPlataforma {
     if (!(await dentro(n.page))) await this.entrar(n, d);
     await this.pasarSelector(n, d);
     await n.resolverCaptcha(this.nombre);
-    await this.porMenu(n, o.opcion);
+    await this.porMenu(n, o.opcion, o.que);
     if (await llego()) return;
     await n.ir(o.url);
     if (!(await dentro(n.page)) && !(await this.enError(n))) {
@@ -197,6 +191,7 @@ export class AdaptadorDisney implements AdaptadorPlataforma {
     await n.ayuda(
       `Disney+ no dejó llegar a «${o.que}» (mostró un error o cambió su menú). Llega tú desde el cuadro: menú del perfil arriba a la derecha → «${o.que}», y pulsa «Listo».`,
       llego,
+      o.que,
     );
   }
 
@@ -318,7 +313,11 @@ export class AdaptadorDisney implements AdaptadorPlataforma {
       // «¿Quién está mirando?» muestra los mismos perfiles en el mismo orden.
       await n.ir(this.urls.inicio);
       if (!/select-profile/i.test(n.page.url())) {
-        await this.porMenu(n, /^(cambiar (de )?perfil|switch profiles?|perfiles|profiles)$/i);
+        await this.porMenu(
+          n,
+          /^(cambiar (de )?perfil|switch profiles?|perfiles|profiles)$/i,
+          'Cambiar de perfil',
+        );
       }
       if (!/select-profile/i.test(n.page.url())) await this.irAdentro(n, d, this.urls.perfiles);
       lista = await leerTarjetasPerfiles(n.page, TARJETAS);
