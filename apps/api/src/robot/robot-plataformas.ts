@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { PlataformaRobot } from '@nv/shared';
+import type { PlataformaRobot, SalidaRobot } from '@nv/shared';
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright-core';
 import { RobotProveedor } from '../codigos/robot-proveedor.js';
 import { proxySpotify, zonaSpotify } from '../codigos/robot-spotify.js';
@@ -8,6 +8,7 @@ import { AyudaEnVivo } from './ayuda-en-vivo.js';
 import { AdaptadorDisney } from './disney.js';
 import { ErrorCuenta, Navegante, type PedirAyuda } from './navegante.js';
 import { AdaptadorPrime } from './prime.js';
+import { avisoSinSalida, salidaDe } from './salida-robot.js';
 
 export interface PedidoTrabajo {
   tareaId: string;
@@ -46,6 +47,9 @@ export class RobotPlataformas {
     prime: new AdaptadorPrime(),
   };
 
+  /** Dónde se pregunta la IP de salida (en las pruebas, un sitio falso). */
+  urlIp = 'https://ipinfo.io/json';
+
   constructor(
     @Inject(RobotProveedor) private readonly base: RobotProveedor,
     @Inject(AyudaEnVivo) private readonly ayuda: AyudaEnVivo,
@@ -70,8 +74,9 @@ export class RobotPlataformas {
       estado = undefined;
     }
     let ctx: BrowserContext;
+    // El país de esta plataforma manda sobre el que traiga la dirección del proxy.
+    const proxy = proxySpotify(p.entorno, undefined, true);
     try {
-      const proxy = proxySpotify(p.entorno);
       ctx = await navegador.newContext({
         ...(proxy ? { proxy } : {}),
         storageState: estado,
@@ -142,6 +147,8 @@ export class RobotPlataformas {
         },
         aprendido: (paso) => p.aprendido?.[paso] ?? [],
       });
+      navegante.salida = await this.salida(ctx, salidaDe(p.entorno), !!proxy);
+      this.ayuda.salida(p.tareaId, `Sale con ${navegante.textoSalida()}`);
       await adaptador.entrar(navegante, p.datos);
       const resultado = await fn(adaptador, navegante);
       return { resultado, sesion: JSON.stringify(await ctx.storageState()) };
@@ -163,5 +170,34 @@ export class RobotPlataformas {
       if (paginaViva) this.ayuda.quitar(p.tareaId, paginaViva);
       await ctx.close().catch(() => undefined);
     }
+  }
+
+  /**
+   * Pregunta con qué IP sale el navegador y lo muestra en la pantalla en vivo. Por proxy o
+   * por tu internet, si no responde se detiene (no sigue con otra IP).
+   */
+  private async salida(
+    ctx: BrowserContext,
+    por: SalidaRobot,
+    conProxy: boolean,
+  ): Promise<{ ip: string | null; pais: string | null; por: SalidaRobot }> {
+    // «proxy» sin proxy guardado sale por el servidor.
+    const via: SalidaRobot = conProxy ? por : 'servidor';
+    const r = await ctx.request.get(this.urlIp, { timeout: 30_000 }).catch(() => null);
+    if (!r || !r.ok()) {
+      if (via === 'servidor') return { ip: null, pais: null, por: via };
+      throw new ErrorCuenta('NAVEGADOR', avisoSinSalida(via));
+    }
+    let datos: { ip?: unknown; country?: unknown } = {};
+    try {
+      datos = (await r.json()) as typeof datos;
+    } catch {
+      datos = {};
+    }
+    return {
+      ip: typeof datos.ip === 'string' ? datos.ip.slice(0, 60) : null,
+      pais: typeof datos.country === 'string' ? datos.country.slice(0, 2).toLowerCase() : null,
+      por: via,
+    };
   }
 }

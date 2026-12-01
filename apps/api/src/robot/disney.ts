@@ -91,7 +91,14 @@ export class AdaptadorDisney implements AdaptadorPlataforma {
     // Se empieza por el inicio, como una persona: ir directo a una página interna sin
     // pasar por el sitio a veces termina en «Sorry, something went wrong».
     await n.ir(this.urls.inicio);
-    await this.salirDelError(n);
+    if (!(await this.salirDelError(n))) {
+      // Si ni el inicio abre, casi siempre es la IP: un país donde Disney+ no está
+      // (en India es Hotstar) o una IP marcada como VPN.
+      await n.ayuda(
+        `Disney+ muestra su página de error desde el inicio. El robot sale con ${n.textoSalida()}: suele pasar si ese país no tiene Disney+ o si la IP está marcada. Revisa el país en «País de las cuentas» o cambia de IP, y pulsa «Listo, sigue» o «Cancelar».`,
+        async () => !(await this.enError(n)),
+      );
+    }
     if (await dentro(n.page)) return this.pasarSelector(n, d);
     if (!(await n.campo(`${CAMPO_CORREO}, ${CAMPO_CLAVE}, ${CAMPO_CODIGO}`, 3_000))) {
       const boton = await n.pulsar(

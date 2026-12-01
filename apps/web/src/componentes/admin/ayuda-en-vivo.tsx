@@ -115,6 +115,7 @@ export function AyudaEnVivo({ tareaId, titulo }: { tareaId: string; titulo: stri
         <p className="text-xs text-tinta-suave" aria-live="polite">
           Ahora: {vista.mensaje}
         </p>
+        {vista.salida && <p className="text-xs text-tinta-tenue">{vista.salida}.</p>}
         <img
           src={vista.imagen}
           alt="Lo que está haciendo el robot"
@@ -155,6 +156,7 @@ export function AyudaEnVivo({ tareaId, titulo }: { tareaId: string; titulo: stri
         la pantalla. Cuando termines, si el robot no sigue solo, pulsa «Listo, sigue».
         {minutos !== null && ` Te quedan unos ${minutos} min.`}
       </p>
+      {vista?.salida && <p className="text-xs text-tinta-tenue">{vista.salida}.</p>}
       {vista ? (
         <img
           src={vista.imagen}
