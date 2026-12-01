@@ -9,6 +9,7 @@ import type {
   Page,
 } from 'playwright-core';
 import { tapar } from './extraer-proveedor.js';
+import { avisoSinSalida, salidaDe } from '../robot/salida-robot.js';
 import { RobotProveedor } from './robot-proveedor.js';
 
 /**
@@ -112,6 +113,8 @@ const CUENTA = 'https://www.spotify.com/account/overview/';
 export function proxySpotify(
   entorno: NodeJS.ProcessEnv = process.env,
   sesion: string = randomBytes(4).toString('hex'),
+  /** El país dado manda sobre el que ya traiga la dirección (robot de Disney+/Prime). */
+  cambiarPais = false,
 ): BrowserContextOptions['proxy'] | null {
   const u = leerProxy(entorno['SPOTIFY_PROXY']);
   if (!u) return null;
@@ -119,6 +122,10 @@ export function proxySpotify(
   let clave = u.clave;
   const pais = entorno['SPOTIFY_PROXY_PAIS']?.trim().toLowerCase();
   const conPais = Boolean(pais && /^[a-z]{2}$/.test(pais));
+  if (conPais && cambiarPais) {
+    clave = clave.replace(/_country-[a-z]{2}/i, '');
+    usuario = usuario.replace(/__cr\.[a-z]{2}(?:,[a-z]{2})*/i, '');
+  }
   if (/iproyal/i.test(u.host) && clave) {
     if (conPais && !/_country-/i.test(clave)) clave += `_country-${pais}`;
     if (!/_session-/i.test(clave)) clave += `_session-${sesion}_lifetime-30m`;
@@ -361,19 +368,23 @@ export class RobotSpotify {
    * Sale por el proxy y pregunta la IP con la que se ve, sin entrar a Spotify.
    * Los errores no llevan la dirección del proxy (tiene la clave).
    */
-  probarProxy(entorno: NodeJS.ProcessEnv): Promise<{ ip: string | null; pais: string | null }> {
+  probarProxy(
+    entorno: NodeJS.ProcessEnv,
+    /** El robot de Disney+/Prime usa el país de su plataforma (ver proxySpotify). */
+    cambiarPais = false,
+  ): Promise<{ ip: string | null; pais: string | null }> {
     return this.base.usarNavegador(async (navegador) => {
-      const proxy = proxySpotify(entorno);
-      if (!proxy) throw new ErrorSpotify('NAVEGADOR', 'No hay proxy guardado.');
-      const ctx = await navegador.newContext({ proxy });
+      const salida = salidaDe(entorno);
+      const proxy = proxySpotify(entorno, undefined, cambiarPais);
+      if (!proxy && salida !== 'servidor') {
+        throw new ErrorSpotify('NAVEGADOR', 'No hay proxy guardado.');
+      }
+      const ctx = await navegador.newContext(proxy ? { proxy } : {});
       try {
         const page = await ctx.newPage();
         const r = await page.goto(this.urlIp, { timeout: 30_000 }).catch(() => null);
         if (!r || !r.ok()) {
-          throw new ErrorSpotify(
-            'NAVEGADOR',
-            'El proxy no respondió. Revisa la dirección, el usuario, la clave y que tengas saldo.',
-          );
+          throw new ErrorSpotify('NAVEGADOR', avisoSinSalida(salida));
         }
         let datos: { ip?: unknown; country?: unknown } = {};
         try {

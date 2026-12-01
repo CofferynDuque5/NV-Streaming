@@ -93,6 +93,9 @@ function disneyFalso() {
       )
       .join('');
     switch (ruta) {
+      case '/ip':
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ ip: '127.0.0.1', country: 'CO' }));
       case '/':
       case '':
         if (conSesion(req))
@@ -401,6 +404,7 @@ describe.skipIf(!NAVEGADOR)('robot de Disney+ y Prime Video contra sitios de pru
     prime = primeFalso();
     const bd = await escuchar(disney.servidor);
     const bp = await escuchar(prime.servidor);
+    robot.urlIp = `${bd}/ip`;
     robot.adaptadores = {
       disney: new AdaptadorDisney({
         inicio: `${bd}/`,
@@ -560,7 +564,10 @@ describe.skipIf(!NAVEGADOR)('robot de Disney+ y Prime Video contra sitios de pru
       // Mientras trabaja solo: pantalla en vivo, sin poder hacer clic.
       await hasta(async () => {
         const v = await ayuda.ver('t-disney').catch(() => null);
-        if (v && !v.esperando) vistas.push(v.mensaje);
+        if (v && !v.esperando) {
+          vistas.push(v.mensaje);
+          expect(v.salida).toBe('Sale con la IP 127.0.0.1 (CO) del servidor');
+        }
         return vistas.length > 0;
       });
       await expect(ayuda.gesto('t-disney', { tipo: 'clic', x: 0.5, y: 0.5 })).rejects.toMatchObject(

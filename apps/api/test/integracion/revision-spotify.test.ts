@@ -4,6 +4,7 @@ import { Cifrador } from '../../src/comun/cripto.js';
 import { contextoClave } from '../../src/cuentas/cuentas.service.js';
 import { LectorImap } from '../../src/codigos/lector-imap.js';
 import { RevisionSpotifyService } from '../../src/codigos/revision-spotify.service.js';
+import { tunelCasa } from '../../src/robot/salida-robot.js';
 import {
   ErrorSpotify,
   type PaginasSpotify,
@@ -321,7 +322,20 @@ describe('revisión de cuentas Spotify', () => {
     });
     await e.admin.post('/codigos/spotify/revisar', { cuentaIds: [e.alDia] });
     await esperarFin();
-    expect(entorno).toEqual({ SPOTIFY_PROXY: direccion, SPOTIFY_PROXY_PAIS: 've' });
+    expect(entorno).toEqual({
+      SPOTIFY_PROXY: direccion,
+      SPOTIFY_PROXY_PAIS: 've',
+      ROBOT_SALIDA: 'proxy',
+    });
+
+    // Con «Mi internet» sale por el túnel, sin el proxy guardado; «Servidor» sin proxy.
+    expect((await e.admin.put('/codigos/spotify/salida', { salida: 'casa' })).cuerpo.salida).toBe(
+      'casa',
+    );
+    await e.admin.post('/codigos/spotify/revisar', { cuentaIds: [e.alDia] });
+    await esperarFin();
+    expect(entorno).toMatchObject({ SPOTIFY_PROXY: tunelCasa(), ROBOT_SALIDA: 'casa' });
+    await e.admin.put('/codigos/spotify/salida', { salida: 'proxy' });
 
     // Probar: dice la IP sin entrar a Spotify; un fallo no deja ver la dirección.
     vi.spyOn(robot, 'probarProxy').mockResolvedValueOnce({ ip: '1.2.3.4', pais: 've' });

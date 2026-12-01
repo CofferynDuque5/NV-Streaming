@@ -180,6 +180,26 @@ describe('proxy del robot de Spotify', () => {
       )?.username,
     ).toBe('u__cr.co');
   });
+  it('Disney+/Prime: el país de la plataforma manda sobre el de la dirección', () => {
+    expect(
+      proxySpotify(
+        { SPOTIFY_PROXY: 'http://u__cr.in:p@gw.dataimpulse.com:10000', SPOTIFY_PROXY_PAIS: 'co' },
+        'x',
+        true,
+      )?.username,
+    ).toBe('u__cr.co');
+    expect(
+      proxySpotify(
+        { SPOTIFY_PROXY: 'http://u:p_country-in@geo.iproyal.com:1', SPOTIFY_PROXY_PAIS: 'co' },
+        'x',
+        true,
+      )?.password,
+    ).toBe('p_country-co_session-x_lifetime-30m');
+    expect(
+      proxySpotify({ SPOTIFY_PROXY: 'http://u__cr.in:p@gw.dataimpulse.com:10000' }, 'x', true)
+        ?.username,
+    ).toBe('u__cr.in');
+  });
   it('una dirección que no se entiende no se usa', () => {
     expect(leerProxy('host:abc:u:p')).toBeNull();
     expect(leerProxy('')).toBeNull();

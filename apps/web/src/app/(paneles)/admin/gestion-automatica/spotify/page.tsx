@@ -2,6 +2,7 @@ import type { ProxySpotifyPublico, RevisionSpotifyPublica } from '@nv/shared';
 import type { Metadata } from 'next';
 import { ProxySpotify } from '@/componentes/admin/proxy-spotify';
 import { RevisionSpotify } from '@/componentes/admin/revision-spotify';
+import { SalidaRobot } from '@/componentes/admin/salida-robot';
 import { Alerta } from '@/componentes/ui/alerta';
 import { CabeceraPagina } from '@/componentes/ui/cabecera-pagina';
 import { Tarjeta } from '@/componentes/ui/tarjeta';
@@ -30,7 +31,16 @@ export default async function GestionSpotify() {
       />
       {proxy && (
         <Tarjeta>
-          <ProxySpotify inicial={proxy} />
+          <div className="grid gap-5">
+            <SalidaRobot
+              rutaGuardar="/codigos/spotify/salida"
+              rutaProbar="/codigos/spotify/proxy/probar"
+              inicial={proxy.salida ?? 'proxy'}
+              conProxy={proxy.origen !== null}
+              comandoTunel={proxy.comandoTunel ?? null}
+            />
+            <ProxySpotify inicial={proxy} />
+          </div>
         </Tarjeta>
       )}
       {datos ? (

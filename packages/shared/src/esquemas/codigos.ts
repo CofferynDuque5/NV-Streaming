@@ -332,6 +332,17 @@ export const proxySpotifySchema = z.object({
 });
 export type ProxySpotifyEntrada = z.infer<typeof proxySpotifySchema>;
 
+/**
+ * Por dónde sale a internet el robot de Gestión automática (cada plataforma por su lado):
+ * «proxy» el proxy guardado, «casa» el internet de tu PC por un túnel SSH abierto, y
+ * «servidor» la IP del servidor, sin proxy.
+ */
+export const SALIDAS_ROBOT = ['proxy', 'casa', 'servidor'] as const;
+export type SalidaRobot = (typeof SALIDAS_ROBOT)[number];
+export const salidaRobotSchema = z.enum(SALIDAS_ROBOT);
+export const configSalidaSchema = z.object({ salida: salidaRobotSchema });
+export type ConfigSalidaEntrada = z.infer<typeof configSalidaSchema>;
+
 /** Lo que el panel ve del proxy: nunca la clave. */
 export interface ProxySpotifyPublico {
   /** «panel» si se guardó desde la web, «servidor» si viene del .env, o null si no hay. */
@@ -339,6 +350,10 @@ export interface ProxySpotifyPublico {
   pista: string | null;
   pais: string | null;
   actualizadoEn: string | null;
+  /** Por dónde sale el robot de Spotify. */
+  salida?: SalidaRobot;
+  /** Comando para abrir en la PC el túnel a tu internet (null: falta prepararlo). */
+  comandoTunel?: string | null;
 }
 
 /** Resultado de probar el proxy: la IP con la que sale el robot. */

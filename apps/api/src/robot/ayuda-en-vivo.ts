@@ -27,6 +27,8 @@ interface Activa {
   paso: string;
   /** La persona pidió el control: el robot se detiene en su siguiente paso. */
   control: boolean;
+  /** Con qué IP sale el robot (se muestra siempre arriba de la pantalla). */
+  salida?: string;
 }
 
 /**
@@ -135,6 +137,12 @@ export class AyudaEnVivo {
     if (a) a.paso = texto.slice(0, 160);
   }
 
+  /** Con qué IP sale el robot en esta tarea. */
+  salida(clave: string, texto: string) {
+    const a = this.activas.get(clave);
+    if (a) a.salida = texto.slice(0, 120);
+  }
+
   /** ¿La persona pidió el control? (Lo consume: el robot se lo da una vez.) */
   tomarControl(clave: string): boolean {
     const a = this.activas.get(clave);
@@ -185,6 +193,7 @@ export class AyudaEnVivo {
         venceEn: null,
         esperando: false,
         controlPedido: a.control,
+        ...(a.salida ? { salida: a.salida } : {}),
       };
     }
     const p = this.pendiente(clave);
@@ -202,6 +211,7 @@ export class AyudaEnVivo {
       mensaje: p.mensaje,
       venceEn: new Date(p.venceEn).toISOString(),
       esperando: true,
+      ...(a?.salida ? { salida: a.salida } : {}),
     };
   }
 

@@ -2734,6 +2734,8 @@ model SesionRobot {
 model ConfigRobot {
   plataforma       String   @id @db.VarChar(20)
   pais             String?  @db.VarChar(2)
+  /// Por dónde sale el robot: «proxy», «casa» (túnel desde la PC) o «servidor».
+  salida           String   @default("proxy") @db.VarChar(10)
   actualizadoPorId String?  @map("actualizado_por_id") @db.Uuid
   actualizadoEn    DateTime @updatedAt @map("actualizado_en") @db.Timestamptz(3)
 

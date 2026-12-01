@@ -24,6 +24,7 @@ import {
   pegarSesionSpotifySchema,
   clicCaptchaSpotifySchema,
   proxySpotifySchema,
+  configSalidaSchema,
   ruedaCaptchaSpotifySchema,
   teclasCaptchaSpotifySchema,
   revisarSpotifySchema,
@@ -185,6 +186,18 @@ export class CodigosController {
   @RequierePermiso('codigos.configurar')
   quitarProxySpotify(@Auth() auth: ContextoAuth, @Cliente() cliente: InfoCliente) {
     return this.spotify.quitarProxy(auth, cliente);
+  }
+
+  /** Por dónde sale el robot de Spotify: proxy, tu internet (túnel) o el servidor. */
+  @Put('spotify/salida')
+  @RequierePermiso('codigos.configurar')
+  @DocCuerpo(configSalidaSchema)
+  guardarSalidaSpotify(
+    @Auth() auth: ContextoAuth,
+    @Body(validar(configSalidaSchema)) cuerpo: z.output<typeof configSalidaSchema>,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.spotify.guardarSalida(auth, cuerpo.salida, cliente);
   }
 
   /** Sale por el proxy y muestra la IP y el país con que se ve, sin entrar a Spotify. */

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { SalidaRobot } from './esquemas/codigos.js';
 import { uuidSchema } from './esquemas/comunes.js';
 
 /**
@@ -161,6 +162,8 @@ export interface PantallaAyuda {
   esperando: boolean;
   /** Se pidió tomar el control y el robot se detendrá en su siguiente paso. */
   controlPedido?: boolean;
+  /** Con qué IP sale el robot («IP 1.2.3.4 (CO) del proxy»), si se sabe. */
+  salida?: string;
 }
 
 /** Lo que el robot aprendió de una persona: qué pulsó cuando no encontraba un paso. */
@@ -251,6 +254,10 @@ export interface ListaRobotPublica {
   pais: string | null;
   /** El proxy (el mismo del robot de Spotify) está configurado. */
   conProxy: boolean;
+  /** Por dónde sale el robot en esta plataforma. */
+  salida: SalidaRobot;
+  /** Comando para abrir en la PC el túnel a tu internet (null: falta prepararlo). */
+  comandoTunel: string | null;
   corriendo: boolean;
   cuentas: CuentaRobotPublica[];
   /** Lo que el robot aprendió de las personas en esta plataforma. */

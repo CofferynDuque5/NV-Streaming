@@ -24,6 +24,7 @@ import { Celda, Cuerpo, Encabezados, Tabla } from '@/componentes/ui/tabla';
 import { formatearDia, formatearFechaHora } from '@/lib/formato';
 import { AyudaEnVivo } from './ayuda-en-vivo';
 import { ErrorGeneral, useAccion } from './piezas';
+import { SalidaRobot } from './salida-robot';
 
 type Tono = 'neutro' | 'exito' | 'aviso' | 'peligro';
 
@@ -689,7 +690,7 @@ export function GestionPlataforma({
           captcha o algo que no reconoce, te lo muestra aquí para que lo resuelvas y sigue.
         </p>
 
-        {!datos.conProxy && (
+        {!datos.conProxy && datos.salida === 'proxy' && (
           <Alerta tono="aviso">
             No hay proxy configurado: el robot saldrá con la IP del servidor. Configúralo en la
             pestaña{' '}
@@ -730,6 +731,15 @@ export function GestionPlataforma({
           ),
         )}
 
+        {puedeGestionar && (
+          <SalidaRobot
+            rutaGuardar={`/gestion-automatica/${datos.plataforma}/salida`}
+            rutaProbar={`/gestion-automatica/${datos.plataforma}/salida/probar`}
+            inicial={datos.salida}
+            conProxy={datos.conProxy}
+            comandoTunel={datos.comandoTunel}
+          />
+        )}
         <div className="flex flex-wrap items-end justify-between gap-3">
           {puedeGestionar ? <Pais plataforma={datos.plataforma} inicial={datos.pais} /> : <span />}
           {puedeGestionar && (
