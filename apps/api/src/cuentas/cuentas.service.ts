@@ -852,6 +852,32 @@ export class CuentasService {
         );
       }
       await this.liberarEn(tx, auth, cuentaId, perfilId, e, cliente, miembro);
+      // Igual que «Cortar» en Cortes: quien ya venció (o vence hoy) y se corta
+      // queda suspendido, así sale de Vencimientos. Sin motivo visible: puede renovar.
+      if (sus && !vigente && (sus.estado === 'activa' || sus.estado === 'en_gracia')) {
+        await tx.suscripcion.update({ where: { id: sus.id }, data: { estado: 'suspendida' } });
+        await tx.eventoSuscripcion.create({
+          data: {
+            suscripcionId: sus.id,
+            tipo: 'suspension',
+            actorId: auth.usuario.id,
+            motivo: e.motivo ?? 'Cortado desde Plataformas: no renovó',
+            datos: { de: sus.estado, a: 'suspendida', corte: true },
+          },
+        });
+        await this.auditoria.registrar(
+          {
+            actorId: auth.usuario.id,
+            accion: 'suscripcion.cortada',
+            entidad: 'suscripcion',
+            entidadId: sus.id,
+            antes: { estado: sus.estado, perfilId },
+            despues: { estado: 'suspendida' },
+            cliente,
+          },
+          tx,
+        );
+      }
       if (sus && vigente && e.motivo) {
         await tx.suscripcion.update({
           where: { id: sus.id },

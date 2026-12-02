@@ -1291,6 +1291,14 @@ describe('avisos de datos nuevos y planes familiares', () => {
     const cortado = await ctx.prisma.perfilCuenta.findUniqueOrThrow({ where: { id: miembroId } });
     expect(cortado.estado).toBe('libre');
     expect(cortado.usuarioMiembroCifrado).not.toBeNull();
+    // Ya vencido: queda suspendido (sale de Vencimientos), sin motivo visible.
+    const suspendida = await ctx.prisma.suscripcion.findUniqueOrThrow({ where: { id: subs[0] } });
+    expect(suspendida).toMatchObject({ estado: 'suspendida', motivoSuspension: null });
+    expect(
+      await ctx.prisma.eventoSuscripcion.count({
+        where: { suscripcionId: subs[0], tipo: 'suspension', motivo: { contains: 'Plataformas' } },
+      }),
+    ).toBe(1);
     const cred = await e.operador.n.post(`/cuentas/${e.cuenta.id}/revelar`);
     expect(cred.cuerpo.clave).toBe(CLAVE);
 
