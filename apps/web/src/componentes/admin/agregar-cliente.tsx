@@ -20,6 +20,7 @@ import {
   recomendarLugar,
   type ResultadoAltaPerfil,
   TEXTOS_PLATAFORMA,
+  formatoContactoGestor,
 } from '@nv/shared';
 import clsx from 'clsx';
 import {
@@ -57,6 +58,20 @@ type Canal = 'whatsapp' | 'telegram' | 'correo';
 
 /** Como en el Gestor: con el responsable «Cliente» y sin número, los cobros van a este WhatsApp. */
 const WHATSAPP_VENTA_DIRECTA = '584225200631';
+
+/** Cliente que ya existe con el nombre escrito (lo devuelve /clientes/coincidencias). */
+interface CoincidenciaNombre {
+  id: string;
+  nombre: string;
+  responsable: string | null;
+  revendedor: string | null;
+  whatsapp: string | null;
+  telegram: string | null;
+  correo: string | null;
+  registrado: boolean;
+  servicios: string[];
+  exacto: boolean;
+}
 
 interface ContactoResponsable {
   responsable: string;
@@ -243,7 +258,9 @@ export function AgregarCliente({
   const [correoCliente, setCorreoCliente] = useState('');
   const [claveCliente, setClaveCliente] = useState('');
   // Paso 2
-  const [existente, setExistente] = useState<ClienteResumen | null>(null);
+  const [existente, setExistente] = useState<Pick<ClienteResumen, 'id' | 'nombre'> | null>(null);
+  // Clientes que ya existen con el nombre escrito (como en el Gestor).
+  const [coincidencias, setCoincidencias] = useState<CoincidenciaNombre[]>([]);
   const [buscando, setBuscando] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [encontrados, setEncontrados] = useState<ClienteResumen[] | null>(null);
@@ -253,6 +270,8 @@ export function AgregarCliente({
   const [contactosResponsables, setContactosResponsables] = useState<ContactoResponsable[]>([]);
   // El contacto que se llenó solo al escribir el responsable (se cambia si cambia el responsable).
   const [contactoAuto, setContactoAuto] = useState<string | null>(null);
+  // El responsable que se llenó solo al reconocer el nombre de un cliente que ya existe.
+  const [responsableAuto, setResponsableAuto] = useState<string | null>(null);
   const [canal, setCanal] = useState<Canal>('whatsapp');
   const [contacto, setContacto] = useState('');
   const [extras, setExtras] = useState<{ canal: Canal; valor: string }[]>([]);
@@ -308,6 +327,76 @@ export function AgregarCliente({
       if (rr.ok) setResponsables(rr.datos);
     })();
   }, [servicio.id, permisos.cobrar]);
+
+  /** Exactamente igual de nombre (y de responsable, si ya se escribió uno a mano). */
+  const exactasDe = (lista: CoincidenciaNombre[]) =>
+    lista.filter(
+      (c) =>
+        c.exacto &&
+        (!responsable.trim() ||
+          responsable === responsableAuto ||
+          (c.responsable ?? '').trim().toLowerCase() === responsable.trim().toLowerCase()),
+    );
+  const exactas = exactasDe(coincidencias);
+  const unica = exactas.length === 1 ? exactas[0]! : null;
+
+  /**
+   * Un solo cliente con ese nombre: se llenan su responsable y su contacto, como hacía el
+   * Gestor. Así un cliente que ya existe no toma el número de venta directa, y el de un
+   * revendedor (p. ej. Felix Str.) toma el suyo. No pisa lo que se escribió a mano.
+   */
+  function llenarDesde(lista: CoincidenciaNombre[]) {
+    const e = exactasDe(lista);
+    if (e.length !== 1) return;
+    const u = e[0]!;
+    const libreResp = !responsable.trim() || responsable === responsableAuto;
+    if (libreResp && u.responsable) {
+      setResponsable(u.responsable);
+      setResponsableAuto(u.responsable);
+    }
+    const resp = ((libreResp ? u.responsable : responsable) ?? '').trim().toLowerCase();
+    const deResp = contactosResponsables.find((x) => x.responsable.toLowerCase() === resp);
+    const sugerido: { canal: Canal; valor: string } | null = u.whatsapp
+      ? { canal: 'whatsapp', valor: formatoContactoGestor(u.whatsapp) }
+      : u.telegram
+        ? { canal: 'telegram', valor: u.telegram }
+        : resp !== 'cliente' && deResp?.whatsapp
+          ? { canal: 'whatsapp', valor: deResp.whatsapp }
+          : resp !== 'cliente' && deResp?.telegram
+            ? { canal: 'telegram', valor: deResp.telegram }
+            : null;
+    if (sugerido && (!contacto.trim() || contacto === contactoAuto)) {
+      setCanal(sugerido.canal);
+      setContacto(sugerido.valor);
+      setContactoAuto(sugerido.valor);
+    }
+  }
+
+  // Como en el Gestor: al escribir el nombre se buscan los clientes que ya existen con él.
+  useEffect(() => {
+    const texto = nombre.trim();
+    const sinBuscar = Boolean(existente) || texto.length < 2;
+    const t = setTimeout(
+      () => {
+        if (sinBuscar) {
+          setCoincidencias([]);
+          return;
+        }
+        void llamarApi<CoincidenciaNombre[]>(
+          'GET',
+          `/clientes/coincidencias?nombre=${encodeURIComponent(texto)}`,
+        ).then((r) => {
+          if (!r.ok) return;
+          setCoincidencias(r.datos);
+          llenarDesde(r.datos);
+        });
+      },
+      sinBuscar ? 0 : 350,
+    );
+    return () => clearTimeout(t);
+    // Solo al cambiar el nombre: lo demás se lee tal como está al llegar la respuesta.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nombre, existente]);
 
   // Los datos de la cuenta elegida (clave y PIN) para el contrato: quedan en la auditoría.
   useEffect(() => {
@@ -401,16 +490,26 @@ export function AgregarCliente({
   /** Al escribir el responsable se llena su número (si el contacto está vacío o lo llenamos antes). */
   function cambiarResponsable(valor: string) {
     setResponsable(valor);
+    setResponsableAuto(null);
     const clave = valor.trim().toLowerCase();
     const c = contactosResponsables.find((x) => x.responsable.toLowerCase() === clave);
-    const sugerido: { canal: Canal; valor: string } | null =
-      clave === 'cliente'
-        ? { canal: 'whatsapp', valor: WHATSAPP_VENTA_DIRECTA }
-        : c?.whatsapp
-          ? { canal: 'whatsapp', valor: c.whatsapp }
-          : c?.telegram
-            ? { canal: 'telegram', valor: c.telegram }
-            : null;
+    // El número de venta directa es solo para clientes nuevos: si ya existe un cliente con
+    // ese nombre y ese responsable, se usa su propio contacto.
+    const yaExiste = coincidencias.filter(
+      (x) => x.exacto && (x.responsable ?? '').trim().toLowerCase() === clave,
+    );
+    const propio = yaExiste.length === 1 ? yaExiste[0]! : null;
+    const sugerido: { canal: Canal; valor: string } | null = propio?.whatsapp
+      ? { canal: 'whatsapp', valor: formatoContactoGestor(propio.whatsapp) }
+      : propio?.telegram
+        ? { canal: 'telegram', valor: propio.telegram }
+        : clave === 'cliente'
+          ? { canal: 'whatsapp', valor: WHATSAPP_VENTA_DIRECTA }
+          : c?.whatsapp
+            ? { canal: 'whatsapp', valor: c.whatsapp }
+            : c?.telegram
+              ? { canal: 'telegram', valor: c.telegram }
+              : null;
     const libre = !contacto.trim() || contacto === contactoAuto;
     if (!libre) return;
     if (sugerido) {
@@ -511,6 +610,8 @@ export function AgregarCliente({
     setPaso(0);
     setLugar(null);
     setExistente(null);
+    setCoincidencias([]);
+    setResponsableAuto(null);
     setNombre('');
     setContacto('');
     setExtras([]);
@@ -1126,6 +1227,52 @@ export function AgregarCliente({
                     {campos['clienteNuevo.nombre'] && (
                       <p className="text-xs text-peligro">{campos['clienteNuevo.nombre']}</p>
                     )}
+                    {coincidencias.length > 0 && (
+                      <div className="grid gap-1.5 rounded-xl border border-cian/40 bg-cian/5 p-2 text-sm">
+                        <p className="px-1 text-xs text-tinta-suave">
+                          {coincidencias.length === 1
+                            ? 'Ya hay un cliente con ese nombre. Si es la misma persona, elígelo:'
+                            : 'Ya hay clientes con ese nombre. Si es uno de ellos, elígelo:'}
+                        </p>
+                        <ul className="grid max-h-52 gap-1 overflow-y-auto">
+                          {coincidencias.map((c) => (
+                            <li key={c.id}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setExistente({ id: c.id, nombre: c.nombre });
+                                  setCoincidencias([]);
+                                }}
+                                className="w-full rounded-lg border border-borde bg-elevada px-3 py-2 text-left hover:border-cian"
+                              >
+                                <span className="block font-medium">
+                                  {c.nombre}
+                                  {unica?.id === c.id && (
+                                    <span className="ml-2 text-xs font-normal text-cian">
+                                      datos llenados
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="block text-xs text-tinta-tenue">
+                                  {[
+                                    c.responsable ? `Responsable: ${c.responsable}` : null,
+                                    c.revendedor && c.revendedor !== c.responsable
+                                      ? `Revendedor: ${c.revendedor}`
+                                      : null,
+                                    c.whatsapp ??
+                                      (c.telegram ? `@${c.telegram.replace(/^@/, '')}` : null),
+                                    c.servicios.length ? c.servicios.join(', ') : null,
+                                    c.registrado ? 'Registrado en la web' : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                     <label className="grid gap-1 text-sm">
                       Responsable
                       <input
@@ -1163,7 +1310,9 @@ export function AgregarCliente({
                         />
                         {contactoAuto && contacto === contactoAuto && (
                           <span className="text-xs text-tinta-tenue">
-                            Se llenó con el contacto de {responsable.trim()}. Puedes cambiarlo.
+                            {unica
+                              ? `Se llenó con los datos que ya tenía ${unica.nombre}. Puedes cambiarlo.`
+                              : `Se llenó con el contacto de ${responsable.trim()}. Puedes cambiarlo.`}
                           </span>
                         )}
                       </label>

@@ -368,16 +368,60 @@ export function inicioDiaVenezuela(ahora = new Date()): Date {
 }
 
 /**
- * Trae a la cartera del revendedor los clientes que en el Gestor tenían su nombre como
- * «responsable» (sin importar mayúsculas). `aplicar: false` solo cuenta (vista previa).
+ * Número de WhatsApp como se pegaba en el Gestor: sin +, espacios, guiones, paréntesis
+ * ni puntos («+58 412-123.45.67» → «584121234567»). Un @usuario de Telegram, un correo
+ * o un texto que no queda en puros dígitos se devuelve igual.
  */
-export const vincularResponsableSchema = z.object({
-  responsables: z
-    .array(z.string().trim().min(1).max(60))
-    .min(1, 'Elige al menos un responsable.')
-    .max(10),
-  aplicar: z.boolean().default(false),
-});
+export function formatoContactoGestor(valor: string): string {
+  const s = valor.trim();
+  if (!s || s.includes('@') || /^[a-zA-Z][a-zA-Z0-9_.]+$/.test(s)) return s;
+  const limpio = s.replace(/[+\s\-().]/g, '');
+  return /^\d+$/.test(limpio) ? limpio : s;
+}
+
+/** Usuario de Telegram sin @ ni t.me/, en minúsculas, para comparar. */
+export const usuarioTelegramComparable = (valor: string) =>
+  valor
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/^(t|telegram)\.me\//i, '')
+    .replace(/^@/, '')
+    .toLowerCase();
+
+const whatsappVinculo = z
+  .string()
+  .trim()
+  .transform(formatoContactoGestor)
+  .pipe(
+    z
+      .string()
+      .regex(/^\d{8,15}$/, 'Escribe el WhatsApp con código de país, sin + (p. ej. 584121234567).'),
+  );
+
+const telegramVinculo = z
+  .string()
+  .trim()
+  .transform(usuarioTelegramComparable)
+  .pipe(
+    z.string().regex(/^[a-z][a-z0-9_]{3,31}$/, 'Escribe el usuario de Telegram (p. ej. @maria_p).'),
+  );
+
+/**
+ * Trae a la cartera del revendedor sus clientes del Gestor, como el Gestor los reconocía:
+ * por el «responsable» (sin importar mayúsculas), por el número de WhatsApp o por el
+ * usuario de Telegram que tienen como contacto. `aplicar: false` solo cuenta (vista previa).
+ */
+export const vincularResponsableSchema = z
+  .object({
+    responsables: z.array(z.string().trim().min(1).max(60)).max(10).default([]),
+    whatsapps: z.array(whatsappVinculo).max(5).default([]),
+    telegrams: z.array(telegramVinculo).max(5).default([]),
+    aplicar: z.boolean().default(false),
+  })
+  .refine(
+    (e) => e.responsables.length + e.whatsapps.length + e.telegrams.length > 0,
+    'Elige un responsable o escribe su WhatsApp o su Telegram.',
+  );
 export type VincularResponsableEntrada = z.infer<typeof vincularResponsableSchema>;
 
 /** Buscar a mano, por nombre o contacto, clientes sin revendedor para pasarlos a una cartera. */
@@ -415,6 +459,11 @@ export interface ResultadoVincularResponsable {
   suscripciones: number;
   /** Clientes con ese responsable que ya son de otro revendedor: no se tocan. */
   deOtroRevendedor: number;
+  /**
+   * De los clientes que pasan, cuántos coinciden por cada dato (uno puede coincidir
+   * por varios). Solo al traer clientes del Gestor.
+   */
+  porDato?: { responsable: number; whatsapp: number; telegram: number };
 }
 
 /** Responsables del Gestor con clientes que aún no están en la cartera de ningún revendedor. */

@@ -3,6 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import {
   actualizarClienteSchema,
   clienteSchema,
+  invitarClienteSchema,
   listarClientesSchema,
   motivoSchema,
   notaSchema,
@@ -62,6 +63,13 @@ export class ClientesController {
     return this.clientes.contactosResponsables(auth);
   }
 
+  /** Clientes que ya existen con este nombre, al agregar uno (como en el Gestor). */
+  @Get('coincidencias')
+  @RequierePermiso('clientes.ver')
+  coincidencias(@Auth() auth: ContextoAuth, @Query('nombre') nombre?: string) {
+    return this.clientes.coincidenciasNombre(auth, String(nombre ?? '').slice(0, 120));
+  }
+
   @Get(':id')
   @RequierePermiso('clientes.ver')
   obtener(@Auth() auth: ContextoAuth, @Param('id', idValido) id: string) {
@@ -109,12 +117,14 @@ export class ClientesController {
   @Post(':id/invitar')
   @RequierePermiso('clientes.gestionar')
   @HttpCode(200)
+  @DocCuerpo(invitarClienteSchema)
   invitar(
     @Auth() auth: ContextoAuth,
     @Param('id', idValido) id: string,
+    @Body(validar(invitarClienteSchema.default({}))) cuerpo: z.output<typeof invitarClienteSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.clientes.invitar(auth, id, cliente);
+    return this.clientes.invitar(auth, id, cliente, cuerpo?.correo);
   }
 
   @Get(':id/notas')

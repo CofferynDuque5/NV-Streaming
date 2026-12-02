@@ -111,8 +111,8 @@ async function escenario() {
     expect(r.estado).toBe(201);
     return r.cuerpo.id as string;
   };
-  const alDia = await crear('disney1@serviciosnat.com', '2026-11-30');
-  const fallida = await crear('disney2@serviciosnat.com', '2026-11-28');
+  const alDia = await crear('disney1@serviciosnat.com', FACTURA_AL_DIA);
+  const fallida = await crear('disney2@serviciosnat.com', FACTURA_FALLIDA);
   return {
     admin: admin.n,
     operador: operador.n,
@@ -122,6 +122,32 @@ async function escenario() {
     planId: catalogo.planId,
   };
 }
+
+/** Fechas relativas a hoy (las fijas vencían y dejaban la cuenta sin stock). */
+const DIA_MS = 86_400_000;
+const enDias = (n: number) => new Date(Date.now() + n * DIA_MS).toISOString().slice(0, 10);
+const MESES = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+];
+const largaEs = (iso: string) => {
+  const [a, m, d] = iso.split('-').map(Number);
+  return `${d} de ${MESES[m! - 1]} de ${a}`;
+};
+const cortaEs = (iso: string) => iso.split('-').reverse().join('/');
+const FACTURA_AL_DIA = enDias(20);
+const FACTURA_FALLIDA = enDias(18);
+const FACTURA_NUEVA = enDias(25);
 
 async function esperarFin() {
   for (let i = 0; i < 200; i++) {
@@ -147,26 +173,24 @@ describe('gestión automática de Disney+', () => {
     expect((await e.operador.get('/gestion-automatica/netflix')).estado).toBe(400);
 
     const { trabajar } = disneyFalso({
-      'disney1@serviciosnat.com':
-        'Cuenta\nDisney+ Premium (mensual)\nPróxima fecha de facturación: 5 de diciembre de 2026',
-      'disney2@serviciosnat.com':
-        'Disney+ Estándar\nHay un problema con tu pago. Actualiza tu método de pago.\nPróximo pago: 01/12/2026',
+      'disney1@serviciosnat.com': `Cuenta\nDisney+ Premium (mensual)\nPróxima fecha de facturación: ${largaEs(FACTURA_NUEVA)}`,
+      'disney2@serviciosnat.com': `Disney+ Estándar\nHay un problema con tu pago. Actualiza tu método de pago.\nPróximo pago: ${cortaEs(enDias(21))}`,
     });
     expect((await e.operador.post('/gestion-automatica/disney/revisar', {})).estado).toBe(202);
     await esperarFin();
     expect(trabajar).toHaveBeenCalledTimes(2);
 
     const c1 = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } });
-    expect(c1.facturaEn?.toISOString().slice(0, 10)).toBe('2026-12-05');
+    expect(c1.facturaEn?.toISOString().slice(0, 10)).toBe(FACTURA_NUEVA);
     const c2 = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.fallida } });
-    expect(c2.facturaEn?.toISOString().slice(0, 10)).toBe('2026-11-28');
+    expect(c2.facturaEn?.toISOString().slice(0, 10)).toBe(FACTURA_FALLIDA);
     expect(c2.estado).toBe('activa');
 
     const despues = await e.operador.get('/gestion-automatica/disney');
     const f1 = despues.cuerpo.cuentas.find((c: { cuentaId: string }) => c.cuentaId === e.alDia);
     const f2 = despues.cuerpo.cuentas.find((c: { cuentaId: string }) => c.cuentaId === e.fallida);
     expect(f1.ultimaRevision.fechaAplicada).toBe(true);
-    expect(f1.ultimaRevision.fechaAnterior).toBe('2026-11-30');
+    expect(f1.ultimaRevision.fechaAnterior).toBe(FACTURA_AL_DIA);
     expect(f1.conSesion).toBe(true);
     expect(f2.ultimaRevision.lectura.situacion).toBe('pago_fallido');
     expect(f2.ultimaRevision.fechaAplicada).toBe(false);
