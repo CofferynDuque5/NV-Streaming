@@ -359,6 +359,7 @@ export default async function FichaRevendedor({
                   revendedorId={r.id}
                   responsables={responsables}
                   sugerido={r.nombreComercial}
+                  telefono={r.telefono}
                 />
                 <div className="mt-5 border-t border-borde pt-5">
                   <AsignarClientesManual revendedorId={r.id} />

@@ -7,6 +7,7 @@ import type {
   ResponsableGestor,
   ResultadoVincularResponsable,
 } from '@nv/shared';
+import { formatoContactoGestor } from '@nv/shared';
 import { Check, Pencil, Plus, Search, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, type ReactNode, useState } from 'react';
@@ -809,11 +810,14 @@ export function TraerClientesGestor({
   revendedorId,
   responsables,
   sugerido,
+  telefono,
 }: {
   revendedorId: string;
   responsables: ResponsableGestor[];
   /** Nombre comercial del revendedor: marca los responsables que se le parecen. */
   sugerido: string;
+  /** Teléfono de su ficha: se propone como su WhatsApp. */
+  telefono: string | null;
 }) {
   const { cargando, error, ejecutar, limpiar } = useAccion();
   const parecido = (r: string) => {
@@ -824,14 +828,28 @@ export function TraerClientesGestor({
   const [elegidos, setElegidos] = useState<string[]>(() =>
     responsables.filter((r) => parecido(r.responsable)).map((r) => r.responsable),
   );
+  const [whatsapp, setWhatsapp] = useState(() => formatoContactoGestor(telefono ?? ''));
+  const [telegram, setTelegram] = useState('');
   const [previa, setPrevia] = useState<ResultadoVincularResponsable | null>(null);
   const [hecho, setHecho] = useState<ResultadoVincularResponsable | null>(null);
+  const hayDatos = elegidos.length > 0 || whatsapp.trim() !== '' || telegram.trim() !== '';
+
+  function cambiar() {
+    limpiar();
+    setPrevia(null);
+    setHecho(null);
+  }
 
   async function enviar(aplicar: boolean) {
     const r = await ejecutar<ResultadoVincularResponsable>(
       'POST',
       `/revendedores/${revendedorId}/vincular-responsable`,
-      { responsables: elegidos, aplicar },
+      {
+        responsables: elegidos,
+        whatsapps: whatsapp.trim() ? [whatsapp.trim()] : [],
+        telegrams: telegram.trim() ? [telegram.trim()] : [],
+        aplicar,
+      },
     );
     if (!r) return;
     if (aplicar) {
@@ -841,43 +859,92 @@ export function TraerClientesGestor({
     } else setPrevia(r.datos);
   }
 
-  if (responsables.length === 0) {
-    return (
-      <p className="text-sm text-tinta-suave">No quedan clientes del Gestor sin revendedor.</p>
-    );
-  }
   return (
     <div className="grid gap-3">
       <p className="text-sm text-tinta-suave">
-        Marca el nombre con el que aparecía en el Gestor (campo «Responsable»). Sus clientes y sus
-        suscripciones pasan a su panel y ve sus accesos al entrar. No se borra nada.
+        Como en el Gestor: sus clientes se reconocen por el responsable, por su número de WhatsApp o
+        por su usuario de Telegram. Sus clientes y sus suscripciones pasan a su panel y ve sus
+        accesos al entrar. No se borra nada.
       </p>
-      <div className="grid max-h-56 gap-1 overflow-y-auto rounded-xl border border-borde p-2">
-        {responsables.map((r) => (
-          <Casilla
-            key={r.responsable}
-            etiqueta={`${r.responsable} · ${r.clientes} ${r.clientes === 1 ? 'cliente' : 'clientes'}`}
-            checked={elegidos.includes(r.responsable)}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1 text-sm">
+          <span className="text-xs text-tinta-suave">Su WhatsApp</span>
+          <input
+            value={whatsapp}
             onChange={(e) => {
-              limpiar();
-              setPrevia(null);
-              setHecho(null);
-              const marcado = e.currentTarget.checked;
-              setElegidos((l) =>
-                marcado ? [...l, r.responsable] : l.filter((x) => x !== r.responsable),
-              );
+              cambiar();
+              setWhatsapp(formatoContactoGestor(e.currentTarget.value));
             }}
+            inputMode="tel"
+            autoComplete="off"
+            placeholder="Ej: 584121234567 (con código de país, sin +)"
+            maxLength={30}
+            className="h-10 min-w-0 rounded-xl border border-borde bg-hundida px-3 font-mono text-sm"
           />
-        ))}
+        </label>
+        <label className="grid gap-1 text-sm">
+          <span className="text-xs text-tinta-suave">Su Telegram</span>
+          <input
+            value={telegram}
+            onChange={(e) => {
+              cambiar();
+              setTelegram(e.currentTarget.value.trim());
+            }}
+            autoComplete="off"
+            placeholder="Ej: @pepito o pepito"
+            maxLength={60}
+            className="h-10 min-w-0 rounded-xl border border-borde bg-hundida px-3 text-sm"
+          />
+        </label>
       </div>
-      {previa && (
-        <p className="rounded-xl border border-borde bg-hundida/60 p-3 text-sm">
-          Pasarán <strong>{previa.clientes}</strong>{' '}
-          {previa.clientes === 1 ? 'cliente' : 'clientes'} y <strong>{previa.suscripciones}</strong>{' '}
-          {previa.suscripciones === 1 ? 'suscripción' : 'suscripciones'}.
-          {previa.deOtroRevendedor > 0 &&
-            ` ${previa.deOtroRevendedor} ya son de otro revendedor y no se tocan.`}
+      <p className="text-xs text-tinta-tenue">
+        Pasan los clientes que tienen ese WhatsApp o ese Telegram como contacto, salvo los de
+        responsable «Cliente» (venta directa).
+      </p>
+      {responsables.length === 0 ? (
+        <p className="text-sm text-tinta-suave">
+          No quedan responsables del Gestor con clientes sin revendedor.
         </p>
+      ) : (
+        <span className="text-xs text-tinta-suave">
+          Responsable con el que aparecía en el Gestor
+        </span>
+      )}
+      {responsables.length > 0 && (
+        <div className="grid max-h-56 gap-1 overflow-y-auto rounded-xl border border-borde p-2">
+          {responsables.map((r) => (
+            <Casilla
+              key={r.responsable}
+              etiqueta={`${r.responsable} · ${r.clientes} ${r.clientes === 1 ? 'cliente' : 'clientes'}`}
+              checked={elegidos.includes(r.responsable)}
+              onChange={(e) => {
+                cambiar();
+                const marcado = e.currentTarget.checked;
+                setElegidos((l) =>
+                  marcado ? [...l, r.responsable] : l.filter((x) => x !== r.responsable),
+                );
+              }}
+            />
+          ))}
+        </div>
+      )}
+      {previa && (
+        <div className="grid gap-1 rounded-xl border border-borde bg-hundida/60 p-3 text-sm">
+          <p>
+            Pasarán <strong>{previa.clientes}</strong>{' '}
+            {previa.clientes === 1 ? 'cliente' : 'clientes'} y{' '}
+            <strong>{previa.suscripciones}</strong>{' '}
+            {previa.suscripciones === 1 ? 'suscripción' : 'suscripciones'}.
+            {previa.deOtroRevendedor > 0 &&
+              ` ${previa.deOtroRevendedor} ya son de otro revendedor y no se tocan.`}
+          </p>
+          {previa.porDato && previa.clientes > 0 && (
+            <p className="text-xs text-tinta-suave">
+              Por responsable: {previa.porDato.responsable} · por WhatsApp:{' '}
+              {previa.porDato.whatsapp} · por Telegram: {previa.porDato.telegram}
+            </p>
+          )}
+        </div>
       )}
       {hecho && (
         <p className="rounded-xl border border-exito/25 bg-exito-suave/40 p-3 text-sm">
@@ -891,7 +958,7 @@ export function TraerClientesGestor({
         <Boton
           tamano="sm"
           variante="secundario"
-          disabled={elegidos.length === 0}
+          disabled={!hayDatos}
           cargando={cargando && !previa}
           onClick={() => void enviar(false)}
         >

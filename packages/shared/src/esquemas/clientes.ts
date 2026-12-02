@@ -173,6 +173,13 @@ export const listarNotasSchema = z.object({
 });
 export type ListarNotasEntrada = z.infer<typeof listarNotasSchema>;
 
+/**
+ * Invitar a su panel a un cliente que ya existe. `correo` sirve cuando su ficha aún no
+ * tiene: se guarda en la ficha. Si la ficha ya tiene otro correo, no se cambia.
+ */
+export const invitarClienteSchema = z.object({ correo: correoSchema.optional() });
+export type InvitarClienteEntrada = z.infer<typeof invitarClienteSchema>;
+
 export const motivoSchema = z.object({
   motivo: z.string().trim().min(3, 'Indica el motivo.').max(500, 'El motivo es demasiado largo.'),
 });

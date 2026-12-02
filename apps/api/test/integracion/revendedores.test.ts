@@ -1620,6 +1620,7 @@ describe('Clientes del Gestor (responsable) a la cartera del revendedor', () => 
       clientes: 2,
       suscripciones: 2,
       deOtroRevendedor: 1,
+      porDato: { responsable: 2, whatsapp: 0, telegram: 0 },
     });
     expect(await ctx.prisma.cliente.count({ where: { revendedorId: id } })).toBe(0);
 
@@ -1632,6 +1633,7 @@ describe('Clientes del Gestor (responsable) a la cartera del revendedor', () => 
       clientes: 2,
       suscripciones: 2,
       deOtroRevendedor: 1,
+      porDato: { responsable: 2, whatsapp: 0, telegram: 0 },
     });
     for (const c of [a, b]) {
       expect(
@@ -1695,6 +1697,78 @@ describe('Clientes del Gestor (responsable) a la cartera del revendedor', () => 
     // «Cliente» es venta directa: no pasa al revendedor aunque el número o el Telegram coincidan.
     expect(await revDe({ responsable: 'Cliente', whatsapp: '+584127776655' })).toBeNull();
     expect(await revDe({ responsable: 'cliente', telegram: 'Vibaplay_VE' })).toBeNull();
+  });
+
+  it('trae sus clientes del Gestor también por su WhatsApp y su Telegram', async () => {
+    const e = await escenario();
+    const r = await nuevoRevendedor(e);
+    const otro = await nuevoRevendedor(e);
+    const contacto = async (c: { id: string }, tipo: 'whatsapp' | 'telegram', valor: string) =>
+      ctx.prisma.contactoCliente.create({ data: { clienteId: c.id, tipo, valor } });
+    // Como en el Gestor: el número del revendedor puesto en clientes de nombres distintos.
+    const conNumero = await clienteGestor('Felix', e.planId);
+    await contacto(conNumero, 'whatsapp', '584121234567');
+    const conMas = await clienteGestor('Otro nombre', e.planId);
+    await contacto(conMas, 'whatsapp', '+58 412-123.45.67');
+    const sinCodigo = await clienteGestor('Sin responsable', e.planId);
+    await contacto(sinCodigo, 'whatsapp', '04121234567');
+    const conTelegram = await clienteGestor('Felix Tg', e.planId);
+    await contacto(conTelegram, 'telegram', '@Felix_Str');
+    // No entran: venta directa, de otro revendedor, otro número parecido.
+    const directo = await clienteGestor('Cliente', e.planId);
+    await contacto(directo, 'whatsapp', '584121234567');
+    const ajeno = await clienteGestor('Felix', e.planId, otro.id);
+    await contacto(ajeno, 'whatsapp', '584121234567');
+    const parecido = await clienteGestor('Parecido', e.planId);
+    await contacto(parecido, 'whatsapp', '584121234568');
+
+    const url = `/revendedores/${r.id}/vincular-responsable`;
+    // El número se pega como en el Gestor: con +, espacios o guiones se limpia.
+    const mal = await e.admin.post(url, { whatsapps: ['12'] });
+    expect(mal.estado).toBe(400);
+    expect((await e.admin.post(url, {})).estado).toBe(400);
+
+    const vista = await e.admin.post(url, {
+      whatsapps: ['+58 412-1234567'],
+      telegrams: ['t.me/felix_str'],
+    });
+    expect(vista.estado, JSON.stringify(vista.cuerpo)).toBe(200);
+    expect(vista.cuerpo).toEqual({
+      aplicado: false,
+      clientes: 4,
+      suscripciones: 4,
+      deOtroRevendedor: 1,
+      porDato: { responsable: 0, whatsapp: 3, telegram: 1 },
+    });
+
+    const ok = await e.admin.post(url, {
+      responsables: ['Felix'],
+      whatsapps: ['584121234567'],
+      telegrams: ['@felix_str'],
+      aplicar: true,
+    });
+    expect(ok.cuerpo).toMatchObject({ aplicado: true, clientes: 4, suscripciones: 4 });
+    for (const c of [conNumero, conMas, sinCodigo, conTelegram]) {
+      expect(
+        (await ctx.prisma.cliente.findUniqueOrThrow({ where: { id: c.id } })).revendedorId,
+      ).toBe(r.id);
+    }
+    for (const c of [directo, parecido]) {
+      expect(
+        (await ctx.prisma.cliente.findUniqueOrThrow({ where: { id: c.id } })).revendedorId,
+      ).toBeNull();
+    }
+    expect(
+      (await ctx.prisma.cliente.findUniqueOrThrow({ where: { id: ajeno.id } })).revendedorId,
+    ).toBe(otro.id);
+    const audit = await ctx.prisma.auditoria.findFirst({
+      where: { accion: 'revendedor.cartera_vinculada', entidadId: r.id },
+      orderBy: { fecha: 'desc' },
+    });
+    expect(audit?.despues).toMatchObject({
+      whatsapps: ['584121234567'],
+      telegrams: ['felix_str'],
+    });
   });
 });
 

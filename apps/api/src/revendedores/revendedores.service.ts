@@ -304,10 +304,13 @@ export class RevendedoresService {
   }
 
   /**
-   * Pasa a la cartera del revendedor los clientes que en el Gestor tenían como
-   * responsable alguno de los nombres dados (sin importar mayúsculas), y les pone el
-   * revendedor a sus suscripciones. Así ve sus accesos al entrar. No toca clientes que ya
-   * son de otro revendedor, ni borra ni cambia otros datos. Con `aplicar: false` solo cuenta.
+   * Pasa a la cartera del revendedor sus clientes del Gestor, reconocidos como en el
+   * Gestor: por el responsable (sin importar mayúsculas), por el número de WhatsApp
+   * (mismos dígitos, o los mismos 10 últimos si a uno le falta el código de país) o por
+   * el usuario de Telegram de su contacto. Les pone el revendedor a sus suscripciones,
+   * así ve sus accesos al entrar. Con responsable «Cliente» es venta directa: no pasa
+   * por número ni por Telegram. No toca clientes que ya son de otro revendedor ni su
+   * propia ficha, ni borra ni cambia otros datos. Con `aplicar: false` solo cuenta.
    */
   async vincularResponsable(
     auth: ContextoAuth,
@@ -321,27 +324,89 @@ export class RevendedoresService {
         throw transicionInvalida('Primero aprueba al revendedor.');
       }
       const nombres = [...new Set(e.responsables.map((n) => n.trim()))];
-      const delResponsable: Prisma.ClienteWhereInput = {
+      const numeros = [...new Set(e.whatsapps)];
+      const ultimos = [...new Set(numeros.filter((n) => n.length >= 10).map((n) => n.slice(-10)))];
+      const telegrams = [...new Set(e.telegrams)];
+
+      const porWhatsapp = new Set<string>();
+      if (numeros.length) {
+        const filas = await tx.$queryRaw<{ cliente_id: string }[]>`
+          SELECT DISTINCT cliente_id::text AS cliente_id FROM (
+            SELECT cliente_id, regexp_replace(valor, '\\D', '', 'g') AS d
+            FROM contactos_cliente WHERE tipo::text IN ('whatsapp', 'telefono')
+          ) c
+          WHERE d = ANY(${numeros}::text[])
+             OR (length(d) >= 10 AND right(d, 10) = ANY(${ultimos}::text[]))`;
+        for (const f of filas) porWhatsapp.add(f.cliente_id);
+      }
+      const porTelegram = new Set<string>();
+      if (telegrams.length) {
+        const filas = await tx.$queryRaw<{ cliente_id: string }[]>`
+          SELECT DISTINCT cliente_id::text AS cliente_id FROM contactos_cliente
+          WHERE tipo::text = 'telegram'
+            AND lower(regexp_replace(regexp_replace(trim(valor), '^(https?://)?(t|telegram)\\.me/', '', 'i'), '^@', ''))
+                = ANY(${telegrams}::text[])`;
+        for (const f of filas) porTelegram.add(f.cliente_id);
+      }
+      const porContacto = [...new Set([...porWhatsapp, ...porTelegram])];
+
+      const coincide: Prisma.ClienteWhereInput[] = [];
+      if (nombres.length) {
+        coincide.push({
+          OR: nombres.map((n) => ({ responsable: { equals: n, mode: 'insensitive' } })),
+        });
+      }
+      if (porContacto.length) {
+        coincide.push({
+          id: { in: porContacto },
+          // Venta directa: el número o el Telegram no la pasan a un revendedor.
+          NOT: { responsable: { equals: 'cliente', mode: 'insensitive' } },
+        });
+      }
+      if (coincide.length === 0) {
+        return {
+          aplicado: false,
+          clientes: 0,
+          suscripciones: 0,
+          deOtroRevendedor: 0,
+          porDato: { responsable: 0, whatsapp: 0, telegram: 0 },
+        };
+      }
+      const suyos: Prisma.ClienteWhereInput = {
         AND: [
-          { OR: nombres.map((n) => ({ responsable: { equals: n, mode: 'insensitive' } })) },
+          { OR: coincide },
           // Su propia ficha de cliente no entra en su cartera (los importados no tienen usuario).
           { OR: [{ usuarioId: null }, { usuarioId: { not: r.usuarioId } }] },
         ],
       };
       const [libres, deOtro] = await Promise.all([
         tx.cliente.findMany({
-          where: { ...delResponsable, revendedorId: null },
-          select: { id: true },
+          where: { ...suyos, revendedorId: null },
+          select: { id: true, responsable: true },
         }),
         tx.cliente.count({
-          where: { ...delResponsable, revendedorId: { not: null, notIn: [id] } },
+          where: { ...suyos, revendedorId: { not: null, notIn: [id] } },
         }),
       ]);
       const ids = libres.map((c) => c.id);
+      const minusculas = new Set(nombres.map((n) => n.toLowerCase()));
+      const porDato = {
+        responsable: libres.filter((c) =>
+          minusculas.has((c.responsable ?? '').trim().toLowerCase()),
+        ).length,
+        whatsapp: libres.filter((c) => porWhatsapp.has(c.id)).length,
+        telegram: libres.filter((c) => porTelegram.has(c.id)).length,
+      };
       const susc: Prisma.SuscripcionWhereInput = { clienteId: { in: ids }, revendedorId: null };
       const suscripciones = ids.length ? await tx.suscripcion.count({ where: susc }) : 0;
       if (!e.aplicar || ids.length === 0) {
-        return { aplicado: false, clientes: ids.length, suscripciones, deOtroRevendedor: deOtro };
+        return {
+          aplicado: false,
+          clientes: ids.length,
+          suscripciones,
+          deOtroRevendedor: deOtro,
+          porDato,
+        };
       }
       await tx.cliente.updateMany({ where: { id: { in: ids } }, data: { revendedorId: id } });
       await tx.suscripcion.updateMany({ where: susc, data: { revendedorId: id } });
@@ -351,12 +416,24 @@ export class RevendedoresService {
           accion: 'revendedor.cartera_vinculada',
           entidad: 'revendedor',
           entidadId: id,
-          despues: { responsables: nombres, clientes: ids, suscripciones },
+          despues: {
+            responsables: nombres,
+            whatsapps: numeros,
+            telegrams,
+            clientes: ids,
+            suscripciones,
+          },
           cliente,
         },
         tx,
       );
-      return { aplicado: true, clientes: ids.length, suscripciones, deOtroRevendedor: deOtro };
+      return {
+        aplicado: true,
+        clientes: ids.length,
+        suscripciones,
+        deOtroRevendedor: deOtro,
+        porDato,
+      };
     });
   }
 

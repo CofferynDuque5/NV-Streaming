@@ -85,3 +85,20 @@ describe('categoría del servicio', () => {
     expect(actualizarServicioSchema.parse({ nombre: 'Otro' })).not.toHaveProperty('categoria');
   });
 });
+
+describe('formatoContactoGestor', () => {
+  it('limpia el número como al pegarlo en el Gestor y deja igual Telegram y correo', async () => {
+    const { formatoContactoGestor, vincularResponsableSchema } = await import('../src/index.js');
+    expect(formatoContactoGestor('+58 412-123.45.67')).toBe('584121234567');
+    expect(formatoContactoGestor('(0412) 123 4567')).toBe('04121234567');
+    expect(formatoContactoGestor('@pepito')).toBe('@pepito');
+    expect(formatoContactoGestor('pepito_ve')).toBe('pepito_ve');
+    expect(formatoContactoGestor('a@b.com')).toBe('a@b.com');
+    const e = vincularResponsableSchema.parse({
+      whatsapps: ['+58 412 1234567'],
+      telegrams: ['https://t.me/Pepito_VE'],
+    });
+    expect(e).toMatchObject({ whatsapps: ['584121234567'], telegrams: ['pepito_ve'] });
+    expect(vincularResponsableSchema.safeParse({}).success).toBe(false);
+  });
+});
