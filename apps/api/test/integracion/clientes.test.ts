@@ -103,6 +103,41 @@ describe('fichas de clientes', () => {
     expect((await admin.get('/clientes/coincidencias?nombre=Nadie')).cuerpo).toEqual([]);
   });
 
+  it('invita a su panel a un cliente que ya existe, con el correo escrito al invitar', async () => {
+    const { n: admin } = await conectar(ctx, 'admin');
+    const sinCorreo = (await admin.post('/clientes', { nombre: 'Rosa Sin Correo' })).cuerpo.id;
+    const conCorreo = (
+      await admin.post('/clientes', { nombre: 'Rosa Con Correo', correo: 'rosa@example.com' })
+    ).cuerpo.id;
+
+    // Sin correo en la ficha ni al invitar: se pide.
+    expect((await admin.post(`/clientes/${sinCorreo}/invitar`, {})).cuerpo.error.codigo).toBe(
+      'CLIENTE_SIN_CORREO',
+    );
+    // El correo escrito se guarda en la ficha y la cuenta queda ligada a ella.
+    const ok = await admin.post(`/clientes/${sinCorreo}/invitar`, { correo: 'Rosa2@Example.com' });
+    expect(ok.estado, JSON.stringify(ok.cuerpo)).toBe(200);
+    expect(ok.cuerpo).toMatchObject({ correo: 'rosa2@example.com', tieneAcceso: true });
+    const usuario = await ctx.prisma.usuario.findUniqueOrThrow({
+      where: { correo: 'rosa2@example.com' },
+    });
+    expect(usuario.rol).toBe('cliente');
+    expect(
+      (await ctx.prisma.cliente.findUniqueOrThrow({ where: { id: sinCorreo } })).usuarioId,
+    ).toBe(usuario.id);
+
+    // Si la ficha ya tiene otro correo, no se cambia.
+    const otro = await admin.post(`/clientes/${conCorreo}/invitar`, { correo: 'otra@example.com' });
+    expect(otro.cuerpo.error.codigo).toBe('CLIENTE_OTRO_CORREO');
+    expect((await ctx.prisma.cliente.findUniqueOrThrow({ where: { id: conCorreo } })).correo).toBe(
+      'rosa@example.com',
+    );
+    // Con el mismo correo (o sin escribirlo) se invita normal.
+    expect(
+      (await admin.post(`/clientes/${conCorreo}/invitar`, { correo: 'rosa@example.com' })).estado,
+    ).toBe(200);
+  });
+
   it('el cliente con acceso no pierde su correo desde el equipo y "todos" lista archivados', async () => {
     const { n: admin } = await conectar(ctx, 'admin');
     const { n: cliente } = await conectar(ctx, 'cliente');

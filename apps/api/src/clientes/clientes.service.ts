@@ -554,11 +554,31 @@ export class ClientesService {
   }
 
   /** Crea la cuenta de acceso del cliente y le envía una invitación a su correo. */
-  async invitar(auth: ContextoAuth, id: string, cliente: InfoCliente): Promise<ClienteDetalle> {
+  async invitar(
+    auth: ContextoAuth,
+    id: string,
+    cliente: InfoCliente,
+    correoNuevo?: string,
+  ): Promise<ClienteDetalle> {
     const { usuario, token } = await this.prisma.$transaction(async (tx) => {
-      const c = await this.exigirAlcance(auth, id, tx);
+      let c = await this.exigirAlcance(auth, id, tx);
       if (c.usuarioId) {
         throw new ErrorApp(409, 'CLIENTE_CON_ACCESO', 'Este cliente ya tiene acceso a su panel.');
+      }
+      if (correoNuevo && c.correo && c.correo !== correoNuevo) {
+        // No se cambia el correo de la ficha sin querer: se edita en sus Datos.
+        throw new ErrorApp(
+          409,
+          'CLIENTE_OTRO_CORREO',
+          `Su ficha ya tiene el correo ${c.correo}. Cámbialo en sus Datos si es otro.`,
+          { correo: [`Su ficha tiene ${c.correo}.`] },
+        );
+      }
+      if (correoNuevo && !c.correo) {
+        if (await tx.usuario.findUnique({ where: { correo: correoNuevo } })) {
+          throw new ErrorApp(409, 'CORREO_EN_USO', 'Ya existe una cuenta con ese correo.');
+        }
+        c = await tx.cliente.update({ where: { id }, data: { correo: correoNuevo } });
       }
       if (!c.correo) {
         throw new ErrorApp(409, 'CLIENTE_SIN_CORREO', 'Añade primero el correo del cliente.', {
