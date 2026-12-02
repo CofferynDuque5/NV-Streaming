@@ -52,6 +52,57 @@ describe('fichas de clientes', () => {
     expect(whatsapp(vacio.cuerpo)).toBeNull();
   });
 
+  it('al agregar, reconoce por el nombre a los clientes que ya existen (como el Gestor)', async () => {
+    const { n: admin } = await conectar(ctx, 'admin');
+    const crear = async (c: Record<string, string>) => {
+      const r = await admin.post('/clientes', c);
+      expect(r.estado, JSON.stringify(r.cuerpo)).toBe(201);
+      return r.cuerpo.id as string;
+    };
+    const lisbeth = await crear({
+      nombre: 'Lisbeth',
+      responsable: 'Cliente',
+      whatsapp: '+58 414 5556677',
+    });
+    const deFelix = await crear({
+      nombre: 'Lísbeth',
+      responsable: 'Felix Str.',
+      whatsapp: '584241112233',
+    });
+    await crear({ nombre: 'Lisbeth Gómez', responsable: 'Cliente', telegram: '@lis_gomez' });
+    await crear({ nombre: 'Maria', responsable: 'Cliente' });
+
+    const r = await admin.get('/clientes/coincidencias?nombre=  LISBETH ');
+    expect(r.estado).toBe(200);
+    const lista = r.cuerpo as { id: string; exacto: boolean; responsable: string }[];
+    // Exactos primero (sin importar mayúsculas ni tildes); luego el que empieza con ese nombre.
+    expect(
+      lista
+        .filter((c) => c.exacto)
+        .map((c) => c.id)
+        .sort(),
+    ).toEqual([lisbeth, deFelix].sort());
+    expect(lista).toHaveLength(3);
+    expect(lista.find((c) => c.id === lisbeth)).toMatchObject({
+      responsable: 'Cliente',
+      whatsapp: '+584145556677',
+      registrado: false,
+      servicios: [],
+    });
+    expect(lista.find((c) => c.id === deFelix)).toMatchObject({ responsable: 'Felix Str.' });
+    expect(lista.at(-1)).toMatchObject({
+      nombre: 'Lisbeth Gómez',
+      exacto: false,
+      telegram: 'lis_gomez',
+    });
+
+    // Con el nombre completo, solo el exacto.
+    const completo = await admin.get('/clientes/coincidencias?nombre=lisbeth gomez');
+    expect(completo.cuerpo).toHaveLength(1);
+    expect((await admin.get('/clientes/coincidencias?nombre=x')).cuerpo).toEqual([]);
+    expect((await admin.get('/clientes/coincidencias?nombre=Nadie')).cuerpo).toEqual([]);
+  });
+
   it('el cliente con acceso no pierde su correo desde el equipo y "todos" lista archivados', async () => {
     const { n: admin } = await conectar(ctx, 'admin');
     const { n: cliente } = await conectar(ctx, 'cliente');

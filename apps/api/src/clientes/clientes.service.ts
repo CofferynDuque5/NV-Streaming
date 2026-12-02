@@ -36,6 +36,33 @@ export interface ContactoResponsable {
   telegram: string | null;
 }
 
+/** Cliente que ya existe con el nombre escrito al agregar uno (como en el Gestor). */
+export interface CoincidenciaNombre {
+  id: string;
+  nombre: string;
+  responsable: string | null;
+  /** Revendedor de su cartera, si tiene. */
+  revendedor: string | null;
+  whatsapp: string | null;
+  telegram: string | null;
+  correo: string | null;
+  /** Tiene cuenta en la web. */
+  registrado: boolean;
+  /** Servicios vigentes, para reconocerlo. */
+  servicios: string[];
+  /** true: el nombre completo es igual; false: solo el primer nombre. */
+  exacto: boolean;
+}
+
+/** Nombre para comparar: sin tildes, mayúsculas ni espacios de más. */
+export const nombreComparable = (t: string) =>
+  t
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
 @Injectable()
 export class ClientesService {
   constructor(
@@ -97,6 +124,74 @@ export class ClientesService {
         telegram: masUsado(c.telegram),
       }))
       .filter((c) => c.whatsapp || c.telegram);
+  }
+
+  /**
+   * Como en el Gestor, al escribir el nombre de un cliente nuevo: los clientes que ya
+   * existen con ese nombre (sin importar mayúsculas ni tildes), con su responsable y su
+   * contacto. Si se escribe solo un nombre, también los que empiezan con él.
+   */
+  async coincidenciasNombre(auth: ContextoAuth, nombre: string): Promise<CoincidenciaNombre[]> {
+    const buscado = nombreComparable(nombre);
+    if (buscado.length < 2) return [];
+    const primero = buscado.split(' ')[0]!;
+    // Candidatos sin importar mayúsculas ni tildes: los que empiezan con el primer nombre.
+    const candidatos = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT id::text AS id FROM clientes
+      WHERE estado::text = 'activo'
+        AND translate(lower(nombre), 'áàäâéèëêíìïîóòöôúùüûñ', 'aaaaeeeeiiiioooouuuun') LIKE ${`${primero.replace(/[\\%_]/g, '\\$&')}%`}
+      ORDER BY (regexp_replace(translate(lower(nombre), 'áàäâéèëêíìïîóòöôúùüûñ', 'aaaaeeeeiiiioooouuuun'), '\\s+', ' ', 'g') = ${buscado}) DESC,
+        creado_en ASC
+      LIMIT 200`;
+    if (candidatos.length === 0) return [];
+    const filas = await this.prisma.cliente.findMany({
+      where: {
+        AND: [alcanceClientes(auth), { id: { in: candidatos.map((c) => c.id) } }],
+      },
+      select: {
+        id: true,
+        nombre: true,
+        correo: true,
+        responsable: true,
+        usuarioId: true,
+        revendedor: { select: { nombreComercial: true } },
+        contactos: {
+          where: { tipo: { in: ['whatsapp', 'telefono', 'telegram'] } },
+          select: { tipo: true, valor: true },
+          orderBy: { creadoEn: 'asc' },
+        },
+        suscripciones: {
+          where: { estado: { in: ['activa', 'en_gracia', 'pausada'] } },
+          select: { plan: { select: { servicio: { select: { nombre: true } } } } },
+          take: 10,
+        },
+      },
+      orderBy: { creadoEn: 'asc' },
+      take: 60,
+    });
+    const soloNombre = !buscado.includes(' ');
+    return filas
+      .map((c) => {
+        const n = nombreComparable(c.nombre);
+        const exacto = n === buscado;
+        const coincide = exacto || (soloNombre && n.split(' ')[0] === buscado);
+        return { c, exacto, coincide };
+      })
+      .filter((x) => x.coincide)
+      .sort((a, b) => Number(b.exacto) - Number(a.exacto))
+      .slice(0, 8)
+      .map(({ c, exacto }) => ({
+        id: c.id,
+        nombre: c.nombre,
+        responsable: c.responsable,
+        revendedor: c.revendedor?.nombreComercial ?? null,
+        whatsapp: c.contactos.find((x) => x.tipo !== 'telegram')?.valor ?? null,
+        telegram: c.contactos.find((x) => x.tipo === 'telegram')?.valor ?? null,
+        correo: c.correo,
+        registrado: c.usuarioId !== null,
+        servicios: [...new Set(c.suscripciones.map((s) => s.plan.servicio.nombre))],
+        exacto,
+      }));
   }
 
   async listar(auth: ContextoAuth, filtro: ListarClientesEntrada): Promise<Pagina<ClienteResumen>> {

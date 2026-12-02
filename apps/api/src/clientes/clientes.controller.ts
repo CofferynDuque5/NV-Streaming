@@ -62,6 +62,13 @@ export class ClientesController {
     return this.clientes.contactosResponsables(auth);
   }
 
+  /** Clientes que ya existen con este nombre, al agregar uno (como en el Gestor). */
+  @Get('coincidencias')
+  @RequierePermiso('clientes.ver')
+  coincidencias(@Auth() auth: ContextoAuth, @Query('nombre') nombre?: string) {
+    return this.clientes.coincidenciasNombre(auth, String(nombre ?? '').slice(0, 120));
+  }
+
   @Get(':id')
   @RequierePermiso('clientes.ver')
   obtener(@Auth() auth: ContextoAuth, @Param('id', idValido) id: string) {
