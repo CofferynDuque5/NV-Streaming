@@ -213,8 +213,8 @@ test('nueva solicitud de soporte con validación en vivo', async () => {
 test('perfil: la contraseña nueva se revisa en vivo antes de cambiarla', async () => {
   await page.goto('/ajustes');
   await expect(page.getByRole('heading', { level: 1, name: 'Perfil y seguridad' })).toBeVisible();
-  await expect(page.getByLabel('Correo')).toHaveAttribute('readonly', '');
-  await expect(page.getByText('Para cambiarlo escríbenos a soporte.')).toBeVisible();
+  await expect(page.getByLabel('Correo', { exact: true })).toHaveAttribute('readonly', '');
+  await expect(page.getByText('Para cambiarlo usa «Correo de acceso» más abajo.')).toBeVisible();
 
   const requisitos = page.getByRole('list', { name: 'Requisitos de la contraseña' });
   const requisito = (texto: string) => requisitos.getByRole('listitem').filter({ hasText: texto });

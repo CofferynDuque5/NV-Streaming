@@ -167,7 +167,7 @@ export function TusDatos({ inicial }: { inicial: DatosIniciales }) {
           <Mensaje
             id={`${id}-correo-ayuda`}
             estado=""
-            texto="Para cambiarlo escríbenos a soporte."
+            texto="Para cambiarlo usa «Correo de acceso» más abajo."
           />
         </div>
         <div className="grid content-start gap-1.5">
