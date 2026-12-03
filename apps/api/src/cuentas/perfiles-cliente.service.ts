@@ -335,6 +335,7 @@ export class PerfilesClienteService {
             modo: true,
             estado: true,
             proveedor: true,
+            pista: true,
             servicio: {
               select: { id: true, nombre: true, slug: true, categoria: true, imagenId: true },
             },

@@ -43,24 +43,49 @@ const ctxSesion = (id: string) => `conector:${id}:sesion`;
 
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** ¿La cuenta se compró en este proveedor? Compara el campo «Proveedor» sin tildes ni mayúsculas. */
-export function esDelProveedor(proveedorCuenta: string | null, marca: string): boolean {
-  if (!proveedorCuenta || !marca.trim()) return false;
-  const n = (s: string) =>
-    s
-      .normalize('NFD')
-      .replace(/\p{M}/gu, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, '');
-  return n(proveedorCuenta).includes(n(marca));
+/**
+ * Dominios de correo de las cuentas que entrega cada proveedor: así se reconocen aunque
+ * nadie haya escrito su nombre en el campo «Proveedor» (ikercuentas entrega correos
+ * @platonuma y @batronax). Las cuentas propias (@serviciosnat.com) no entran aquí.
+ */
+const DOMINIOS_PROVEEDOR: Record<string, string[]> = {
+  iker: ['platonuma', 'batronax'],
+};
+
+const normalizar = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+
+/**
+ * ¿La cuenta se compró en este proveedor? Compara el campo «Proveedor» sin tildes ni
+ * mayúsculas, o reconoce el dominio de su correo (por la pista «ma•••@platonuma.com»).
+ */
+export function esDelProveedor(
+  proveedorCuenta: string | null,
+  marca: string,
+  pista?: string | null,
+): boolean {
+  const m = normalizar(marca);
+  if (!m) return false;
+  if (proveedorCuenta && normalizar(proveedorCuenta).includes(m)) return true;
+  const dominio = pista?.split('@')[1]?.trim().toLowerCase();
+  if (!dominio) return false;
+  const base = dominio.split('.')[0] ?? '';
+  return Object.entries(DOMINIOS_PROVEEDOR).some(
+    ([clave, dominios]) => m.includes(clave) && dominios.includes(base),
+  );
 }
 
 /** Botones del proveedor que ve un cliente para una cuenta, según el servicio y el conector. */
 export function accionesDelProveedor(
   conector: Pick<ConectorCodigos, 'activo' | 'marcaProveedor' | 'accionesCliente'> | null,
-  cuenta: { proveedor: string | null; servicio: { nombre: string } },
+  cuenta: { proveedor: string | null; pista?: string | null; servicio: { nombre: string } },
 ): AccionProveedor[] {
-  if (!conector?.activo || !esDelProveedor(cuenta.proveedor, conector.marcaProveedor)) return [];
+  if (!conector?.activo || !esDelProveedor(cuenta.proveedor, conector.marcaProveedor, cuenta.pista))
+    return [];
   const plataforma = plataformaProveedor(cuenta.servicio.nombre);
   if (!plataforma) return [];
   return ACCIONES_POR_PLATAFORMA[plataforma].filter((a) => conector.accionesCliente.includes(a));
@@ -455,11 +480,12 @@ export class ConectorCodigosService {
       select: {
         id: true,
         proveedor: true,
+        pista: true,
         usuarioCifrado: true,
         servicio: { select: { nombre: true } },
       },
     });
-    if (!cuenta || !esDelProveedor(cuenta.proveedor, c.marcaProveedor)) return null;
+    if (!cuenta || !esDelProveedor(cuenta.proveedor, c.marcaProveedor, cuenta.pista)) return null;
     const plataforma = plataformaProveedor(cuenta.servicio.nombre);
     if (!plataforma) return null;
     const botones = ACCIONES_POR_PLATAFORMA[plataforma];
@@ -532,6 +558,7 @@ export class ConectorCodigosService {
                 id: true,
                 estado: true,
                 proveedor: true,
+                pista: true,
                 usuarioCifrado: true,
                 servicio: { select: { nombre: true } },
               },
