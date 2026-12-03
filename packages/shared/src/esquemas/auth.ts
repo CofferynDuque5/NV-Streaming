@@ -66,6 +66,12 @@ export const cambiarContrasenaSchema = z.object({
   nueva: contrasenaSchema,
 });
 
+/** Cambiar el correo con el que se entra: llega un enlace al correo nuevo. */
+export const cambiarCorreoSchema = z.object({
+  correo: correoSchema,
+  contrasena: z.string().min(1, 'Escribe tu contraseña.').max(128),
+});
+
 export const actualizarPerfilSchema = z.object({ nombre: nombreSchema });
 
 /** Qué le falta a una sesión para quedar completa. */

@@ -124,6 +124,18 @@ export class AuthController {
   }
 
   @Publica()
+  @Post('correo/confirmar-cambio')
+  @HttpCode(200)
+  @DocCuerpo(verificarCorreoSchema)
+  async confirmarCambioCorreo(
+    @Body(validar(verificarCorreoSchema)) cuerpo: z.output<typeof verificarCorreoSchema>,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    await this.auth.confirmarCambioCorreo(cuerpo.token, cliente);
+    return { mensaje: 'Listo: desde ahora entras con tu correo nuevo.' };
+  }
+
+  @Publica()
   @Post('correo/reenviar')
   @HttpCode(202)
   @DocCuerpo(solicitarCorreoSchema)
