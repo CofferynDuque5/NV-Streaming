@@ -193,3 +193,34 @@ export const perfilClienteSchema = z.object({
   aceptaWhatsapp: z.boolean().optional(),
 });
 export type PerfilClienteEntrada = z.infer<typeof perfilClienteSchema>;
+
+/**
+ * Cliente que se registró solo: buscar la ficha que el equipo ya tenía (sin acceso al
+ * panel) por nombre, WhatsApp, Telegram o correo, para traer sus cuentas.
+ */
+export const buscarFichasSinAccesoSchema = z.object({
+  q: z.string().trim().min(2, 'Escribe al menos 2 letras.').max(80),
+});
+export type BuscarFichasSinAccesoEntrada = z.infer<typeof buscarFichasSinAccesoSchema>;
+
+export interface FichaSinAcceso {
+  id: string;
+  nombre: string;
+  correo: string | null;
+  responsable: string | null;
+  contacto: string | null;
+  /** Revendedor de su cartera, si tiene. */
+  revendedor: string | null;
+  servicios: string[];
+  suscripciones: number;
+}
+
+/** Traer a la ficha del cliente registrado las cuentas de la ficha `origenId`. */
+export const traerCuentasSchema = z.object({ origenId: uuidSchema });
+export type TraerCuentasEntrada = z.infer<typeof traerCuentasSchema>;
+
+export interface ResultadoTraerCuentas {
+  /** Ficha con la que queda el cliente (la que ya tenía sus cuentas). */
+  clienteId: string;
+  suscripciones: number;
+}

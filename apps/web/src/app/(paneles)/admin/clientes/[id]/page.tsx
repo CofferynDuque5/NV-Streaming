@@ -29,6 +29,7 @@ import {
   InvitarCliente,
   NuevaNota,
   NuevaSuscripcion,
+  TraerCuentas,
 } from '@/componentes/admin/clientes';
 import { BilleteraDeCliente } from '@/componentes/admin/billeteras';
 import { cargarEquipo } from '@/componentes/admin/equipo-servidor';
@@ -425,6 +426,9 @@ export default async function FichaCliente({ params }: { params: Promise<{ id: s
                       ? `Último acceso ${haceCuanto(c.usuario.ultimoAccesoEn)}`
                       : 'Aún no ha entrado: la invitación está pendiente.'}
                   </p>
+                  {puedeGestionar && !archivado && suscripciones.length === 0 && (
+                    <TraerCuentas id={c.id} nombre={c.nombre} />
+                  )}
                 </>
               ) : (
                 <>
