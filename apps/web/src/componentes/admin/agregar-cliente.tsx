@@ -503,8 +503,10 @@ export function AgregarCliente({
       ? { canal: 'whatsapp', valor: formatoContactoGestor(propio.whatsapp) }
       : propio?.telegram
         ? { canal: 'telegram', valor: propio.telegram }
-        : clave === 'cliente'
-          ? { canal: 'whatsapp', valor: WHATSAPP_VENTA_DIRECTA }
+        : // «Cliente» (venta directa) no llena nada: si se guarda sin número ni
+          // Telegram, se guarda con el WhatsApp de venta directa (ver contactoNuevo).
+          clave === 'cliente'
+          ? null
           : c?.whatsapp
             ? { canal: 'whatsapp', valor: c.whatsapp }
             : c?.telegram
@@ -1315,6 +1317,14 @@ export function AgregarCliente({
                               : `Se llenó con el contacto de ${responsable.trim()}. Puedes cambiarlo.`}
                           </span>
                         )}
+                        {!contacto.trim() &&
+                          !extras.some((x) => x.valor.trim()) &&
+                          responsable.trim().toLowerCase() === 'cliente' && (
+                            <span className="text-xs text-tinta-tenue">
+                              Si lo dejas vacío, se guarda con el WhatsApp de venta directa (
+                              {WHATSAPP_VENTA_DIRECTA}).
+                            </span>
+                          )}
                       </label>
                       {extras.map((x, i) => (
                         <div key={i} className="grid gap-2 rounded-xl border border-borde p-2">
