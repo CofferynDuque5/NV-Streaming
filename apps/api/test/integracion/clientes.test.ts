@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { conectar, type Contexto, crearContexto, limpiar } from './ayudas.js';
+import { conectar, type Contexto, crearContexto, limpiar, prepararCatalogo } from './ayudas.js';
 
 let ctx: Contexto;
 beforeAll(async () => {
@@ -50,6 +50,92 @@ describe('fichas de clientes', () => {
     expect(vacio.estado).toBe(200);
     expect(vacio.cuerpo).toMatchObject({ documento: null, correo: null, pais: 'CO' });
     expect(whatsapp(vacio.cuerpo)).toBeNull();
+  });
+
+  it('a un cliente que se registró solo le trae las cuentas de su ficha anterior', async () => {
+    const { n: admin } = await conectar(ctx, 'admin');
+    const e = await prepararCatalogo(admin);
+    // Ficha que el equipo ya tenía, sin correo ni acceso, con una cuenta.
+    const vieja = await admin.post('/clientes', {
+      nombre: 'Rosa Gómez',
+      whatsapp: '+58 414 1112233',
+      responsable: 'Cliente',
+    });
+    expect(vieja.estado, JSON.stringify(vieja.cuerpo)).toBe(201);
+    const viejaId = vieja.cuerpo.id as string;
+    expect(
+      (await admin.post('/suscripciones', { clienteId: viejaId, planId: e.planId, moneda: 'USD' }))
+        .estado,
+    ).toBe(201);
+    // Se registra sola con su correo: queda en una ficha nueva, vacía.
+    const { usuario, n: rosa } = await conectar(ctx, 'cliente', 'rosa@example.com');
+    const nueva = await ctx.prisma.cliente.create({
+      data: {
+        usuarioId: usuario.id,
+        nombre: 'Rosa G',
+        correo: usuario.correo,
+        origen: 'registro_web',
+        contactos: { create: [{ tipo: 'telegram', valor: '@rosag' }] },
+      },
+    });
+
+    // Se busca por los dígitos del WhatsApp o por el nombre; no sale su propia ficha.
+    const porNumero = await admin.get(`/clientes/${nueva.id}/fichas-sin-acceso?q=4141112233`);
+    expect(porNumero.cuerpo.map((f: { id: string }) => f.id)).toEqual([viejaId]);
+    expect(porNumero.cuerpo[0]).toMatchObject({ suscripciones: 1, servicios: ['NV Cine'] });
+    const porNombre = await admin.get(`/clientes/${nueva.id}/fichas-sin-acceso?q=rosa`);
+    expect(porNombre.cuerpo.map((f: { id: string }) => f.id)).toEqual([viejaId]);
+
+    const r = await admin.post(`/clientes/${nueva.id}/traer-cuentas`, { origenId: viejaId });
+    expect(r.estado, JSON.stringify(r.cuerpo)).toBe(200);
+    expect(r.cuerpo).toEqual({ clienteId: viejaId, suscripciones: 1 });
+
+    const ficha = await ctx.prisma.cliente.findUniqueOrThrow({
+      where: { id: viejaId },
+      include: { contactos: true },
+    });
+    expect(ficha).toMatchObject({
+      usuarioId: usuario.id,
+      correo: 'rosa@example.com',
+      nombre: 'Rosa Gómez',
+    });
+    expect(ficha.contactos.map((c) => c.tipo).sort()).toEqual(['telegram', 'whatsapp']);
+    expect(await ctx.prisma.cliente.findUniqueOrThrow({ where: { id: nueva.id } })).toMatchObject({
+      usuarioId: null,
+      estado: 'archivado',
+    });
+    // Ahora ve su cuenta en su panel.
+    const panel = await rosa.get('/mi/suscripciones');
+    expect(panel.estado).toBe(200);
+    expect(JSON.stringify(panel.cuerpo)).toContain('NV Cine');
+
+    // Otra vez no se puede: la ficha vieja ya tiene acceso.
+    const otra = await admin.post(`/clientes/${viejaId}/traer-cuentas`, { origenId: nueva.id });
+    expect(otra.estado).toBe(409);
+  });
+
+  it('no une si la ficha del registro ya tiene compras propias', async () => {
+    const { n: admin } = await conectar(ctx, 'admin');
+    const e = await prepararCatalogo(admin);
+    const vieja = await admin.post('/clientes', { nombre: 'Luis Mora' });
+    const { usuario } = await conectar(ctx, 'cliente', 'luis@example.com');
+    const nueva = await ctx.prisma.cliente.create({
+      data: {
+        usuarioId: usuario.id,
+        nombre: 'Luis',
+        correo: usuario.correo,
+        origen: 'registro_web',
+      },
+    });
+    await admin.post('/suscripciones', { clienteId: nueva.id, planId: e.planId, moneda: 'USD' });
+    const r = await admin.post(`/clientes/${nueva.id}/traer-cuentas`, {
+      origenId: vieja.cuerpo.id,
+    });
+    expect(r.estado).toBe(409);
+    expect(r.cuerpo.error.codigo).toBe('REGISTRO_CON_MOVIMIENTOS');
+    expect(
+      (await ctx.prisma.cliente.findUniqueOrThrow({ where: { id: nueva.id } })).usuarioId,
+    ).toBe(usuario.id);
   });
 
   it('al agregar, reconoce por el nombre a los clientes que ya existen (como el Gestor)', async () => {

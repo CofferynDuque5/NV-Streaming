@@ -5,13 +5,24 @@ import {
   type Cotizacion,
   ETIQUETAS_ROL,
   type EstadoCliente,
+  type FichaSinAcceso,
   INFO_MONEDA,
   MONEDAS,
   type Moneda,
   type PlanPublico,
+  type ResultadoTraerCuentas,
   type Rol,
 } from '@nv/shared';
-import { Calculator, PencilLine, Plus, ReceiptText, Send, X } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  Calculator,
+  PencilLine,
+  Plus,
+  ReceiptText,
+  Search,
+  Send,
+  X,
+} from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type ComponentProps, type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Alerta } from '@/componentes/ui/alerta';
@@ -520,6 +531,130 @@ export function InvitarCliente({ id, correo }: { id: string; correo: string | nu
           Enviamos la invitación a {correo}. Podrá crear su contraseña desde el enlace.
         </Alerta>
       )}
+    </div>
+  );
+}
+
+/**
+ * Cliente que se registró solo en la web: buscar la ficha que ya tenía con sus cuentas
+ * (sin acceso al panel) y dársela. El acceso pasa a esa ficha y la vacía del registro
+ * queda archivada; no se borra nada.
+ */
+export function TraerCuentas({ id, nombre }: { id: string; nombre: string }) {
+  const router = useRouter();
+  const [q, setQ] = useState(nombre);
+  const [buscando, setBuscando] = useState(false);
+  const [resultados, setResultados] = useState<FichaSinAcceso[] | null>(null);
+  const [elegida, setElegida] = useState<FichaSinAcceso | null>(null);
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function buscar(e: FormEvent) {
+    e.preventDefault();
+    const texto = q.trim();
+    if (texto.length < 2) return;
+    setBuscando(true);
+    setError(null);
+    setElegida(null);
+    const r = await llamarApi<FichaSinAcceso[]>(
+      'GET',
+      `/clientes/${id}/fichas-sin-acceso?q=${encodeURIComponent(texto)}`,
+    );
+    setBuscando(false);
+    if (!r.ok) return setError(r.error.mensaje);
+    setResultados(r.datos);
+  }
+
+  async function traer() {
+    if (!elegida) return;
+    setCargando(true);
+    setError(null);
+    const r = await llamarApi<ResultadoTraerCuentas>('POST', `/clientes/${id}/traer-cuentas`, {
+      origenId: elegida.id,
+    });
+    setCargando(false);
+    if (!r.ok) return setError(r.error.mensaje);
+    router.push(`/admin/clientes/${r.datos.clienteId}`);
+    router.refresh();
+  }
+
+  return (
+    <div className="grid gap-3 border-t border-borde pt-3">
+      <p className="text-sm text-tinta-suave">
+        ¿Se registró solo y ya tenía cuentas contigo? Busca su ficha por nombre, WhatsApp, Telegram
+        o correo y tráele sus cuentas. No se borra nada.
+      </p>
+      <form onSubmit={(e) => void buscar(e)} className="flex flex-wrap gap-2">
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.currentTarget.value)}
+          placeholder="Nombre, número o Telegram"
+          aria-label="Buscar su ficha anterior"
+          minLength={2}
+          maxLength={80}
+          className="h-10 min-w-0 flex-1 rounded-xl border border-borde bg-hundida px-3 text-sm"
+        />
+        <Boton
+          tamano="sm"
+          variante="secundario"
+          type="submit"
+          icono={<Search className="size-4" />}
+          cargando={buscando}
+          disabled={q.trim().length < 2}
+        >
+          Buscar
+        </Boton>
+      </form>
+      {resultados && resultados.length === 0 && (
+        <p className="text-sm text-tinta-suave">No hay fichas sin acceso con ese dato.</p>
+      )}
+      {resultados && resultados.length > 0 && (
+        <ul className="grid gap-2">
+          {resultados.map((f) => (
+            <li key={f.id}>
+              <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-borde px-3 py-2 text-sm has-[:checked]:border-marca">
+                <input
+                  type="radio"
+                  name="ficha-anterior"
+                  className="mt-1"
+                  checked={elegida?.id === f.id}
+                  onChange={() => setElegida(f)}
+                />
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="font-medium">{f.nombre}</span>
+                  <span className="text-xs text-tinta-suave break-all">
+                    {[
+                      f.contacto,
+                      f.correo,
+                      f.responsable && `Responsable: ${f.responsable}`,
+                      f.revendedor && `Revendedor: ${f.revendedor}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || 'Sin contacto'}
+                  </span>
+                  <span className="text-xs text-tinta-tenue">
+                    {f.suscripciones > 0
+                      ? `${f.suscripciones} suscripción(es): ${f.servicios.join(', ')}`
+                      : 'Sin suscripciones'}
+                  </span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+      {elegida && (
+        <Boton
+          className="justify-self-start"
+          cargando={cargando}
+          icono={<ArrowDownToLine className="size-4" />}
+          onClick={() => void traer()}
+        >
+          Traer sus cuentas
+        </Boton>
+      )}
+      {error && <Alerta tono="peligro">{error}</Alerta>}
     </div>
   );
 }
