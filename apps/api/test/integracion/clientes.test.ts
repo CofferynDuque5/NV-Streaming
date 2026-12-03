@@ -114,6 +114,49 @@ describe('fichas de clientes', () => {
     expect(otra.estado).toBe(409);
   });
 
+  it('une a su ficha la cuenta que quedó en otra ficha suya', async () => {
+    const { n: admin } = await conectar(ctx, 'admin');
+    const e = await prepararCatalogo(admin);
+    const crearFicha = async (nombre: string, whatsapp: string) => {
+      const r = await admin.post('/clientes', { nombre, whatsapp, responsable: 'Cliente' });
+      expect(r.estado, JSON.stringify(r.cuerpo)).toBe(201);
+      const id = r.cuerpo.id as string;
+      const s = await admin.post('/suscripciones', {
+        clienteId: id,
+        planId: e.planId,
+        moneda: 'USD',
+      });
+      expect(s.estado).toBe(201);
+      return id;
+    };
+    const una = await crearFicha('Pedro Ruiz', '+58 414 5550001');
+    const otra = await crearFicha('Pedro R', '+58 424 5550002');
+    const { usuario, n: pedro } = await conectar(ctx, 'cliente', 'pedro@example.com');
+    await ctx.prisma.cliente.update({ where: { id: una }, data: { usuarioId: usuario.id } });
+
+    const r = await admin.post(`/clientes/${una}/unir-ficha`, { origenId: otra });
+    expect(r.estado, JSON.stringify(r.cuerpo)).toBe(200);
+    expect(r.cuerpo).toEqual({ clienteId: una, suscripciones: 2 });
+    expect(await ctx.prisma.suscripcion.count({ where: { clienteId: una } })).toBe(2);
+    expect(await ctx.prisma.factura.count({ where: { clienteId: otra } })).toBe(0);
+    const ficha = await ctx.prisma.cliente.findUniqueOrThrow({
+      where: { id: una },
+      include: { contactos: true },
+    });
+    expect(ficha.contactos.map((c) => c.valor).sort()).toEqual(['+584145550001', '+584245550002']);
+    expect(ficha.revendedorId).toBeNull();
+    expect(await ctx.prisma.cliente.findUniqueOrThrow({ where: { id: otra } })).toMatchObject({
+      estado: 'archivado',
+      usuarioId: null,
+    });
+    const panel = await pedro.get('/mi/suscripciones');
+    expect(panel.estado).toBe(200);
+
+    // Una ficha con su propio acceso no se puede unir.
+    const ajena = await admin.post(`/clientes/${otra}/unir-ficha`, { origenId: una });
+    expect(ajena.estado).toBe(409);
+  });
+
   it('no une si la ficha del registro ya tiene compras propias', async () => {
     const { n: admin } = await conectar(ctx, 'admin');
     const e = await prepararCatalogo(admin);

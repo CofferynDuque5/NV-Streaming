@@ -540,7 +540,16 @@ export function InvitarCliente({ id, correo }: { id: string; correo: string | nu
  * (sin acceso al panel) y dársela. El acceso pasa a esa ficha y la vacía del registro
  * queda archivada; no se borra nada.
  */
-export function TraerCuentas({ id, nombre }: { id: string; nombre: string }) {
+export function TraerCuentas({
+  id,
+  nombre,
+  unir = false,
+}: {
+  id: string;
+  nombre: string;
+  /** La ficha ya tiene sus cuentas: se une otra ficha suya a esta. */
+  unir?: boolean;
+}) {
   const router = useRouter();
   const [q, setQ] = useState(nombre);
   const [buscando, setBuscando] = useState(false);
@@ -569,9 +578,11 @@ export function TraerCuentas({ id, nombre }: { id: string; nombre: string }) {
     if (!elegida) return;
     setCargando(true);
     setError(null);
-    const r = await llamarApi<ResultadoTraerCuentas>('POST', `/clientes/${id}/traer-cuentas`, {
-      origenId: elegida.id,
-    });
+    const r = await llamarApi<ResultadoTraerCuentas>(
+      'POST',
+      `/clientes/${id}/${unir ? 'unir-ficha' : 'traer-cuentas'}`,
+      { origenId: elegida.id },
+    );
     setCargando(false);
     if (!r.ok) return setError(r.error.mensaje);
     router.push(`/admin/clientes/${r.datos.clienteId}`);
@@ -581,8 +592,9 @@ export function TraerCuentas({ id, nombre }: { id: string; nombre: string }) {
   return (
     <div className="grid gap-3 border-t border-borde pt-3">
       <p className="text-sm text-tinta-suave">
-        ¿Se registró solo y ya tenía cuentas contigo? Busca su ficha por nombre, WhatsApp, Telegram
-        o correo y tráele sus cuentas. No se borra nada.
+        {unir
+          ? '¿Le falta una cuenta que está en otra ficha suya? Búscala por nombre, WhatsApp, Telegram o correo y únela a esta. La otra ficha queda archivada; no se borra nada.'
+          : '¿Se registró solo y ya tenía cuentas contigo? Busca su ficha por nombre, WhatsApp, Telegram o correo y tráele sus cuentas. No se borra nada.'}
       </p>
       <form onSubmit={(e) => void buscar(e)} className="flex flex-wrap gap-2">
         <input
@@ -651,7 +663,7 @@ export function TraerCuentas({ id, nombre }: { id: string; nombre: string }) {
           icono={<ArrowDownToLine className="size-4" />}
           onClick={() => void traer()}
         >
-          Traer sus cuentas
+          {unir ? 'Unir a esta ficha' : 'Traer sus cuentas'}
         </Boton>
       )}
       {error && <Alerta tono="peligro">{error}</Alerta>}
