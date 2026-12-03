@@ -103,6 +103,13 @@ describe('aprobación de IP y cuentas del proveedor', () => {
     expect(esDelProveedor('ikercuentas.com', 'Iker')).toBe(true);
     expect(esDelProveedor('Otro', 'Iker')).toBe(false);
     expect(esDelProveedor(null, 'Iker')).toBe(false);
+    // Sin «Iker» en Proveedor: se reconoce por el dominio del correo de Iker.
+    expect(esDelProveedor(null, 'Iker', 'ab•••@platonuma.com')).toBe(true);
+    expect(esDelProveedor('', 'Iker', 'ab•••@batronax.com')).toBe(true);
+    // Cuentas propias o de otros dominios no.
+    expect(esDelProveedor(null, 'Iker', 'na•••@serviciosnat.com')).toBe(false);
+    expect(esDelProveedor(null, 'Iker', 'ma•••@gmail.com')).toBe(false);
+    expect(esDelProveedor(null, 'Otro', 'ab•••@platonuma.com')).toBe(false);
   });
 
   it('botones según la plataforma y lo que el negocio permite a clientes', () => {
