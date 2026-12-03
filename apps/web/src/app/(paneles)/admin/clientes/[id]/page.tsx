@@ -426,8 +426,8 @@ export default async function FichaCliente({ params }: { params: Promise<{ id: s
                       ? `Último acceso ${haceCuanto(c.usuario.ultimoAccesoEn)}`
                       : 'Aún no ha entrado: la invitación está pendiente.'}
                   </p>
-                  {puedeGestionar && !archivado && suscripciones.length === 0 && (
-                    <TraerCuentas id={c.id} nombre={c.nombre} />
+                  {puedeGestionar && !archivado && (
+                    <TraerCuentas id={c.id} nombre={c.nombre} unir={suscripciones.length > 0} />
                   )}
                 </>
               ) : (

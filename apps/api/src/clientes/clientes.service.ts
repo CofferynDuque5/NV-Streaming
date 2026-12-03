@@ -696,6 +696,166 @@ export class ClientesService {
    * del registro pasan también, y la ficha vacía del registro queda archivada.
    * Solo si la ficha del registro no tiene compras ni pagos propios.
    */
+  /**
+   * Une otra ficha del mismo cliente (sin acceso al panel) a esta: pasan sus
+   * suscripciones, facturas, pagos y demás movimientos, y esa ficha queda
+   * archivada. No se borra nada.
+   */
+  async unirFicha(
+    auth: ContextoAuth,
+    id: string,
+    origenId: string,
+    cliente: InfoCliente,
+  ): Promise<ResultadoTraerCuentas> {
+    if (id === origenId) throw new ErrorApp(409, 'MISMA_FICHA', 'Elige otra ficha.');
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM clientes WHERE id IN (${id}::uuid, ${origenId}::uuid) FOR UPDATE`;
+      const destino = await this.exigirAlcance(auth, id, tx);
+      const origen = await this.exigirAlcance(auth, origenId, tx);
+      if (destino.estado !== 'activo') {
+        throw new ErrorApp(409, 'CLIENTE_ARCHIVADO', 'Esta ficha está archivada.');
+      }
+      if (origen.usuarioId) {
+        throw new ErrorApp(
+          409,
+          'CLIENTE_CON_ACCESO',
+          'Esa ficha ya tiene su propio acceso al panel.',
+        );
+      }
+      if (origen.estado !== 'activo') {
+        throw new ErrorApp(
+          409,
+          'CLIENTE_ARCHIVADO',
+          'Esa ficha está archivada. Reactívala primero.',
+        );
+      }
+      // Choques que no se pueden unir solos (mismo cupón usado en las dos fichas).
+      const cuponesDestino = await tx.canjeCupon.findMany({
+        where: { clienteId: id },
+        select: { cuponId: true },
+      });
+      const choqueCupon = await tx.canjeCupon.count({
+        where: { clienteId: origenId, cuponId: { in: cuponesDestino.map((c) => c.cuponId) } },
+      });
+      if (choqueCupon > 0) {
+        throw new ErrorApp(
+          409,
+          'CUPON_EN_LAS_DOS',
+          'Las dos fichas usaron el mismo cupón: no se pueden unir solas. Escríbenos para revisarlas.',
+        );
+      }
+      const pedidosDestino = await tx.pedido.findMany({
+        where: { clienteId: id, claveIdempotencia: { not: null } },
+        select: { claveIdempotencia: true },
+      });
+      const choquePedido = await tx.pedido.count({
+        where: {
+          clienteId: origenId,
+          claveIdempotencia: {
+            in: pedidosDestino.flatMap((p) => (p.claveIdempotencia ? [p.claveIdempotencia] : [])),
+          },
+        },
+      });
+      if (choquePedido > 0) {
+        throw new ErrorApp(
+          409,
+          'PEDIDO_EN_LAS_DOS',
+          'Las dos fichas tienen el mismo pedido: no se pueden unir solas. Escríbenos para revisarlas.',
+        );
+      }
+      const donde = { clienteId: origenId };
+      const a = { clienteId: id };
+      const movidas = {
+        suscripciones: (await tx.suscripcion.updateMany({ where: donde, data: a })).count,
+        facturas: (await tx.factura.updateMany({ where: donde, data: a })).count,
+        pagos: (await tx.pago.updateMany({ where: donde, data: a })).count,
+        pedidos: (await tx.pedido.updateMany({ where: donde, data: a })).count,
+        entregas: (await tx.entrega.updateMany({ where: donde, data: a })).count,
+        recargas: (await tx.recargaBilletera.updateMany({ where: donde, data: a })).count,
+        movimientos: (await tx.movimientoBilletera.updateMany({ where: donde, data: a })).count,
+        comprasRevendedor: (await tx.compraRevendedor.updateMany({ where: donde, data: a })).count,
+        intentosPago: (await tx.intentoPago.updateMany({ where: donde, data: a })).count,
+        cupones: (await tx.canjeCupon.updateMany({ where: donde, data: a })).count,
+        metodosPago: (await tx.metodoPagoAutorizado.updateMany({ where: donde, data: a })).count,
+        tickets: (await tx.ticket.updateMany({ where: donde, data: a })).count,
+        notas: (await tx.notaInterna.updateMany({ where: donde, data: a })).count,
+        notificaciones: (await tx.notificacion.updateMany({ where: donde, data: a })).count,
+        conversaciones: (await tx.conversacionWhatsApp.updateMany({ where: donde, data: a })).count,
+      };
+      // Contactos: se copian los que faltan (la ficha vieja conserva los suyos).
+      const yaTiene = await tx.contactoCliente.findMany({
+        where: { clienteId: id },
+        select: { tipo: true, valor: true },
+      });
+      const clave = (t: string, v: string) => `${t}|${v.trim().toLowerCase()}`;
+      const existentes = new Set(yaTiene.map((c) => clave(c.tipo, c.valor)));
+      const suyos = await tx.contactoCliente.findMany({ where: donde });
+      const copiar = suyos.filter((c) => !existentes.has(clave(c.tipo, c.valor)));
+      if (copiar.length) {
+        await tx.contactoCliente.createMany({
+          data: copiar.map((c) => ({
+            clienteId: id,
+            tipo: c.tipo,
+            valor: c.valor,
+            consentimientoEn: c.consentimientoEn,
+          })),
+          skipDuplicates: true,
+        });
+      }
+      const saldo = destino.saldoUsd.add(origen.saldoUsd);
+      const responsable = destino.responsable ?? origen.responsable;
+      // «Cliente» = venta directa: nunca pasa a un revendedor.
+      const ventaDirecta = responsable?.trim().toLowerCase() === 'cliente';
+      // Solo se llenan datos vacíos: no se cambia nada que el equipo ya puso.
+      await tx.cliente.update({
+        where: { id },
+        data: {
+          saldoUsd: saldo,
+          correo: destino.correo ?? origen.correo,
+          documento: destino.documento ?? origen.documento,
+          pais: destino.pais ?? origen.pais,
+          responsable,
+          revendedorId: destino.revendedorId ?? (ventaDirecta ? null : origen.revendedorId),
+        },
+      });
+      await tx.cliente.update({
+        where: { id: origenId },
+        data: { estado: 'archivado', saldoUsd: 0 },
+      });
+      await this.auditoria.registrar(
+        {
+          actorId: auth.usuario.id,
+          accion: 'cliente.ficha_unida',
+          entidad: 'cliente',
+          entidadId: id,
+          antes: { saldoUsd: destino.saldoUsd.toString() },
+          despues: {
+            fichaUnida: origenId,
+            saldoUsd: saldo.toString(),
+            contactosCopiados: copiar.length,
+            ...movidas,
+          },
+          cliente,
+        },
+        tx,
+      );
+      await this.auditoria.registrar(
+        {
+          actorId: auth.usuario.id,
+          accion: 'cliente.archivado',
+          entidad: 'cliente',
+          entidadId: origenId,
+          antes: { estado: origen.estado, saldoUsd: origen.saldoUsd.toString() },
+          despues: { estado: 'archivado', saldoUsd: '0', unidaA: id },
+          cliente,
+        },
+        tx,
+      );
+      const suscripciones = await tx.suscripcion.count({ where: { clienteId: id } });
+      return { clienteId: id, suscripciones };
+    });
+  }
+
   async traerCuentas(
     auth: ContextoAuth,
     id: string,
