@@ -156,6 +156,30 @@ export class ClientesController {
     return this.clientes.traerCuentas(auth, id, cuerpo.origenId, cliente);
   }
 
+  @Post(':id/quitar-acceso')
+  @RequierePermiso('clientes.gestionar')
+  @HttpCode(200)
+  quitarAcceso(
+    @Auth() auth: ContextoAuth,
+    @Param('id', idValido) id: string,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.clientes.quitarAcceso(auth, id, cliente);
+  }
+
+  @Post(':id/unir-ficha')
+  @RequierePermiso('clientes.gestionar')
+  @HttpCode(200)
+  @DocCuerpo(traerCuentasSchema)
+  unirFicha(
+    @Auth() auth: ContextoAuth,
+    @Param('id', idValido) id: string,
+    @Body(validar(traerCuentasSchema)) cuerpo: z.output<typeof traerCuentasSchema>,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.clientes.unirFicha(auth, id, cuerpo.origenId, cliente);
+  }
+
   @Get(':id/notas')
   @RequierePermiso('clientes.notas')
   notas(@Auth() auth: ContextoAuth, @Param('id', idValido) id: string) {

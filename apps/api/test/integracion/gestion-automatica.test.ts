@@ -437,4 +437,111 @@ describe('gestión automática de Disney+', () => {
       await ctx.prisma.auditoria.count({ where: { accion: 'robot.aprendizaje_olvidado' } }),
     ).toBe(1);
   });
+
+  it('Robot en tu PC: la PC vinculada toma la tarea, la hace y el panel guarda el cambio', async () => {
+    const e = await escenario();
+    const trabajar = vi.spyOn(robot, 'trabajar');
+    const pc = async (metodo: string, ruta: string, llave: string | null, cuerpo?: unknown) => {
+      const r = await ctx.app.inject({
+        method: metodo as 'GET',
+        url: `/api/v1/robot-pc${ruta}`,
+        headers: llave ? { 'x-nv-robot-pc': llave } : {},
+        ...(cuerpo === undefined ? {} : { payload: cuerpo as object }),
+      });
+      return { estado: r.statusCode, cuerpo: r.body ? r.json() : null };
+    };
+
+    // Vincular una PC pide permiso para ver claves; la llave sale una sola vez.
+    expect((await e.ventas.post('/gestion-automatica/pcs', { nombre: 'PC' })).estado).toBe(403);
+    const v = await e.admin.post('/gestion-automatica/pcs', { nombre: 'PC de Nathan' });
+    expect(v.estado).toBe(201);
+    const llave = v.cuerpo.llave as string;
+    expect(llave).toMatch(/^nvpc_/);
+    const guardada = await ctx.prisma.robotPc.findFirstOrThrow();
+    expect(guardada.llaveHash).not.toContain(llave);
+    expect((await pc('POST', '/tomar', null)).estado).toBe(401);
+    expect((await pc('POST', '/tomar', 'nvpc_' + 'x'.repeat(43))).estado).toBe(401);
+    expect((await pc('GET', '/yo', llave)).cuerpo).toEqual({ nombre: 'PC de Nathan' });
+
+    // Disney+ trabaja en la PC: el servidor no toma sus tareas.
+    expect(
+      (await e.operador.put('/gestion-automatica/disney/salida', { salida: 'pc' })).cuerpo.salida,
+    ).toBe('pc');
+    const url = `/gestion-automatica/disney/cuentas/${e.alDia}/tareas`;
+    await e.operador.post(url, { tipo: 'cambiar_clave', clave: 'Nueva-Clave-123' });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(trabajar).not.toHaveBeenCalled();
+
+    const t = (await pc('POST', '/tomar', llave)).cuerpo.tarea;
+    expect(t).toMatchObject({
+      plataforma: 'disney',
+      tipo: 'cambiar_clave',
+      correo: 'disney1@serviciosnat.com',
+      clave: 'Clave-Disney-1',
+      datos: { clave: 'Nueva-Clave-123' },
+    });
+    let lista = (await e.operador.get('/gestion-automatica/disney')).cuerpo;
+    expect(lista.pcs).toEqual([
+      expect.objectContaining({ nombre: 'PC de Nathan', conectada: true }),
+    ]);
+    const enLista = lista.cuentas.find((c: { cuentaId: string }) => c.cuentaId === e.alDia)
+      .tareas[0];
+    expect(enLista).toMatchObject({ estado: 'trabajando', enPc: 'PC de Nathan' });
+
+    await pc('POST', `/tareas/${t.id}/ayuda`, llave, { mensaje: 'Resuelve el captcha.' });
+    let fila = await ctx.prisma.tareaRobot.findUniqueOrThrow({ where: { id: t.id } });
+    expect(fila.estado).toBe('esperando_ayuda');
+    expect(fila.mensaje).toContain('PC de Nathan');
+    await pc('POST', `/tareas/${t.id}/seguir`, llave);
+
+    // La clave que queda es la pedida, aunque la PC diga otra.
+    const fin = await pc('POST', `/tareas/${t.id}/fin`, llave, {
+      resultado: { mensaje: 'Contraseña cambiada.', claveNueva: 'Otra-Clave-999' },
+      sesion: JSON.stringify({ cookies: [], origins: [] }),
+    });
+    expect(fin.cuerpo).toEqual({ ok: true });
+    fila = await ctx.prisma.tareaRobot.findUniqueOrThrow({ where: { id: t.id } });
+    expect(fila.estado).toBe('lista');
+    expect(fila.datosCifrados).toBeNull();
+    const cuenta = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } });
+    expect(cifrador.descifrar(cuenta.claveCifrada, contextoClave(e.alDia))).toBe('Nueva-Clave-123');
+    expect(await ctx.prisma.sesionRobot.count({ where: { cuentaId: e.alDia } })).toBe(1);
+    expect((await pc('POST', '/tomar', llave)).cuerpo).toEqual({ tarea: null });
+
+    // Cancelada desde el panel: la PC lo ve y lo que avise ya no cuenta.
+    await e.operador.post(url, { tipo: 'revisar' });
+    const t2 = (await pc('POST', '/tomar', llave)).cuerpo.tarea;
+    expect((await e.operador.post(`/gestion-automatica/tareas/${t2.id}/cancelar`)).estado).toBe(
+      200,
+    );
+    expect((await pc('GET', `/tareas/${t2.id}/estado`, llave)).cuerpo).toEqual({ sigue: false });
+    expect(
+      (await pc('POST', `/tareas/${t2.id}/fin`, llave, { error: { motivo: 'X', mensaje: 'x' } }))
+        .cuerpo,
+    ).toEqual({ ok: false });
+    expect((await ctx.prisma.tareaRobot.findUniqueOrThrow({ where: { id: t2.id } })).estado).toBe(
+      'cancelada',
+    );
+
+    // Si la PC pide otra sin terminar la anterior, es que se cerró: esa queda con aviso.
+    await e.operador.post(url, { tipo: 'revisar' });
+    const t3 = (await pc('POST', '/tomar', llave)).cuerpo.tarea;
+    await pc('POST', '/tomar', llave);
+    const f3 = await ctx.prisma.tareaRobot.findUniqueOrThrow({ where: { id: t3.id } });
+    expect(f3.estado).toBe('error');
+    expect(f3.mensaje).toContain('Se cerró NV Robot');
+
+    // Quitada desde el panel, la llave deja de servir (la PC queda anotada, no se borra).
+    const id = v.cuerpo.id as string;
+    expect((await e.operador.delete(`/gestion-automatica/pcs/${id}`)).cuerpo).toEqual([]);
+    expect((await pc('POST', '/tomar', llave)).estado).toBe(401);
+    expect(await ctx.prisma.robotPc.count()).toBe(1);
+    lista = (await e.operador.get('/gestion-automatica/disney')).cuerpo;
+    expect(lista.pcs).toEqual([]);
+    expect(
+      await ctx.prisma.auditoria.count({
+        where: { accion: { in: ['robot.pc_vinculada', 'robot.pc_quitada'] } },
+      }),
+    ).toBe(2);
+  });
 });

@@ -6,6 +6,7 @@ import { hashContrasena, verificarContrasena } from '../auth/contrasenas.js';
 import { DosPasosService } from '../auth/dos-pasos.service.js';
 import { sesionActual, sesionListada, usuarioPublico } from '../auth/presentacion.js';
 import { SesionesService } from '../auth/sesiones.service.js';
+import { TokensService } from '../auth/tokens.service.js';
 import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
 import { ErrorApp, Errores } from '../comun/errores.js';
 import { PRISMA } from '../comun/tokens.js';
@@ -28,7 +29,61 @@ export class CuentaService {
     @Inject(LimitesService) private readonly limites: LimitesService,
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
     @Inject(CorreoService) private readonly correo: CorreoService,
+    @Inject(TokensService) private readonly tokens: TokensService,
   ) {}
+
+  /**
+   * Pide cambiar el correo con el que se entra (cualquier rol). Se confirma con la
+   * contraseña y con un enlace que llega al correo nuevo; hasta entonces sigue el actual.
+   */
+  async pedirCambioCorreo(
+    auth: ContextoAuth,
+    entrada: { correo: string; contrasena: string },
+    cliente: InfoCliente,
+  ): Promise<void> {
+    await this.limites.consumir(`contrasena:usuario:${auth.usuario.id}`, LIMITES.contrasenaUsuario);
+    if (!(await verificarContrasena(auth.usuario.hashContrasena, entrada.contrasena))) {
+      throw new ErrorApp(400, 'CONTRASENA_INCORRECTA', 'La contraseña no es correcta.', {
+        contrasena: ['La contraseña no es correcta.'],
+      });
+    }
+    const nuevo = entrada.correo;
+    if (nuevo === auth.usuario.correo) {
+      throw new ErrorApp(409, 'MISMO_CORREO', 'Ese ya es tu correo.', {
+        correo: ['Ese ya es tu correo.'],
+      });
+    }
+    await this.limites.consumir(`correo:destino:${nuevo}`, LIMITES.correoPorDestino);
+    if (await this.prisma.usuario.findUnique({ where: { correo: nuevo }, select: { id: true } })) {
+      throw new ErrorApp(409, 'CORREO_EN_USO', 'Ese correo ya tiene una cuenta.', {
+        correo: ['Ese correo ya tiene una cuenta.'],
+      });
+    }
+    const token = await this.prisma.$transaction(async (tx) => {
+      await tx.usuario.update({ where: { id: auth.usuario.id }, data: { correoNuevo: nuevo } });
+      await this.auditoria.registrar(
+        {
+          actorId: auth.usuario.id,
+          accion: 'usuario.cambio_correo_pedido',
+          entidad: 'usuario',
+          entidadId: auth.usuario.id,
+          antes: { correo: auth.usuario.correo },
+          despues: { correoNuevo: nuevo },
+          cliente,
+        },
+        tx,
+      );
+      return this.tokens.emitir(auth.usuario.id, 'cambiar_correo', tx);
+    });
+    await this.correo.enviar(
+      nuevo,
+      'confirmarCambioCorreo',
+      Plantillas.confirmarCambioCorreo(
+        auth.usuario.nombre,
+        this.correo.urlWeb('/cambiar-correo', { token }),
+      ),
+    );
+  }
 
   async listarSesiones(auth: ContextoAuth): Promise<SesionListada[]> {
     const activas = await this.sesiones.listarActivas(auth.usuario.id);

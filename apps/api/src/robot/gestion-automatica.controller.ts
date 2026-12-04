@@ -13,12 +13,13 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import {
   configRobotSchema,
-  configSalidaSchema,
+  configSalidaPlataformaSchema,
   gestoAyudaSchema,
   pedirTareaRobotSchema,
   plataformaRobotSchema,
   revisarPlataformaSchema,
   uuidSchema,
+  vincularPcSchema,
 } from '@nv/shared';
 import type { z } from 'zod';
 import {
@@ -69,6 +70,38 @@ export class GestionAutomaticaController {
     @Cliente() cliente: InfoCliente,
   ) {
     return this.gestion.gesto(auth, id, cuerpo, cliente);
+  }
+
+  /** PCs vinculadas para «Robot en tu PC». */
+  @Get('pcs')
+  @Header('Cache-Control', SIN_CACHE)
+  @RequierePermiso('cuentas.gestionar')
+  pcs() {
+    return this.gestion.listarPcs();
+  }
+
+  /** Vincula una PC. Su llave se muestra una sola vez (la PC recibe claves de cuentas). */
+  @Post('pcs')
+  @Header('Cache-Control', SIN_CACHE)
+  @RequierePermiso('cuentas.revelar')
+  @DocCuerpo(vincularPcSchema)
+  vincularPc(
+    @Auth() auth: ContextoAuth,
+    @Body(validar(vincularPcSchema)) cuerpo: z.output<typeof vincularPcSchema>,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.gestion.vincularPc(auth, cuerpo.nombre, cliente);
+  }
+
+  /** Quita una PC: su llave deja de servir. */
+  @Delete('pcs/:id')
+  @RequierePermiso('cuentas.gestionar')
+  quitarPc(
+    @Auth() auth: ContextoAuth,
+    @Param('id', idValido) id: string,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.gestion.quitarPc(auth, id, cliente);
   }
 
   @Post('tareas/:id/cancelar')
@@ -147,11 +180,12 @@ export class GestionAutomaticaController {
   /** Por dónde sale el robot en esta plataforma: proxy, tu internet o el servidor. */
   @Put(':plataforma/salida')
   @RequierePermiso('cuentas.gestionar')
-  @DocCuerpo(configSalidaSchema)
+  @DocCuerpo(configSalidaPlataformaSchema)
   salida(
     @Auth() auth: ContextoAuth,
     @Param('plataforma', plataformaValida) plataforma: Plataforma,
-    @Body(validar(configSalidaSchema)) cuerpo: z.output<typeof configSalidaSchema>,
+    @Body(validar(configSalidaPlataformaSchema))
+    cuerpo: z.output<typeof configSalidaPlataformaSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
     return this.gestion.guardarSalida(auth, plataforma, cuerpo.salida, cliente);

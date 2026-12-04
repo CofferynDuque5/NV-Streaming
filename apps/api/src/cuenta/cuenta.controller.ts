@@ -14,6 +14,7 @@ import { ApiTags } from '@nestjs/swagger';
 import {
   actualizarPerfilSchema,
   cambiarContrasenaSchema,
+  cambiarCorreoSchema,
   confirmar2faSchema,
   desactivar2faSchema,
   uuidSchema,
@@ -89,6 +90,20 @@ export class CuentaController {
   ) {
     await this.cuenta.cambiarContrasena(auth, cuerpo, cliente);
     return { mensaje: 'Tu contraseña se cambió y cerramos tus otras sesiones.' };
+  }
+
+  @Post('correo')
+  @HttpCode(200)
+  @DocCuerpo(cambiarCorreoSchema)
+  async cambiarCorreo(
+    @Auth() auth: ContextoAuth,
+    @Body(validar(cambiarCorreoSchema)) cuerpo: z.output<typeof cambiarCorreoSchema>,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    await this.cuenta.pedirCambioCorreo(auth, cuerpo, cliente);
+    return {
+      mensaje: `Te enviamos un enlace a ${cuerpo.correo}. Ábrelo para confirmar el cambio.`,
+    };
   }
 
   @Get('2fa')

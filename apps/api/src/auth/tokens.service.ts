@@ -8,6 +8,7 @@ const DURACION_MINUTOS: Record<TipoToken, number> = {
   verificar_correo: 24 * 60,
   recuperar_contrasena: 30,
   invitacion: 72 * 60,
+  cambiar_correo: 24 * 60,
 };
 
 type ClienteTx = Pick<PrismaClient, 'tokenUnUso'>;

@@ -24,6 +24,7 @@ import { Celda, Cuerpo, Encabezados, Tabla } from '@/componentes/ui/tabla';
 import { formatearDia, formatearFechaHora } from '@/lib/formato';
 import { AyudaEnVivo } from './ayuda-en-vivo';
 import { ErrorGeneral, useAccion } from './piezas';
+import { RobotEnPc } from './robot-en-pc';
 import { SalidaRobot } from './salida-robot';
 
 type Tono = 'neutro' | 'exito' | 'aviso' | 'peligro';
@@ -713,7 +714,18 @@ export function GestionPlataforma({
         )}
 
         {esperando.map(({ c, t }) =>
-          puedeAyudar ? (
+          t.enPc ? (
+            t.estado === 'esperando_ayuda' ? (
+              <Alerta key={t.id} tono="aviso">
+                {NOMBRE_TAREA_ROBOT[t.tipo]} en {c.pista}: {t.mensaje ?? 'el robot espera ayuda'}.
+                Resuélvelo en esa PC y pulsa ENTER en NV Robot.
+              </Alerta>
+            ) : (
+              <Alerta key={t.id} tono="info">
+                {NOMBRE_TAREA_ROBOT[t.tipo]} en {c.pista}: trabajando en la PC «{t.enPc}».
+              </Alerta>
+            )
+          ) : puedeAyudar ? (
             <AyudaEnVivo
               key={t.id}
               tareaId={t.id}
@@ -738,7 +750,10 @@ export function GestionPlataforma({
             inicial={datos.salida}
             conProxy={datos.conProxy}
             comandoTunel={datos.comandoTunel}
-          />
+            conPc
+          >
+            <RobotEnPc pcs={datos.pcs} puedeVincular={puedeAyudar} />
+          </SalidaRobot>
         )}
         <div className="flex flex-wrap items-end justify-between gap-3">
           {puedeGestionar ? <Pais plataforma={datos.plataforma} inicial={datos.pais} /> : <span />}

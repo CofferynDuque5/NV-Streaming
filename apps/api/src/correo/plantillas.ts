@@ -101,6 +101,28 @@ export const Plantillas = {
       html: envolver('Tu contraseña se cambió', p),
     };
   },
+  confirmarCambioCorreo(nombre: string, url: string): CorreoRenderizado {
+    const p = [
+      `Hola, ${nombre}.`,
+      'Pediste usar este correo para entrar a NV Streaming. Confírmalo con el botón; el enlace vence en 24 horas. Si no fuiste tú, ignora este mensaje.',
+    ];
+    return {
+      asunto: 'Confirma tu correo nuevo',
+      texto: texto(p, url),
+      html: envolver('Confirma tu correo nuevo', p, { texto: 'Confirmar correo nuevo', url }),
+    };
+  },
+  correoCambiado(nombre: string, nuevo: string): CorreoRenderizado {
+    const p = [
+      `Hola, ${nombre}.`,
+      `Tu correo de acceso a NV Streaming ahora es ${nuevo}. Desde ahora entras con ese correo. Si no fuiste tú, escribe a soporte de inmediato.`,
+    ];
+    return {
+      asunto: 'Tu correo de acceso cambió',
+      texto: texto(p),
+      html: envolver('Tu correo de acceso cambió', p),
+    };
+  },
   invitacion(nombreRol: string, url: string): CorreoRenderizado {
     const p = [
       `Te invitaron a NV Streaming con el rol de ${nombreRol}.`,

@@ -514,3 +514,44 @@ function EnlaceInvalido({ error, ruta }: { error: ErrorLlamada | null; ruta?: st
     </Alerta>
   );
 }
+
+export function ConfirmarCambioCorreo({ token }: { token: string }) {
+  const { enviar, error, cargando, exito } = useEnvio('/auth/correo/confirmar-cambio');
+  if (exito) {
+    return (
+      <ResultadoAcceso
+        titulo="Correo cambiado"
+        color="#22c55e"
+        icono={<CircleCheck />}
+        acciones={<BotonEnlace href="/ingresar">Ingresar</BotonEnlace>}
+      >
+        <p>Desde ahora entras con tu correo nuevo.</p>
+      </ResultadoAcceso>
+    );
+  }
+  return (
+    <>
+      <EncabezadoAcceso
+        icono={
+          <OrbeAcceso color="#22d3ee" className="size-[3.25rem] text-[1.4rem]">
+            <MailCheck />
+          </OrbeAcceso>
+        }
+        titulo="Confirma tu correo nuevo"
+        descripcion="Toca el botón para entrar desde ahora con este correo."
+      />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void enviar({ token });
+        }}
+        className="grid gap-3.5"
+      >
+        <EnlaceInvalido error={error} />
+        <Boton type="submit" tamano="lg" cargando={cargando} className="w-full">
+          Confirmar correo nuevo
+        </Boton>
+      </form>
+    </>
+  );
+}

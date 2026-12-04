@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { conectar, type Contexto, crearContexto, limpiar, prepararCatalogo } from './ayudas.js';
+import {
+  CONTRASENA,
+  conectar,
+  type Contexto,
+  crearContexto,
+  limpiar,
+  prepararCatalogo,
+  tokenDelUltimoCorreo,
+} from './ayudas.js';
 
 let ctx: Contexto;
 beforeAll(async () => {
@@ -112,6 +120,126 @@ describe('fichas de clientes', () => {
     // Otra vez no se puede: la ficha vieja ya tiene acceso.
     const otra = await admin.post(`/clientes/${viejaId}/traer-cuentas`, { origenId: nueva.id });
     expect(otra.estado).toBe(409);
+  });
+
+  it('une a su ficha la cuenta que quedó en otra ficha suya', async () => {
+    const { n: admin } = await conectar(ctx, 'admin');
+    const e = await prepararCatalogo(admin);
+    const crearFicha = async (nombre: string, whatsapp: string) => {
+      const r = await admin.post('/clientes', { nombre, whatsapp, responsable: 'Cliente' });
+      expect(r.estado, JSON.stringify(r.cuerpo)).toBe(201);
+      const id = r.cuerpo.id as string;
+      const s = await admin.post('/suscripciones', {
+        clienteId: id,
+        planId: e.planId,
+        moneda: 'USD',
+      });
+      expect(s.estado).toBe(201);
+      return id;
+    };
+    const una = await crearFicha('Pedro Ruiz', '+58 414 5550001');
+    const otra = await crearFicha('Pedro R', '+58 424 5550002');
+    const { usuario, n: pedro } = await conectar(ctx, 'cliente', 'pedro@example.com');
+    await ctx.prisma.cliente.update({ where: { id: una }, data: { usuarioId: usuario.id } });
+
+    const r = await admin.post(`/clientes/${una}/unir-ficha`, { origenId: otra });
+    expect(r.estado, JSON.stringify(r.cuerpo)).toBe(200);
+    expect(r.cuerpo).toEqual({ clienteId: una, suscripciones: 2 });
+    expect(await ctx.prisma.suscripcion.count({ where: { clienteId: una } })).toBe(2);
+    expect(await ctx.prisma.factura.count({ where: { clienteId: otra } })).toBe(0);
+    const ficha = await ctx.prisma.cliente.findUniqueOrThrow({
+      where: { id: una },
+      include: { contactos: true },
+    });
+    expect(ficha.contactos.map((c) => c.valor).sort()).toEqual(['+584145550001', '+584245550002']);
+    expect(ficha.revendedorId).toBeNull();
+    expect(await ctx.prisma.cliente.findUniqueOrThrow({ where: { id: otra } })).toMatchObject({
+      estado: 'archivado',
+      usuarioId: null,
+    });
+    const panel = await pedro.get('/mi/suscripciones');
+    expect(panel.estado).toBe(200);
+
+    // Una ficha con su propio acceso no se puede unir.
+    const ajena = await admin.post(`/clientes/${otra}/unir-ficha`, { origenId: una });
+    expect(ajena.estado).toBe(409);
+  });
+
+  it('desasigna a un cliente traído por error: vuelve a su ficha del registro', async () => {
+    const { n: admin } = await conectar(ctx, 'admin');
+    const vieja = await admin.post('/clientes', { nombre: 'Marta Díaz' });
+    const viejaId = vieja.cuerpo.id as string;
+    const { usuario } = await conectar(ctx, 'cliente', 'marta@example.com');
+    const nueva = await ctx.prisma.cliente.create({
+      data: {
+        usuarioId: usuario.id,
+        nombre: 'Marta',
+        correo: usuario.correo,
+        origen: 'registro_web',
+      },
+    });
+    expect(
+      (await admin.post(`/clientes/${nueva.id}/traer-cuentas`, { origenId: viejaId })).estado,
+    ).toBe(200);
+
+    const r = await admin.post(`/clientes/${viejaId}/quitar-acceso`);
+    expect(r.estado, JSON.stringify(r.cuerpo)).toBe(200);
+    expect(r.cuerpo.clienteId).toBe(nueva.id);
+    expect(
+      (await ctx.prisma.cliente.findUniqueOrThrow({ where: { id: viejaId } })).usuarioId,
+    ).toBeNull();
+    expect(await ctx.prisma.cliente.findUniqueOrThrow({ where: { id: nueva.id } })).toMatchObject({
+      usuarioId: usuario.id,
+      estado: 'activo',
+    });
+    // Sin acceso ya no hay nada que desasignar.
+    expect((await admin.post(`/clientes/${viejaId}/quitar-acceso`)).estado).toBe(409);
+  });
+
+  it('el equipo cambia el correo con el que entra un cliente; ventas no', async () => {
+    const { n: admin } = await conectar(ctx, 'admin');
+    const { usuario } = await conectar(ctx, 'cliente', 'leo@example.com');
+    const ficha = await ctx.prisma.cliente.create({
+      data: {
+        usuarioId: usuario.id,
+        nombre: 'Leo',
+        correo: usuario.correo,
+        origen: 'registro_web',
+      },
+    });
+    const r = await admin.patch(`/clientes/${ficha.id}`, { correo: 'leo.nuevo@example.com' });
+    expect(r.estado, JSON.stringify(r.cuerpo)).toBe(200);
+    expect(r.cuerpo.correo).toBe('leo.nuevo@example.com');
+    expect((await ctx.prisma.usuario.findUniqueOrThrow({ where: { id: usuario.id } })).correo).toBe(
+      'leo.nuevo@example.com',
+    );
+    const vacio = await admin.patch(`/clientes/${ficha.id}`, { correo: '' });
+    expect(vacio.estado).toBe(409);
+  });
+
+  it('cada persona cambia su correo de acceso con un enlace al correo nuevo', async () => {
+    const { usuario, n } = await conectar(ctx, 'revendedor', 'tienda@example.com');
+    const mal = await n.post('/cuenta/correo', { correo: 'otra@example.com', contrasena: 'no-es' });
+    expect(mal.estado).toBe(400);
+    const r = await n.post('/cuenta/correo', {
+      correo: 'Otra@Example.com',
+      contrasena: CONTRASENA,
+    });
+    expect(r.estado, JSON.stringify(r.cuerpo)).toBe(200);
+    // Hasta confirmar sigue el correo actual.
+    expect((await ctx.prisma.usuario.findUniqueOrThrow({ where: { id: usuario.id } })).correo).toBe(
+      'tienda@example.com',
+    );
+    const token = await tokenDelUltimoCorreo(ctx.prisma, 'otra@example.com');
+    const ok = await n.post('/auth/correo/confirmar-cambio', { token });
+    expect(ok.estado, JSON.stringify(ok.cuerpo)).toBe(200);
+    expect(await ctx.prisma.usuario.findUniqueOrThrow({ where: { id: usuario.id } })).toMatchObject(
+      {
+        correo: 'otra@example.com',
+        correoNuevo: null,
+      },
+    );
+    expect((await n.post('/auth/correo/confirmar-cambio', { token })).estado).toBe(400);
   });
 
   it('no une si la ficha del registro ya tiene compras propias', async () => {

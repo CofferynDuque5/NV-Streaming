@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { SalidaRobot } from './esquemas/codigos.js';
+import { SALIDAS_ROBOT } from './esquemas/codigos.js';
 import { uuidSchema } from './esquemas/comunes.js';
 
 /**
@@ -226,6 +226,8 @@ export interface TareaRobotPublica {
   diagnostico: DiagnosticoRobot | null;
   creadaEn: string;
   terminadaEn: string | null;
+  /** Nombre de la PC que la tomó (null: la hace el servidor o aún no la toma nadie). */
+  enPc?: string | null;
 }
 
 export interface CuentaRobotPublica {
@@ -254,8 +256,10 @@ export interface ListaRobotPublica {
   pais: string | null;
   /** El proxy (el mismo del robot de Spotify) está configurado. */
   conProxy: boolean;
-  /** Por dónde sale el robot en esta plataforma. */
-  salida: SalidaRobot;
+  /** Por dónde sale el robot en esta plataforma («pc»: lo hace el robot en tu PC). */
+  salida: SalidaPlataforma;
+  /** PCs vinculadas para hacer las tareas («Robot en tu PC»). */
+  pcs: RobotPcPublico[];
   /** Comando para abrir en la PC el túnel a tu internet (null: falta prepararlo). */
   comandoTunel: string | null;
   corriendo: boolean;
@@ -263,3 +267,115 @@ export interface ListaRobotPublica {
   /** Lo que el robot aprendió de las personas en esta plataforma. */
   aprendizajes: AprendizajeRobotPublico[];
 }
+
+// ── Robot en tu PC ──────────────────────────────────────────────────────────
+
+/**
+ * Por dónde trabaja el robot en Disney+ y Prime Video: las salidas del servidor
+ * (proxy, tu internet o el servidor) o «pc»: el programa NV Robot en tu PC toma las
+ * tareas y las hace en tu propio Chrome, con tu internet.
+ */
+export const SALIDAS_PLATAFORMA = [...SALIDAS_ROBOT, 'pc'] as const;
+export type SalidaPlataforma = (typeof SALIDAS_PLATAFORMA)[number];
+export const configSalidaPlataformaSchema = z.object({ salida: z.enum(SALIDAS_PLATAFORMA) });
+
+/** Una PC vinculada. Nunca sale su llave. */
+export interface RobotPcPublico {
+  id: string;
+  nombre: string;
+  creadaEn: string;
+  /** Última vez que preguntó por tareas (null: nunca). */
+  ultimaVezEn: string | null;
+  /** Preguntó por tareas hace menos de 2 minutos (el programa está abierto). */
+  conectada: boolean;
+}
+
+export const vincularPcSchema = z.object({
+  nombre: z
+    .string()
+    .trim()
+    .min(1, 'Ponle un nombre a la PC.')
+    .max(60, 'El nombre es de máximo 60 letras.'),
+});
+export type VincularPcEntrada = z.infer<typeof vincularPcSchema>;
+
+/** La llave de la PC: se muestra una sola vez, al vincularla. */
+export interface PcVinculada {
+  id: string;
+  nombre: string;
+  llave: string;
+}
+
+/** Trabajo que recibe la PC (con la clave: solo viaja a una PC vinculada, por HTTPS). */
+export interface TareaPc {
+  id: string;
+  plataforma: PlataformaRobot;
+  tipo: TipoTareaRobot;
+  correo: string;
+  clave: string;
+  /** Cookies guardadas (JSON de Playwright), o null para entrar de cero. */
+  sesion: string | null;
+  /** Clave nueva, PIN o nombres de perfil, según la tarea. */
+  datos: { clave?: string; pin?: string; nombre?: string; nombreWeb?: string };
+  /** PIN guardados en el panel por nombre de perfil (para entrar a un perfil con PIN). */
+  pines: { nombre: string; pin: string }[];
+  /** Lo que pulsaron personas otras veces, por paso. */
+  aprendido: Record<string, string[]>;
+}
+
+const perfilWebSchema = z.object({
+  nombre: z.string().max(60),
+  conPin: z.boolean().nullable(),
+});
+const diagnosticoSchema = z.object({
+  paso: z.string().max(80),
+  url: z.string().max(300),
+  textos: z.array(z.string().max(300)).max(80),
+  en: z.string().max(40),
+});
+const lecturaSchema = z.object({
+  situacion: z.enum(['al_dia', 'pago_fallido', 'pausa', 'caida', 'desconocida']),
+  plan: z.string().max(120).nullable(),
+  vencimiento: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable(),
+  perfiles: z.array(perfilWebSchema).max(20).nullable(),
+  dispositivos: z.number().int().min(0).max(1000).nullable(),
+});
+
+/** Lo que la PC avisa al terminar: el resultado y la sesión, o el error. */
+export const finTareaPcSchema = z.union([
+  z.object({
+    resultado: z.object({
+      lectura: lecturaSchema.optional(),
+      perfiles: z.array(perfilWebSchema).max(20).optional(),
+      mensaje: z.string().max(300).nullable(),
+      diagnostico: diagnosticoSchema.nullable().optional(),
+      claveNueva: z.string().min(8).max(64).optional(),
+      nombrePanel: z.string().max(40).optional(),
+      pin: z
+        .string()
+        .regex(/^\d{4}$/)
+        .nullable()
+        .optional(),
+    }),
+    /** Cookies de la sesión (JSON de Playwright). */
+    sesion: z.string().max(900_000),
+  }),
+  z.object({
+    error: z.object({
+      motivo: z.string().max(30),
+      mensaje: z.string().max(300),
+      diagnostico: diagnosticoSchema.nullable().optional(),
+    }),
+  }),
+]);
+export type FinTareaPc = z.infer<typeof finTareaPcSchema>;
+
+export const ayudaPcSchema = z.object({ mensaje: z.string().min(1).max(300) });
+export const codigoPcSchema = z.object({ desde: z.string().datetime() });
+export const aprenderPcSchema = z.object({
+  paso: z.string().min(1).max(80),
+  texto: z.string().min(1).max(80),
+});
