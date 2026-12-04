@@ -1,8 +1,8 @@
 'use client';
 
-import type { PruebaProxySpotify, SalidaRobot as Salida } from '@nv/shared';
+import type { PruebaProxySpotify, SalidaPlataforma as Salida } from '@nv/shared';
 import { Wifi } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Alerta } from '@/componentes/ui/alerta';
 import { Boton } from '@/componentes/ui/boton';
 import { ErrorGeneral, useAccion } from './piezas';
@@ -15,6 +15,11 @@ const OPCIONES: { valor: Salida; nombre: string; detalle: string }[] = [
     detalle: 'Sale por el internet de tu PC, con la ventana del túnel abierta.',
   },
   { valor: 'servidor', nombre: 'Servidor', detalle: 'Sale con la IP del servidor, sin proxy.' },
+  {
+    valor: 'pc',
+    nombre: 'Mi PC',
+    detalle: 'Las tareas las hace NV Robot en tu PC, con tu Chrome y tu internet.',
+  },
 ];
 
 /**
@@ -27,12 +32,18 @@ export function SalidaRobot({
   inicial,
   conProxy,
   comandoTunel,
+  conPc = false,
+  children,
 }: {
   rutaGuardar: string;
   rutaProbar: string;
   inicial: Salida;
   conProxy: boolean;
   comandoTunel: string | null;
+  /** Ofrece «Mi PC» (Robot en tu PC: solo Disney+ y Prime Video). */
+  conPc?: boolean;
+  /** Lo que se muestra con «Mi PC» elegida (las PCs vinculadas). */
+  children?: ReactNode;
 }) {
   const { ejecutar, cargando, error } = useAccion();
   const [salida, setSalida] = useState<Salida>(inicial);
@@ -57,7 +68,7 @@ export function SalidaRobot({
         <Wifi className="size-3.5 text-cian" aria-hidden="true" /> Salida del robot a internet
       </legend>
       <div className="flex flex-wrap items-center gap-2" role="radiogroup">
-        {OPCIONES.map((o) => (
+        {OPCIONES.filter((o) => conPc || o.valor !== 'pc').map((o) => (
           <Boton
             key={o.valor}
             tamano="sm"
@@ -71,9 +82,11 @@ export function SalidaRobot({
             {o.nombre}
           </Boton>
         ))}
-        <Boton tamano="sm" variante="fantasma" cargando={cargando} onClick={() => void probar()}>
-          Probar
-        </Boton>
+        {salida !== 'pc' && (
+          <Boton tamano="sm" variante="fantasma" cargando={cargando} onClick={() => void probar()}>
+            Probar
+          </Boton>
+        )}
       </div>
       <p className="text-xs text-tinta-tenue">
         {OPCIONES.find((o) => o.valor === salida)?.detalle}
@@ -97,6 +110,7 @@ export function SalidaRobot({
             <code className="font-mono">bash infra/actualizar.sh</code>.
           </Alerta>
         ))}
+      {salida === 'pc' && children}
       {prueba &&
         (prueba.ok ? (
           <p className="text-xs text-exito" aria-live="polite">
