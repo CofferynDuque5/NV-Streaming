@@ -167,7 +167,7 @@ export function TusDatos({ inicial }: { inicial: DatosIniciales }) {
           <Mensaje
             id={`${id}-correo-ayuda`}
             estado=""
-            texto="Para cambiarlo escríbenos a soporte."
+            texto="Para cambiarlo usa «Correo de acceso» más abajo."
           />
         </div>
         <div className="grid content-start gap-1.5">
@@ -755,5 +755,96 @@ export function Recordatorios({ recibir }: { recibir: boolean }) {
       )}
       {error && <MensajeError error={error} />}
     </div>
+  );
+}
+
+/** Cambiar el correo con el que se entra: se confirma con la contraseña y un enlace al correo nuevo. */
+export function CambiarCorreo({
+  correo,
+  pendiente,
+}: {
+  correo: string;
+  pendiente?: string | null;
+}) {
+  const notificar = useNotificar();
+  const router = useRouter();
+  const id = useId();
+  const [nuevo, setNuevo] = useState('');
+  const [contrasena, setContrasena] = useState('');
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState<ErrorLlamada | null>(null);
+  const [enviadoA, setEnviadoA] = useState<string | null>(pendiente ?? null);
+  const campos = erroresPorCampo(error);
+  const vNuevo: Validacion = campos.correo ? ['mal', campos.correo] : ['', ''];
+  const vClave: Validacion = campos.contrasena ? ['mal', campos.contrasena] : ['', ''];
+
+  async function enviar(e: FormEvent) {
+    e.preventDefault();
+    if (!nuevo.trim() || !contrasena) return;
+    setCargando(true);
+    setError(null);
+    const r = await llamarApi('POST', '/cuenta/correo', { correo: nuevo.trim(), contrasena });
+    setCargando(false);
+    if (!r.ok) return setError(r.error);
+    setEnviadoA(nuevo.trim().toLowerCase());
+    setNuevo('');
+    setContrasena('');
+    notificar('Te enviamos un enlace al correo nuevo.');
+    router.refresh();
+  }
+
+  return (
+    <form noValidate onSubmit={enviar} className="grid gap-3.5">
+      <p className="text-sm text-tinta-suave">
+        Hoy entras con <span className="font-medium break-all text-tinta">{correo}</span>.
+      </p>
+      {enviadoA && (
+        <p className="text-sm text-tinta-suave">
+          Falta confirmar <span className="font-medium break-all">{enviadoA}</span>: abre el enlace
+          que te enviamos. Hasta entonces sigues entrando con el actual.
+        </p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid content-start gap-1.5">
+          <Etiqueta htmlFor={`${id}-correo`}>Correo nuevo</Etiqueta>
+          <input
+            id={`${id}-correo`}
+            type="email"
+            autoComplete="email"
+            maxLength={254}
+            value={nuevo}
+            onChange={(e) => setNuevo(e.target.value)}
+            aria-invalid={vNuevo[0] === 'mal' || undefined}
+            aria-describedby={`${id}-correo-ayuda`}
+            className={claseEntrada(vNuevo[0])}
+          />
+          <Mensaje id={`${id}-correo-ayuda`} estado={vNuevo[0]} texto={vNuevo[1]} />
+        </div>
+        <div className="grid content-start gap-1.5">
+          <Etiqueta htmlFor={`${id}-clave`}>Tu contraseña</Etiqueta>
+          <input
+            id={`${id}-clave`}
+            type="password"
+            autoComplete="current-password"
+            maxLength={128}
+            value={contrasena}
+            onChange={(e) => setContrasena(e.target.value)}
+            aria-invalid={vClave[0] === 'mal' || undefined}
+            aria-describedby={`${id}-clave-ayuda`}
+            className={claseEntrada(vClave[0])}
+          />
+          <Mensaje id={`${id}-clave-ayuda`} estado={vClave[0]} texto={vClave[1]} />
+        </div>
+      </div>
+      {error && !error.campos && <MensajeError error={error} />}
+      <Boton
+        type="submit"
+        cargando={cargando}
+        disabled={!nuevo.trim() || !contrasena}
+        className="justify-self-start"
+      >
+        Cambiar correo
+      </Boton>
+    </form>
   );
 }

@@ -243,6 +243,51 @@ export class AuthService {
     });
   }
 
+  /** Confirma el correo nuevo con el enlace: desde ahora entra con ese correo. */
+  async confirmarCambioCorreo(token: string, cliente: InfoCliente): Promise<void> {
+    await this.limites.consumir(`tokens:ip:${cliente.ip}`, LIMITES.tokensIp);
+    const { usuario, anterior } = await this.prisma.$transaction(async (tx) => {
+      const usuarioId = await this.tokens.consumir(token, 'cambiar_correo', tx);
+      const antes = await tx.usuario.findUniqueOrThrow({ where: { id: usuarioId } });
+      const nuevo = antes.correoNuevo;
+      if (!nuevo) {
+        throw new ErrorApp(
+          400,
+          'ENLACE_INVALIDO',
+          'El enlace no es válido o ya venció. Solicita uno nuevo.',
+        );
+      }
+      const otro = await tx.usuario.findUnique({ where: { correo: nuevo }, select: { id: true } });
+      if (otro && otro.id !== usuarioId) {
+        throw new ErrorApp(409, 'CORREO_EN_USO', 'Ese correo ya tiene una cuenta.');
+      }
+      const u = await tx.usuario.update({
+        where: { id: usuarioId },
+        data: { correo: nuevo, correoNuevo: null, correoVerificadoEn: new Date() },
+      });
+      // Su ficha de cliente (si tiene) usa el mismo correo.
+      await tx.cliente.updateMany({ where: { usuarioId }, data: { correo: nuevo } });
+      await this.auditoria.registrar(
+        {
+          actorId: usuarioId,
+          accion: 'usuario.correo_cambiado',
+          entidad: 'usuario',
+          entidadId: usuarioId,
+          antes: { correo: antes.correo },
+          despues: { correo: nuevo },
+          cliente,
+        },
+        tx,
+      );
+      return { usuario: u, anterior: antes.correo };
+    });
+    await this.correo.enviar(
+      anterior,
+      'correoCambiado',
+      Plantillas.correoCambiado(usuario.nombre, usuario.correo),
+    );
+  }
+
   /** Reenvía la verificación. Responde igual aunque el correo no exista. */
   async reenviarVerificacion(correo: string, cliente: InfoCliente): Promise<void> {
     await this.limites.consumir(`correo:ip:${cliente.ip}`, LIMITES.correoPorIp);

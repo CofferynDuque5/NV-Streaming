@@ -33,6 +33,7 @@ enum TipoToken {
   verificar_correo
   recuperar_contrasena
   invitacion
+  cambiar_correo
 }
 
 enum TipoActor {
@@ -50,6 +51,8 @@ model Usuario {
   rol                  Rol           @default(cliente)
   estado               EstadoUsuario @default(activo)
   correoVerificadoEn   DateTime?     @map("correo_verificado_en") @db.Timestamptz(3)
+  /// Correo nuevo que la persona pidió y aún no confirma con el enlace.
+  correoNuevo          String?       @map("correo_nuevo") @db.VarChar(254)
   /// Secreto TOTP cifrado (AES-256-GCM) una vez confirmado.
   totpSecreto          String?       @map("totp_secreto")
   /// Secreto TOTP cifrado mientras el usuario lo está configurando.

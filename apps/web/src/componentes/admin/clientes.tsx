@@ -15,6 +15,7 @@ import {
 } from '@nv/shared';
 import {
   ArrowDownToLine,
+  UserMinus,
   Calculator,
   PencilLine,
   Plus,
@@ -317,9 +318,12 @@ export function DatosCliente({
   cliente,
   puedeEditar,
   responsables,
+  puedeCorreoAcceso = false,
 }: {
   cliente: ClienteDetalle;
   puedeEditar: boolean;
+  /** Administración u operación: puede cambiar el correo con el que entra a su panel. */
+  puedeCorreoAcceso?: boolean;
   /** `null` si quien mira no puede reasignar (no tiene `usuarios.ver`). */
   responsables: Responsable[] | null;
 }) {
@@ -342,8 +346,10 @@ export function DatosCliente({
       pais: texto(d, 'pais'),
       monedaPreferida: texto(d, 'monedaPreferida'),
     };
-    // Si ya entra a su panel, el correo lo cambia él desde su cuenta.
-    if (!cliente.usuario) cuerpo.correo = texto(d, 'correo');
+    // Si ya entra a su panel, su correo de acceso solo lo cambia administración u operación.
+    const correo = texto(d, 'correo');
+    if (!cliente.usuario || (puedeCorreoAcceso && correo !== (cliente.correo ?? '')))
+      cuerpo.correo = correo;
     // Solo se reenvía el WhatsApp si cambió: al guardarlo se renueva la fecha del consentimiento.
     if (numero && (numero !== whatsapp?.valor || acepta !== Boolean(whatsapp?.consentimientoEn))) {
       cuerpo.whatsapp = numero;
@@ -403,10 +409,12 @@ export function DatosCliente({
             name="correo"
             type="email"
             defaultValue={cliente.correo ?? ''}
-            disabled={Boolean(cliente.usuario)}
+            disabled={Boolean(cliente.usuario) && !puedeCorreoAcceso}
             ayuda={
               cliente.usuario
-                ? 'Ya entra a su panel con este correo: solo él puede cambiarlo desde su cuenta.'
+                ? puedeCorreoAcceso
+                  ? 'Es el correo con el que entra a su panel: si lo cambias, entra con el nuevo y le avisamos al anterior.'
+                  : 'Ya entra a su panel con este correo: él lo cambia desde su cuenta.'
                 : undefined
             }
             error={campos.correo}
@@ -946,5 +954,62 @@ export function EstadoClienteAcciones({ id, estado }: { id: string; estado: Esta
         {archivar ? 'Archivar cliente' : 'Reactivar cliente'}
       </Boton>
     </form>
+  );
+}
+
+/** Desasigna el acceso al panel de esta ficha (si se asignó por error). La ficha conserva todo. */
+export function QuitarAcceso({ id, correo }: { id: string; correo: string }) {
+  const router = useRouter();
+  const [confirmar, setConfirmar] = useState(false);
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function quitar() {
+    setCargando(true);
+    setError(null);
+    const r = await llamarApi<ResultadoTraerCuentas>('POST', `/clientes/${id}/quitar-acceso`);
+    setCargando(false);
+    if (!r.ok) return setError(r.error.mensaje);
+    setConfirmar(false);
+    router.refresh();
+  }
+
+  return (
+    <div className="grid gap-2 border-t border-borde pt-3">
+      {confirmar ? (
+        <>
+          <p className="text-sm">
+            ¿Desasignar a <span className="font-medium break-all">{correo}</span> de esta ficha? La
+            ficha conserva sus cuentas y pagos; esa persona vuelve a una ficha vacía para asignarle
+            la correcta.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Boton
+              tamano="sm"
+              variante="peligro"
+              cargando={cargando}
+              icono={<UserMinus className="size-4" />}
+              onClick={() => void quitar()}
+            >
+              Sí, desasignar
+            </Boton>
+            <Boton tamano="sm" variante="fantasma" onClick={() => setConfirmar(false)}>
+              Cancelar
+            </Boton>
+          </div>
+        </>
+      ) : (
+        <Boton
+          className="justify-self-start"
+          tamano="sm"
+          variante="secundario"
+          icono={<UserMinus className="size-4" />}
+          onClick={() => setConfirmar(true)}
+        >
+          Desasignar cliente
+        </Boton>
+      )}
+      {error && <Alerta tono="peligro">{error}</Alerta>}
+    </div>
   );
 }

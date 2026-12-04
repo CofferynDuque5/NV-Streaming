@@ -416,16 +416,57 @@ export class ClientesService {
     if (entrada.asignadoAId !== undefined && limitadoACartera(auth.usuario.rol)) {
       throw new ErrorApp(403, 'SIN_PERMISO', 'Solo administración u operación reasignan clientes.');
     }
-    return this.prisma.$transaction(async (tx) => {
+    let avisarCambio: { anterior: string; nombre: string } | null = null;
+    const detalle = await this.prisma.$transaction(async (tx) => {
       const antes = await this.exigirAlcance(auth, id, tx);
       if (entrada.asignadoAId) await this.exigirVendedor(tx, entrada.asignadoAId);
       if (entrada.correo !== undefined && entrada.correo !== antes.correo) {
         if (antes.usuarioId) {
-          throw new ErrorApp(
-            409,
-            'CORREO_DE_ACCESO',
-            'Este cliente ya entra con su correo; lo cambia él desde su cuenta.',
+          // Es su correo de acceso: solo administración u operación lo cambia, y no se deja vacío.
+          if (limitadoACartera(auth.usuario.rol)) {
+            throw new ErrorApp(
+              403,
+              'SIN_PERMISO',
+              'Solo administración u operación cambian el correo con el que entra un cliente.',
+            );
+          }
+          if (!entrada.correo) {
+            throw new ErrorApp(
+              409,
+              'CORREO_DE_ACCESO',
+              'Este cliente entra con su correo: no puede quedar vacío.',
+              {
+                correo: ['Este cliente entra con su correo: no puede quedar vacío.'],
+              },
+            );
+          }
+          const otro = await tx.usuario.findUnique({
+            where: { correo: entrada.correo },
+            select: { id: true },
+          });
+          if (otro && otro.id !== antes.usuarioId) {
+            throw new ErrorApp(409, 'CORREO_EN_USO', 'Ese correo ya tiene una cuenta.', {
+              correo: ['Ese correo ya tiene una cuenta.'],
+            });
+          }
+          const previo = await tx.usuario.findUniqueOrThrow({ where: { id: antes.usuarioId } });
+          await tx.usuario.update({
+            where: { id: antes.usuarioId },
+            data: { correo: entrada.correo, correoNuevo: null, correoVerificadoEn: new Date() },
+          });
+          await this.auditoria.registrar(
+            {
+              actorId: auth.usuario.id,
+              accion: 'usuario.correo_cambiado',
+              entidad: 'usuario',
+              entidadId: antes.usuarioId,
+              antes: { correo: previo.correo },
+              despues: { correo: entrada.correo, porEquipo: true },
+              cliente,
+            },
+            tx,
           );
+          avisarCambio = { anterior: previo.correo, nombre: previo.nombre };
         }
         if (entrada.correo) await this.exigirCorreoLibre(tx, entrada.correo, id);
       }
@@ -469,6 +510,15 @@ export class ClientesService {
       );
       return clienteDetalle(c);
     });
+    if (avisarCambio && detalle.correo) {
+      const { anterior, nombre } = avisarCambio;
+      await this.correo.enviar(
+        anterior,
+        'correoCambiado',
+        Plantillas.correoCambiado(nombre, detalle.correo),
+      );
+    }
+    return detalle;
   }
 
   async cambiarEstado(
@@ -696,6 +746,75 @@ export class ClientesService {
    * del registro pasan también, y la ficha vacía del registro queda archivada.
    * Solo si la ficha del registro no tiene compras ni pagos propios.
    */
+  /**
+   * Desasigna el acceso al panel de esta ficha (si se le asignó por error). La ficha
+   * conserva todo; la persona vuelve a su ficha del registro (o a una nueva, vacía)
+   * para asignarle la correcta con «Traer sus cuentas».
+   */
+  async quitarAcceso(
+    auth: ContextoAuth,
+    id: string,
+    cliente: InfoCliente,
+  ): Promise<ResultadoTraerCuentas> {
+    if (limitadoACartera(auth.usuario.rol)) {
+      throw new ErrorApp(
+        403,
+        'SIN_PERMISO',
+        'Solo administración u operación desasignan clientes.',
+      );
+    }
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM clientes WHERE id = ${id}::uuid FOR UPDATE`;
+      const ficha = await this.exigirAlcance(auth, id, tx);
+      const usuarioId = ficha.usuarioId;
+      if (!usuarioId) {
+        throw new ErrorApp(409, 'CLIENTE_SIN_ACCESO', 'Esta ficha no tiene acceso al panel.');
+      }
+      const usuario = await tx.usuario.findUniqueOrThrow({ where: { id: usuarioId } });
+      if (usuario.rol !== 'cliente') {
+        throw new ErrorApp(409, 'NO_ES_CLIENTE', 'Ese acceso no es de un cliente.');
+      }
+      // Si vino de «Traer sus cuentas», vuelve a su ficha del registro.
+      const traida = await tx.auditoria.findFirst({
+        where: { accion: 'cliente.cuentas_traidas', entidad: 'cliente', entidadId: id },
+        orderBy: { fecha: 'desc' },
+        select: { antes: true },
+      });
+      const registroId = (traida?.antes as { fichaRegistro?: string } | null)?.fichaRegistro;
+      const registro = registroId
+        ? await tx.cliente.findFirst({ where: { id: registroId, usuarioId: null } })
+        : null;
+      await tx.cliente.update({ where: { id }, data: { usuarioId: null } });
+      const destino = registro
+        ? await tx.cliente.update({
+            where: { id: registro.id },
+            data: { usuarioId, estado: 'activo' },
+          })
+        : await tx.cliente.create({
+            data: {
+              usuarioId,
+              nombre: usuario.nombre,
+              correo: usuario.correo,
+              origen: 'registro_web',
+              creadoPorId: auth.usuario.id,
+            },
+          });
+      await this.auditoria.registrar(
+        {
+          actorId: auth.usuario.id,
+          accion: 'cliente.acceso_quitado',
+          entidad: 'cliente',
+          entidadId: id,
+          antes: { usuarioId },
+          despues: { usuarioId: null, pasaA: destino.id },
+          cliente,
+        },
+        tx,
+      );
+      return { clienteId: destino.id, suscripciones: 0 };
+    });
+  }
+
   /**
    * Une otra ficha del mismo cliente (sin acceso al panel) a esta: pasan sus
    * suscripciones, facturas, pagos y demás movimientos, y esa ficha queda

@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import {
   CajaPerfil,
   CambiarContrasena,
+  CambiarCorreo,
   CerrarOtrasSesiones,
   DosPasos,
   ListaSesiones as SesionesCliente,
@@ -108,6 +109,12 @@ export default async function Ajustes() {
         <CajaPerfil titulo="Tu nombre" descripcion="Así te saludamos en el panel.">
           <NombreRevendedor nombre={sesion.usuario.nombre} correo={sesion.usuario.correo} />
         </CajaPerfil>
+        <CajaPerfil
+          titulo="Correo de acceso"
+          descripcion="Te enviamos un enlace al correo nuevo para confirmarlo."
+        >
+          <CambiarCorreo correo={sesion.usuario.correo} />
+        </CajaPerfil>
         <CajaPerfil titulo="Contraseña" descripcion="Al cambiarla cerramos tus otras sesiones.">
           <CambiarContrasena correo={sesion.usuario.correo} />
         </CajaPerfil>
@@ -150,6 +157,12 @@ export default async function Ajustes() {
             <Alerta tono="peligro">No pudimos cargar tus datos. Recarga la página.</Alerta>
           )}
         </CajaPerfil>
+        <CajaPerfil
+          titulo="Correo de acceso"
+          descripcion="Te enviamos un enlace al correo nuevo para confirmarlo."
+        >
+          <CambiarCorreo correo={sesion.usuario.correo} />
+        </CajaPerfil>
         <CajaPerfil titulo="Contraseña" descripcion="Al cambiarla cerramos tus otras sesiones.">
           <CambiarContrasena correo={sesion.usuario.correo} />
         </CajaPerfil>
@@ -191,6 +204,15 @@ export default async function Ajustes() {
           <CabeceraTarjeta titulo="Perfil" />
           <div className="p-5 sm:p-6">
             <FormularioPerfil nombre={sesion.usuario.nombre} correo={sesion.usuario.correo} />
+          </div>
+        </Tarjeta>
+        <Tarjeta>
+          <CabeceraTarjeta
+            titulo="Correo de acceso"
+            descripcion="Te enviamos un enlace al correo nuevo para confirmarlo."
+          />
+          <div className="p-5 sm:p-6">
+            <CambiarCorreo correo={sesion.usuario.correo} />
           </div>
         </Tarjeta>
         <Tarjeta>
