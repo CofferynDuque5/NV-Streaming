@@ -45,6 +45,7 @@ import { RobotProveedor } from './codigos/robot-proveedor.js';
 import { RobotSpotify } from './codigos/robot-spotify.js';
 import { AyudaEnVivo } from './robot/ayuda-en-vivo.js';
 import { GestionAutomaticaController } from './robot/gestion-automatica.controller.js';
+import { RobotPcController } from './robot/robot-pc.controller.js';
 import { GestionAutomaticaService } from './robot/gestion-automatica.service.js';
 import { RobotPlataformas } from './robot/robot-plataformas.js';
 import { InventarioCuentasService } from './cuentas/inventario-cuentas.service.js';
@@ -137,6 +138,7 @@ export class AppModule {
         PerfilesRevendedorController,
         CodigosController,
         GestionAutomaticaController,
+        RobotPcController,
         MisCodigosController,
         CodigosRevendedorController,
         PagosCuentaController,

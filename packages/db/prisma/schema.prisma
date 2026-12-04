@@ -2712,12 +2712,32 @@ model TareaRobot {
   creadoEn      DateTime  @default(now()) @map("creado_en") @db.Timestamptz(3)
   actualizadoEn DateTime  @updatedAt @map("actualizado_en") @db.Timestamptz(3)
   terminadaEn   DateTime? @map("terminada_en") @db.Timestamptz(3)
+  /// PC que tomó la tarea («Robot en tu PC»); null si la hace el servidor.
+  robotPcId     String?   @map("robot_pc_id") @db.Uuid
 
-  cuenta CuentaServicio @relation(fields: [cuentaId], references: [id], onDelete: Cascade)
+  cuenta  CuentaServicio @relation(fields: [cuentaId], references: [id], onDelete: Cascade)
+  robotPc RobotPc?       @relation(fields: [robotPcId], references: [id], onDelete: SetNull)
 
   @@index([estado, creadoEn])
   @@index([cuentaId, creadoEn])
   @@map("tareas_robot")
+}
+
+/// PC vinculada que hace las tareas del robot de Disney+/Prime con su propio Chrome y su
+/// internet («Robot en tu PC»). Se guarda solo el SHA-256 de su llave; al quitarla se
+/// marca revocada (no se borra).
+model RobotPc {
+  id          String    @id @default(uuid()) @db.Uuid
+  nombre      String    @db.VarChar(60)
+  llaveHash   String    @unique @map("llave_hash") @db.Char(64)
+  creadoPorId String?   @map("creado_por_id") @db.Uuid
+  creadoEn    DateTime  @default(now()) @map("creado_en") @db.Timestamptz(3)
+  ultimaVezEn DateTime? @map("ultima_vez_en") @db.Timestamptz(3)
+  revocadaEn  DateTime? @map("revocada_en") @db.Timestamptz(3)
+
+  tareas TareaRobot[]
+
+  @@map("robot_pcs")
 }
 
 /// Cookies de la sesión del robot en una cuenta de Disney+ o Prime Video, cifradas

@@ -1,21 +1,24 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
-import type { Prisma, PrismaClient, TareaRobot } from '@nv/db';
+import type { Prisma, PrismaClient, RobotPc, TareaRobot } from '@nv/db';
 import {
   type CuentaRobotPublica,
   type DiagnosticoRobot,
   type EstadoTareaRobot,
+  type FinTareaPc,
   type GestoAyuda,
   type LecturaPlataforma,
   type ListaRobotPublica,
   NOMBRE_PLATAFORMA_ROBOT,
   type PantallaAyuda,
+  type PcVinculada,
   type PedirTareaRobotEntrada,
-  type PerfilWeb,
   type PlataformaRobot,
   type PruebaProxySpotify,
   type RevisarPlataformaEntrada,
-  type SalidaRobot,
+  type RobotPcPublico,
+  type SalidaPlataforma,
+  type TareaPc,
   type TareaRobotPublica,
   type TipoTareaRobot,
 } from '@nv/shared';
@@ -32,7 +35,7 @@ import { iso } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
 import { encolarAvisoDatos } from '../cuentas/aviso-datos.js';
 import { contextoClave, contextoPin, contextoUsuario, dia } from '../cuentas/cuentas.service.js';
-import type { AdaptadorPlataforma, DatosCuenta } from './adaptador.js';
+import type { DatosCuenta } from './adaptador.js';
 import { AyudaEnVivo } from './ayuda-en-vivo.js';
 import {
   claveNueva,
@@ -40,10 +43,10 @@ import {
   compararPerfiles,
   esCorreoCodigo,
   fechaAplicable,
-  leerCuenta,
   nombreComparable,
 } from './leer-plataformas.js';
-import { ErrorCuenta, type Navegante } from './navegante.js';
+import { ErrorCuenta } from './navegante.js';
+import { type DatosTarea, hacerTarea, type Resultado } from './hacer-tarea.js';
 import { RobotPlataformas } from './robot-plataformas.js';
 import { comandoTunel, conSalida, esSalida } from './salida-robot.js';
 
@@ -52,6 +55,14 @@ const ctxSesion = (cuentaId: string) => `robot:${cuentaId}:sesion`;
 /** El proxy es el mismo que se guarda en Revisión de Spotify. */
 const CTX_PROXY_SPOTIFY = 'spotify:proxy';
 const PENDIENTES: EstadoTareaRobot[] = ['en_cola', 'trabajando', 'esperando_ayuda'];
+const EN_CURSO: EstadoTareaRobot[] = ['trabajando', 'esperando_ayuda'];
+/** Una PC cuenta como conectada si preguntó por tareas hace menos de esto. */
+const PC_CONECTADA_MS = 2 * 60_000;
+const hashLlave = (llave: string) => createHash('sha256').update(llave, 'utf8').digest('hex');
+/** Salida de una plataforma: las del servidor o «pc» (Robot en tu PC). */
+const salidaPlataforma = (valor: string | null | undefined): SalidaPlataforma =>
+  valor === 'pc' ? 'pc' : esSalida(valor);
+type TareaConPc = TareaRobot & { robotPc?: { nombre: string } | null };
 /** Cuántas tareas se muestran por cuenta. */
 const TAREAS_POR_CUENTA = 8;
 
@@ -65,13 +76,6 @@ export function filtroServicio(plataforma: PlataformaRobot): Prisma.ServicioWher
           { nombre: { contains: 'amazon', mode: 'insensitive' } },
         ],
       };
-}
-
-interface DatosTarea {
-  clave?: string;
-  pin?: string;
-  nombre?: string;
-  nombreWeb?: string;
 }
 
 function detalleDe(e: PedirTareaRobotEntrada): string | null {
@@ -88,10 +92,6 @@ function detalleDe(e: PedirTareaRobotEntrada): string | null {
       return null;
   }
 }
-
-/** ¿Está ese perfil en la lista de la web? */
-const tienePerfil = (lista: PerfilWeb[], nombre: string) =>
-  lista.some((p) => nombreComparable(p.nombre) === nombreComparable(nombre));
 
 /**
  * Gestión automática de Disney+ y Prime Video: el robot revisa las cuentas y hace los
@@ -123,9 +123,11 @@ export class GestionAutomaticaService implements OnModuleInit {
 
   /** Si el servidor se reinició a mitad de un trabajo, esas tareas quedan con aviso. */
   async onModuleInit() {
+    // Las de las plataformas que trabajan en una PC siguen: la PC no se reinició.
+    const enPc = await this.plataformasEnPc().catch(() => [] as string[]);
     await this.prisma.tareaRobot
       .updateMany({
-        where: { estado: { in: PENDIENTES } },
+        where: { estado: { in: PENDIENTES }, robotPcId: null, plataforma: { notIn: enPc } },
         data: {
           estado: 'error',
           mensaje: 'Se reinició el servidor antes de terminar. Vuelve a pedirlo.',
@@ -161,7 +163,7 @@ export class GestionAutomaticaService implements OnModuleInit {
   async guardarSalida(
     auth: ContextoAuth,
     plataforma: PlataformaRobot,
-    salida: SalidaRobot,
+    salida: SalidaPlataforma,
     cliente: InfoCliente,
   ) {
     await this.prisma.configRobot.upsert({
@@ -177,11 +179,22 @@ export class GestionAutomaticaService implements OnModuleInit {
       despues: { salida },
       cliente,
     });
+    // Si dejó de ser «pc», el servidor sigue con lo que quedó en cola.
+    if (salida !== 'pc') void this.procesar();
     return this.listar(plataforma);
   }
 
   /** Sale como saldría el robot y dice con qué IP y país se ve, sin entrar a la plataforma. */
   async probarSalida(plataforma: PlataformaRobot): Promise<PruebaProxySpotify> {
+    const conf = await this.prisma.configRobot.findUnique({ where: { plataforma } });
+    if (salidaPlataforma(conf?.salida) === 'pc') {
+      return {
+        ok: false,
+        ip: null,
+        pais: null,
+        error: 'Con «Mi PC» el robot sale por el internet de tu PC: se ve al abrir NV Robot.',
+      };
+    }
     try {
       const r = await this.robotSpotify.probarProxy(await this.entorno(plataforma), true);
       return { ok: true, ip: r.ip, pais: r.pais, error: null };
@@ -216,7 +229,7 @@ export class GestionAutomaticaService implements OnModuleInit {
 
   // ── Lista ──────────────────────────────────────────────────────────────────
 
-  private publicaTarea(t: TareaRobot): TareaRobotPublica {
+  private publicaTarea(t: TareaConPc): TareaRobotPublica {
     return {
       id: t.id,
       tipo: t.tipo as TipoTareaRobot,
@@ -229,6 +242,7 @@ export class GestionAutomaticaService implements OnModuleInit {
       diagnostico: (t.diagnostico as DiagnosticoRobot | null) ?? null,
       creadaEn: iso(t.creadoEn)!,
       terminadaEn: iso(t.terminadaEn),
+      enPc: t.robotPc?.nombre ?? null,
     };
   }
 
@@ -247,7 +261,11 @@ export class GestionAutomaticaService implements OnModuleInit {
             select: { id: true, numero: true, nombre: true, pinCifrado: true, estado: true },
             orderBy: { numero: 'asc' },
           },
-          tareasRobot: { orderBy: { creadoEn: 'desc' }, take: TAREAS_POR_CUENTA },
+          tareasRobot: {
+            orderBy: { creadoEn: 'desc' },
+            take: TAREAS_POR_CUENTA,
+            include: { robotPc: { select: { nombre: true } } },
+          },
         },
         orderBy: [{ facturaEn: { sort: 'asc', nulls: 'last' } }, { creadoEn: 'asc' }],
       }),
@@ -290,7 +308,8 @@ export class GestionAutomaticaService implements OnModuleInit {
     return {
       plataforma,
       pais: conf?.pais ?? null,
-      salida: esSalida(conf?.salida),
+      salida: salidaPlataforma(conf?.salida),
+      pcs: await this.listarPcs(),
       comandoTunel: comandoTunel(),
       conProxy: !!proxy || !!process.env['SPOTIFY_PROXY']?.trim(),
       corriendo: this.corriendo,
@@ -489,6 +508,17 @@ export class GestionAutomaticaService implements OnModuleInit {
           terminadaEn: new Date(),
         },
       });
+    } else if (t.robotPcId && EN_CURSO.includes(t.estado as EstadoTareaRobot)) {
+      // La PC lo ve y se detiene; lo que avise después ya no cuenta.
+      await this.prisma.tareaRobot.update({
+        where: { id: t.id },
+        data: {
+          estado: 'cancelada',
+          mensaje: 'Cancelada desde el panel.',
+          terminadaEn: new Date(),
+          datosCifrados: null,
+        },
+      });
     } else if (this.ayuda.hay(t.id)) {
       await this.ayuda.gesto(t.id, { tipo: 'cancelar' });
     } else if (PENDIENTES.includes(t.estado as EstadoTareaRobot)) {
@@ -550,8 +580,10 @@ export class GestionAutomaticaService implements OnModuleInit {
     try {
       let anterior: string | null = null;
       for (;;) {
+        // Las plataformas en «pc» las toma el programa de la PC, no el servidor.
+        const enPc = await this.plataformasEnPc();
         const sig = await this.prisma.tareaRobot.findFirst({
-          where: { estado: 'en_cola' },
+          where: { estado: 'en_cola', plataforma: { notIn: enPc } },
           orderBy: { creadoEn: 'asc' },
         });
         if (!sig) break;
@@ -576,38 +608,9 @@ export class GestionAutomaticaService implements OnModuleInit {
     });
     if (!tomada.count) return;
     const plataforma = t.plataforma as PlataformaRobot;
-    const cuenta = await this.prisma.cuentaServicio.findUnique({
-      where: { id: t.cuentaId },
-      select: {
-        id: true,
-        usuarioCifrado: true,
-        claveCifrada: true,
-        facturaEn: true,
-        sesionRobot: true,
-      },
-    });
-    if (!cuenta) return;
-    const correo = this.cifrador
-      .descifrar(cuenta.usuarioCifrado, contextoUsuario(cuenta.id))
-      .trim()
-      .toLowerCase();
-    const clave = this.cifrador.descifrar(cuenta.claveCifrada, contextoClave(cuenta.id));
-    let sesion: string | null = null;
-    try {
-      sesion = cuenta.sesionRobot
-        ? this.cifrador.descifrar(cuenta.sesionRobot.sesionCifrada, ctxSesion(cuenta.id))
-        : null;
-    } catch {
-      sesion = null;
-    }
-    let datos: DatosTarea = {};
-    try {
-      datos = t.datosCifrados
-        ? (JSON.parse(this.cifrador.descifrar(t.datosCifrados, ctxDatos(t.id))) as DatosTarea)
-        : {};
-    } catch {
-      datos = {};
-    }
+    const s = await this.secretos(t);
+    if (!s) return;
+    const { cuenta, correo, clave, sesion, datos } = s;
     const d: DatosCuenta = {
       correo,
       clave,
@@ -651,27 +654,77 @@ export class GestionAutomaticaService implements OnModuleInit {
             });
           },
         },
-        (a, n) => this.hacer(t, a, n, d, datos),
+        (a, n) => hacerTarea(t.tipo as TipoTareaRobot, a, n, d, datos),
       );
       await this.guardarSesion(cuenta.id, plataforma, nueva);
       await this.terminar(t, cuenta, resultado);
     } catch (err) {
       const e = err instanceof ErrorCuenta ? err : null;
-      await this.prisma.tareaRobot.update({
-        where: { id: t.id },
-        data: {
-          estado: e?.motivo === 'CANCELADA' ? 'cancelada' : 'error',
-          mensaje: (e?.message ?? 'No se pudo terminar el trabajo.').slice(0, 300),
-          diagnostico: (e?.diagnostico ?? undefined) as Prisma.InputJsonValue | undefined,
-          terminadaEn: new Date(),
-          // La clave o el PIN pedidos ya no hacen falta.
-          datosCifrados: null,
-        },
+      await this.fallo(t.id, cuenta.id, {
+        motivo: e?.motivo ?? 'NO_SE_PUDO',
+        mensaje: e?.message ?? 'No se pudo terminar el trabajo.',
+        diagnostico: e?.diagnostico ?? null,
       });
-      // Si la clave de la web no sirve, la sesión guardada tampoco.
-      if (e?.motivo === 'CLAVE_INCORRECTA' || e?.motivo === 'ENTRADA') {
-        await this.prisma.sesionRobot.deleteMany({ where: { cuentaId: cuenta.id } });
-      }
+    }
+  }
+
+  /** La cuenta y los datos de la tarea, descifrados (solo en memoria). */
+  private async secretos(t: TareaRobot) {
+    const cuenta = await this.prisma.cuentaServicio.findUnique({
+      where: { id: t.cuentaId },
+      select: {
+        id: true,
+        usuarioCifrado: true,
+        claveCifrada: true,
+        facturaEn: true,
+        sesionRobot: true,
+      },
+    });
+    if (!cuenta) return null;
+    const correo = this.cifrador
+      .descifrar(cuenta.usuarioCifrado, contextoUsuario(cuenta.id))
+      .trim()
+      .toLowerCase();
+    const clave = this.cifrador.descifrar(cuenta.claveCifrada, contextoClave(cuenta.id));
+    let sesion: string | null = null;
+    try {
+      sesion = cuenta.sesionRobot
+        ? this.cifrador.descifrar(cuenta.sesionRobot.sesionCifrada, ctxSesion(cuenta.id))
+        : null;
+    } catch {
+      sesion = null;
+    }
+    let datos: DatosTarea = {};
+    try {
+      datos = t.datosCifrados
+        ? (JSON.parse(this.cifrador.descifrar(t.datosCifrados, ctxDatos(t.id))) as DatosTarea)
+        : {};
+    } catch {
+      datos = {};
+    }
+    return { cuenta, correo, clave, sesion, datos };
+  }
+
+  /** Anota que la tarea no se pudo hacer (o se canceló). */
+  private async fallo(
+    tareaId: string,
+    cuentaId: string,
+    e: { motivo: string; mensaje: string; diagnostico: DiagnosticoRobot | null },
+  ) {
+    await this.prisma.tareaRobot.update({
+      where: { id: tareaId },
+      data: {
+        estado: e.motivo === 'CANCELADA' ? 'cancelada' : 'error',
+        mensaje: e.mensaje.slice(0, 300),
+        diagnostico: (e.diagnostico ?? undefined) as Prisma.InputJsonValue | undefined,
+        terminadaEn: new Date(),
+        // La clave o el PIN pedidos ya no hacen falta.
+        datosCifrados: null,
+      },
+    });
+    // Si la clave de la web no sirve, la sesión guardada tampoco.
+    if (e.motivo === 'CLAVE_INCORRECTA' || e.motivo === 'ENTRADA') {
+      await this.prisma.sesionRobot.deleteMany({ where: { cuentaId } });
     }
   }
 
@@ -682,114 +735,6 @@ export class GestionAutomaticaService implements OnModuleInit {
       create: { cuentaId, plataforma, sesionCifrada },
       update: { plataforma, sesionCifrada },
     });
-  }
-
-  /** Lo que hace el robot dentro de la plataforma; devuelve lo que hay que anotar. */
-  private async hacer(
-    t: TareaRobot,
-    a: AdaptadorPlataforma,
-    n: Navegante,
-    d: DatosCuenta,
-    datos: DatosTarea,
-  ): Promise<Resultado> {
-    const tipo = t.tipo as TipoTareaRobot;
-    const perfiles = async () => a.perfiles(n, d);
-    const falta = (que: string) =>
-      new ErrorCuenta('NO_SE_PUDO', `Faltan datos para ${que}. Pídelo de nuevo.`);
-    switch (tipo) {
-      case 'revisar': {
-        const p = await a.leer(n, d);
-        const l = leerCuenta(a.plataforma, p.textoCuenta);
-        const lectura: LecturaPlataforma = {
-          ...l,
-          perfiles: p.perfiles,
-          dispositivos: p.dispositivos,
-        };
-        return {
-          lectura,
-          mensaje:
-            l.situacion === 'desconocida'
-              ? 'Entró, pero no se reconoció el estado de la suscripción. Revisa «Lo que vio».'
-              : l.vencimiento
-                ? null
-                : 'Entró, pero no se encontró la fecha de vencimiento.',
-          diagnostico: p.vista ?? (await n.diagnostico('leida')),
-        };
-      }
-      case 'cambiar_clave': {
-        if (!datos.clave) throw falta('cambiar la contraseña');
-        await a.cambiarClave(n, d, datos.clave);
-        // Lo que sigue en esta sesión ya usa la clave nueva.
-        d.clave = datos.clave;
-        return { claveNueva: datos.clave, mensaje: 'Contraseña cambiada y guardada en la web.' };
-      }
-      case 'cerrar_sesiones':
-        await a.cerrarSesiones(n, d);
-        return { mensaje: 'Se sacaron todos los dispositivos.' };
-      case 'crear_perfil': {
-        if (!datos.nombre) throw falta('crear el perfil');
-        await a.crearPerfil(n, d, datos.nombre);
-        const lista = await perfiles();
-        if (!tienePerfil(lista, datos.nombre)) {
-          throw await n.error(
-            'NO_SE_PUDO',
-            `No apareció el perfil «${datos.nombre}» en la lista.`,
-            'sin_perfil_nuevo',
-          );
-        }
-        return { perfiles: lista, nombrePanel: datos.nombre, mensaje: 'Perfil creado.' };
-      }
-      case 'editar_perfil': {
-        if (!datos.nombre || !datos.nombreWeb) throw falta('cambiar el nombre');
-        await a.editarPerfil(n, d, datos.nombreWeb, datos.nombre);
-        const lista = await perfiles();
-        if (!tienePerfil(lista, datos.nombre)) {
-          throw await n.error(
-            'NO_SE_PUDO',
-            `No apareció el perfil con el nombre «${datos.nombre}».`,
-            'sin_nombre_nuevo',
-          );
-        }
-        return { perfiles: lista, nombrePanel: datos.nombre, mensaje: 'Nombre cambiado.' };
-      }
-      case 'borrar_perfil': {
-        if (!datos.nombreWeb) throw falta('borrar el perfil');
-        await a.borrarPerfil(n, d, datos.nombreWeb);
-        const lista = await perfiles();
-        if (tienePerfil(lista, datos.nombreWeb)) {
-          throw await n.error(
-            'NO_SE_PUDO',
-            `El perfil «${datos.nombreWeb}» sigue en la lista.`,
-            'perfil_sigue',
-          );
-        }
-        return { perfiles: lista, mensaje: 'Perfil borrado de la plataforma.' };
-      }
-      case 'poner_pin': {
-        if (!datos.nombreWeb || !datos.pin) throw falta('poner el PIN');
-        await a.ponerPin(n, d, datos.nombreWeb, datos.pin);
-        const lista = await perfiles();
-        const p = lista.find(
-          (x) => nombreComparable(x.nombre) === nombreComparable(datos.nombreWeb!),
-        );
-        if (p && p.conPin === false) {
-          throw await n.error('NO_SE_PUDO', 'El perfil sigue sin PIN.', 'sin_pin');
-        }
-        return { perfiles: lista, pin: datos.pin, mensaje: 'PIN puesto.' };
-      }
-      case 'quitar_pin': {
-        if (!datos.nombreWeb) throw falta('quitar el PIN');
-        await a.quitarPin(n, d, datos.nombreWeb);
-        const lista = await perfiles();
-        const p = lista.find(
-          (x) => nombreComparable(x.nombre) === nombreComparable(datos.nombreWeb!),
-        );
-        if (p && p.conPin === true) {
-          throw await n.error('NO_SE_PUDO', 'El perfil sigue con PIN.', 'con_pin');
-        }
-        return { perfiles: lista, pin: null, mensaje: 'PIN quitado.' };
-      }
-    }
   }
 
   /** Anota el resultado y, si hubo un cambio confirmado, lo pone en el panel. */
@@ -900,6 +845,243 @@ export class GestionAutomaticaService implements OnModuleInit {
     });
   }
 
+  // ── Robot en tu PC ─────────────────────────────────────────────────────────
+
+  /** Plataformas cuyas tareas hace el programa de una PC. */
+  private async plataformasEnPc(): Promise<string[]> {
+    const filas = await this.prisma.configRobot.findMany({
+      where: { salida: 'pc' },
+      select: { plataforma: true },
+    });
+    return filas.map((f) => f.plataforma);
+  }
+
+  async listarPcs(): Promise<RobotPcPublico[]> {
+    const filas = await this.prisma.robotPc.findMany({
+      where: { revocadaEn: null },
+      orderBy: { creadoEn: 'asc' },
+    });
+    const ahora = Date.now();
+    return filas.map((f) => ({
+      id: f.id,
+      nombre: f.nombre,
+      creadaEn: f.creadoEn.toISOString(),
+      ultimaVezEn: iso(f.ultimaVezEn),
+      conectada: !!f.ultimaVezEn && ahora - f.ultimaVezEn.getTime() < PC_CONECTADA_MS,
+    }));
+  }
+
+  /** Vincula una PC. La llave se muestra una sola vez; se guarda solo su SHA-256. */
+  async vincularPc(auth: ContextoAuth, nombre: string, cliente: InfoCliente): Promise<PcVinculada> {
+    const activas = await this.prisma.robotPc.count({ where: { revocadaEn: null } });
+    if (activas >= 10) {
+      throw new ErrorApp(409, 'DEMASIADAS_PCS', 'Ya hay 10 PCs vinculadas. Quita alguna primero.');
+    }
+    const llave = `nvpc_${randomBytes(32).toString('base64url')}`;
+    const pc = await this.prisma.robotPc.create({
+      data: { nombre, llaveHash: hashLlave(llave), creadoPorId: auth.usuario.id },
+    });
+    await this.auditoria.registrar({
+      actorId: auth.usuario.id,
+      accion: 'robot.pc_vinculada',
+      entidad: 'robot_pc',
+      entidadId: pc.id,
+      despues: { nombre },
+      cliente,
+    });
+    return { id: pc.id, nombre: pc.nombre, llave };
+  }
+
+  /** Quita una PC: su llave deja de servir (no se borra, queda marcada). */
+  async quitarPc(auth: ContextoAuth, id: string, cliente: InfoCliente) {
+    const pc = await this.prisma.robotPc.findFirst({ where: { id, revocadaEn: null } });
+    if (!pc) throw Errores.noEncontrado('La PC');
+    await this.prisma.robotPc.update({ where: { id }, data: { revocadaEn: new Date() } });
+    await this.auditoria.registrar({
+      actorId: auth.usuario.id,
+      accion: 'robot.pc_quitada',
+      entidad: 'robot_pc',
+      entidadId: id,
+      antes: { nombre: pc.nombre },
+      cliente,
+    });
+    return this.listarPcs();
+  }
+
+  /** La PC dueña de esa llave (y anota que está conectada). */
+  async pcDeLlave(llave: string | undefined): Promise<RobotPc> {
+    const pc =
+      llave && /^nvpc_[\w-]{40,60}$/.test(llave)
+        ? await this.prisma.robotPc.findFirst({
+            where: { llaveHash: hashLlave(llave), revocadaEn: null },
+          })
+        : null;
+    if (!pc) {
+      throw new ErrorApp(401, 'PC_NO_VINCULADA', 'Esta PC no está vinculada. Vincúlala de nuevo.');
+    }
+    await this.prisma.robotPc.update({ where: { id: pc.id }, data: { ultimaVezEn: new Date() } });
+    return pc;
+  }
+
+  /**
+   * La PC pide trabajo: le toca la tarea más vieja en cola de las plataformas en «pc».
+   * Si la PC tenía una a medias, es que se cerró: esa queda con aviso.
+   */
+  async tomarPc(pc: RobotPc): Promise<TareaPc | null> {
+    const viejas = await this.prisma.tareaRobot.findMany({
+      where: { robotPcId: pc.id, estado: { in: EN_CURSO } },
+      select: { id: true, cuentaId: true },
+    });
+    for (const v of viejas) {
+      await this.fallo(v.id, v.cuentaId, {
+        motivo: 'NO_SE_PUDO',
+        mensaje: 'Se cerró NV Robot en la PC antes de terminar. Vuelve a pedirlo.',
+        diagnostico: null,
+      });
+    }
+    const enPc = await this.plataformasEnPc();
+    if (!enPc.length) return null;
+    for (let intento = 0; intento < 5; intento++) {
+      const sig = await this.prisma.tareaRobot.findFirst({
+        where: { estado: 'en_cola', plataforma: { in: enPc } },
+        orderBy: { creadoEn: 'asc' },
+      });
+      if (!sig) return null;
+      const tomada = await this.prisma.tareaRobot.updateMany({
+        where: { id: sig.id, estado: 'en_cola' },
+        data: { estado: 'trabajando', mensaje: null, robotPcId: pc.id },
+      });
+      if (!tomada.count) continue;
+      const s = await this.secretos(sig);
+      if (!s) continue;
+      const plataforma = sig.plataforma as PlataformaRobot;
+      return {
+        id: sig.id,
+        plataforma,
+        tipo: sig.tipo as TipoTareaRobot,
+        correo: s.correo,
+        clave: s.clave,
+        sesion: s.sesion,
+        datos: s.datos,
+        pines: await this.pines(s.cuenta.id),
+        aprendido: await this.aprendido(plataforma),
+      };
+    }
+    return null;
+  }
+
+  /** PIN guardados de los perfiles de la cuenta (para entrar a un perfil con PIN). */
+  private async pines(cuentaId: string) {
+    const perfiles = await this.prisma.perfilCuenta.findMany({
+      where: { cuentaId, pinCifrado: { not: null } },
+      select: { id: true, nombre: true, pinCifrado: true },
+      orderBy: { numero: 'asc' },
+    });
+    const r: { nombre: string; pin: string }[] = [];
+    for (const p of perfiles) {
+      try {
+        r.push({
+          nombre: p.nombre,
+          pin: this.cifrador.descifrar(p.pinCifrado!, contextoPin(p.id)),
+        });
+      } catch {
+        // Un PIN que no se puede leer no se manda.
+      }
+    }
+    return r;
+  }
+
+  /** La tarea que esta PC está haciendo (o null si ya no le toca: cancelada o terminada). */
+  private async tareaDePc(pc: RobotPc, id: string) {
+    return this.prisma.tareaRobot.findFirst({
+      where: { id, robotPcId: pc.id, estado: { in: EN_CURSO } },
+    });
+  }
+
+  async estadoPc(pc: RobotPc, id: string): Promise<{ sigue: boolean }> {
+    return { sigue: !!(await this.tareaDePc(pc, id)) };
+  }
+
+  /** La PC espera a que la persona resuelva algo en su Chrome. */
+  async ayudaPc(pc: RobotPc, id: string, mensaje: string, espera: boolean) {
+    const t = await this.tareaDePc(pc, id);
+    if (!t) return { sigue: false };
+    await this.prisma.tareaRobot.update({
+      where: { id: t.id },
+      data: espera
+        ? {
+            estado: 'esperando_ayuda',
+            mensaje: `En la PC «${pc.nombre}»: ${mensaje}`.slice(0, 300),
+          }
+        : { estado: 'trabajando', mensaje: null },
+    });
+    return { sigue: true };
+  }
+
+  async codigoPc(pc: RobotPc, id: string, desde: Date): Promise<{ codigo: string | null }> {
+    const t = await this.tareaDePc(pc, id);
+    if (!t) return { codigo: null };
+    const cuenta = await this.prisma.cuentaServicio.findUnique({
+      where: { id: t.cuentaId },
+      select: { usuarioCifrado: true },
+    });
+    if (!cuenta) return { codigo: null };
+    const correo = this.cifrador
+      .descifrar(cuenta.usuarioCifrado, contextoUsuario(t.cuentaId))
+      .trim()
+      .toLowerCase();
+    const codigo = await this.buscarCodigo(
+      t.plataforma as PlataformaRobot,
+      t.cuentaId,
+      correo,
+      desde,
+    ).catch(() => null);
+    return { codigo };
+  }
+
+  async aprenderPc(pc: RobotPc, id: string, paso: string, texto: string) {
+    const t = await this.tareaDePc(pc, id);
+    if (t) await this.aprender(t.plataforma as PlataformaRobot, paso, texto);
+    return { ok: !!t };
+  }
+
+  /**
+   * La PC terminó. Lo que se guarda en el panel (clave nueva, PIN, nombre) sale de lo que
+   * pidió el equipo, no de lo que diga la PC: de ella solo cuenta que salió bien y lo leído.
+   */
+  async finPc(pc: RobotPc, id: string, fin: FinTareaPc): Promise<{ ok: boolean }> {
+    const t = await this.tareaDePc(pc, id);
+    if (!t) return { ok: false };
+    if ('error' in fin) {
+      await this.fallo(t.id, t.cuentaId, {
+        motivo: fin.error.motivo,
+        mensaje: fin.error.mensaje,
+        diagnostico: fin.error.diagnostico ?? null,
+      });
+      return { ok: true };
+    }
+    const s = await this.secretos(t);
+    if (!s) return { ok: false };
+    const r = fin.resultado;
+    const tipo = t.tipo as TipoTareaRobot;
+    const resultado: Resultado = {
+      mensaje: r.mensaje,
+      lectura: tipo === 'revisar' ? r.lectura : undefined,
+      perfiles: r.perfiles,
+      diagnostico: r.diagnostico ?? undefined,
+    };
+    if (tipo === 'cambiar_clave') {
+      if (!s.datos.clave) return { ok: false };
+      resultado.claveNueva = s.datos.clave;
+    }
+    if (tipo === 'crear_perfil' || tipo === 'editar_perfil') resultado.nombrePanel = s.datos.nombre;
+    if (tipo === 'poner_pin') resultado.pin = s.datos.pin;
+    if (tipo === 'quitar_pin') resultado.pin = null;
+    await this.guardarSesion(t.cuentaId, t.plataforma as PlataformaRobot, fin.sesion);
+    await this.terminar(t, s.cuenta, resultado);
+    return { ok: true };
+  }
+
   /**
    * Último código que mandó la plataforma a `correo` desde `desde`, en cualquier buzón
    * activo. Si no está y la cuenta es del proveedor (Iker), se le pide al proveedor.
@@ -944,16 +1126,4 @@ export class GestionAutomaticaService implements OnModuleInit {
     this.consultasProveedor.set(cuentaId, Date.now());
     return this.conector.codigoParaRobot(cuentaId).catch(() => null);
   }
-}
-
-interface Resultado {
-  lectura?: LecturaPlataforma;
-  perfiles?: PerfilWeb[];
-  mensaje: string | null;
-  diagnostico?: DiagnosticoRobot;
-  claveNueva?: string;
-  /** Nombre que queda en el perfil del panel. */
-  nombrePanel?: string;
-  /** PIN que queda en el perfil del panel (null: sin PIN). */
-  pin?: string | null;
 }
