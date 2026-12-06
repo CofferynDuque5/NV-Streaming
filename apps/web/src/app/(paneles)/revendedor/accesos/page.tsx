@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 import { TarjetaAccesoCliente } from '@/componentes/cliente/accesos-cliente';
 import { TarjetaPerfilCliente } from '@/componentes/cliente/perfil-cliente';
 import { fechaLarga, NotaSeguridad, Vacio } from '@/componentes/cliente/piezas-cuenta';
+import { type AccesoBuscable, BuscadorAccesos } from '@/componentes/revendedor/buscador-accesos';
 import { CabeceraPanel } from '@/componentes/revendedor/panel';
 import { Alerta } from '@/componentes/ui/alerta';
 import { BotonEnlace } from '@/componentes/ui/boton';
@@ -36,6 +37,57 @@ export default async function AccesosClientes() {
     </NotaSeguridad>
   );
 
+  const items: AccesoBuscable[] = [
+    ...listaPerfiles.map((p) => {
+      const lugar =
+        p.lugar ??
+        (p.modo === 'completa'
+          ? 'Cuenta individual'
+          : etiquetaPerfil(p.tipo, p.perfil.numero, p.perfil.nombre));
+      return {
+        clave: `p-${p.suscripcionId}`,
+        texto: [
+          p.cliente?.nombre,
+          p.titular,
+          p.servicio.nombre,
+          p.plan.nombre,
+          lugar,
+          p.perfil.nombre,
+        ]
+          .filter(Boolean)
+          .join(' '),
+        nodo: (
+          <TarjetaPerfilCliente
+            perfil={p}
+            ruta="/revendedor/perfiles"
+            detalle={[
+              `Para ${p.cliente?.nombre ?? 'tu cliente'}`,
+              lugar,
+              p.venceEn ? `vence el ${fechaLarga(p.venceEn)}` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          />
+        ),
+      };
+    }),
+    ...accesos.map((a) => ({
+      clave: `a-${a.id}`,
+      texto: [a.cliente?.nombre, a.servicio, a.plan, MOTIVO_ENTREGA[a.motivo]]
+        .filter(Boolean)
+        .join(' '),
+      nodo: (
+        <TarjetaAccesoCliente
+          acceso={a}
+          vista="revendedor"
+          detalle={detalle(a)}
+          visto={a.vistaEn ? fechaLarga(a.vistaEn) : null}
+          pagoPendiente={false}
+        />
+      ),
+    })),
+  ];
+
   return (
     <>
       <CabeceraPanel
@@ -52,23 +104,6 @@ export default async function AccesosClientes() {
         </Alerta>
       )}
       {nota}
-      {listaPerfiles.map((p) => (
-        <TarjetaPerfilCliente
-          key={p.suscripcionId}
-          perfil={p}
-          ruta="/revendedor/perfiles"
-          detalle={[
-            `Para ${p.cliente?.nombre ?? 'tu cliente'}`,
-            p.lugar ??
-              (p.modo === 'completa'
-                ? 'Cuenta individual'
-                : etiquetaPerfil(p.tipo, p.perfil.numero, p.perfil.nombre)),
-            p.venceEn ? `vence el ${fechaLarga(p.venceEn)}` : null,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        />
-      ))}
       {datos && accesos.length === 0 && listaPerfiles.length === 0 ? (
         <Vacio
           icono={<Zap className="size-5" aria-hidden="true" />}
@@ -83,16 +118,7 @@ export default async function AccesosClientes() {
           Cuando vendas una activación, aquí verás cómo la activa tu cliente.
         </Vacio>
       ) : (
-        accesos.map((a) => (
-          <TarjetaAccesoCliente
-            key={a.id}
-            acceso={a}
-            vista="revendedor"
-            detalle={detalle(a)}
-            visto={a.vistaEn ? fechaLarga(a.vistaEn) : null}
-            pagoPendiente={false}
-          />
-        ))
+        <BuscadorAccesos items={items} />
       )}
     </>
   );
