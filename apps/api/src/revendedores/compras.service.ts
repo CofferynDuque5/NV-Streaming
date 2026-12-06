@@ -35,7 +35,7 @@ import {
 import { planRevendible } from './niveles.service.js';
 import { TRABAJO_RENOVAR_PAGO_EN_LINEA } from './pago-renovacion.js';
 import { compraPublica, INCLUIR_COMPRA } from './presentacion.js';
-import { serviciosRenovables, urgente } from './renovables.js';
+import { juntarPerfiles, serviciosRenovables, urgente } from './renovables.js';
 import { inicioMesVenezuela, RevendedoresService } from './revendedores.service.js';
 
 const DIA_MS = 24 * 3600_000;
@@ -117,8 +117,8 @@ export class ComprasService implements OnModuleInit {
       gastoMesUsd: (delMes._sum.precioUsd ?? CERO).toFixed(2),
       comprasHoy: hoy,
       accesosSinVer,
-      renovacionesUrgentes: renovables.filter(
-        (x) => x.servicio.precioUsd !== null && urgente(x.suscripcion, ahora),
+      renovacionesUrgentes: juntarPerfiles(
+        renovables.filter((x) => x.servicio.precioUsd !== null && urgente(x.suscripcion, ahora)),
       ).length,
       proximosVencimientos: proximos.map(suscripcionPublica),
     };

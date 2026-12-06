@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient, Revendedor } from '@nv/db';
 import type { ServicioRenovable } from '@nv/shared';
-import { type Dec } from '../dinero/dinero.js';
+import { CERO, type Dec } from '../dinero/dinero.js';
 import { INCLUIR_SUSCRIPCION, suscripcionPublica } from '../suscripciones/presentacion.js';
 import type { Tx } from './libro-mayor.js';
 import { planRevendible } from './niveles.service.js';
@@ -14,6 +14,10 @@ export const ESTADOS_RENOVABLES = ['activa', 'en_gracia', 'suspendida', 'vencida
 export const INCLUIR_RENOVABLE = {
   ...INCLUIR_SUSCRIPCION,
   plan: { select: { ...INCLUIR_SUSCRIPCION.plan.select, activo: true } },
+  // La cuenta del perfil: si todos sus perfiles están en la fila, es una cuenta completa.
+  perfilCuenta: {
+    select: { cuentaId: true, cuenta: { select: { _count: { select: { perfiles: true } } } } },
+  },
 } as const satisfies Prisma.SuscripcionInclude;
 
 export type SuscripcionRenovable = Prisma.SuscripcionGetPayload<{
@@ -156,4 +160,61 @@ async function sinReemplazadas(
     }
   }
   return filas.filter((s) => !reemplazadas.has(s.id));
+}
+
+/**
+ * Los perfiles del mismo cliente con el mismo plan, estado y día de vencimiento
+ * (como una cuenta completa) salen en una sola fila con el precio sumado. El lote
+ * los renueva todos juntos. Solo para mostrar: no cambia datos.
+ */
+export function juntarPerfiles<
+  T extends { suscripcion: SuscripcionRenovable; servicio: ServicioRenovable },
+>(filas: T[]): T[] {
+  const grupos = new Map<string, T[]>();
+  const clave = (s: SuscripcionRenovable) =>
+    s.venceEn
+      ? [s.clienteId, s.planId, s.estado, s.venceEn.toISOString().slice(0, 10)].join('|')
+      : s.id;
+  for (const f of filas) {
+    const k = clave(f.suscripcion);
+    grupos.set(k, [...(grupos.get(k) ?? []), f]);
+  }
+  const vistos = new Set<string>();
+  const salida: T[] = [];
+  for (const f of filas) {
+    const k = clave(f.suscripcion);
+    const grupo = grupos.get(k)!;
+    // Solo se juntan si todos se pueden renovar (o ninguno) para no mezclar motivos.
+    if (
+      grupo.length < 2 ||
+      grupo.some((x) => (x.servicio.precioUsd === null) !== (f.servicio.precioUsd === null))
+    ) {
+      salida.push(f);
+      continue;
+    }
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    const cuentas = new Set(grupo.map((x) => x.suscripcion.perfilCuenta?.cuentaId ?? null));
+    const [cuenta] = cuentas;
+    const completa =
+      cuentas.size === 1 &&
+      cuenta !== null &&
+      f.suscripcion.perfilCuenta?.cuenta._count.perfiles === grupo.length;
+    const precio = f.servicio.precioUsd
+      ? grupo.reduce((t, x) => t.add(x.servicio.precioUsd!), CERO).toFixed(2)
+      : null;
+    salida.push({
+      ...f,
+      servicio: {
+        ...f.servicio,
+        precioUsd: precio,
+        grupo: {
+          suscripcionIds: grupo.map((x) => x.suscripcion.id),
+          perfiles: grupo.length,
+          completa,
+        },
+      },
+    });
+  }
+  return salida;
 }

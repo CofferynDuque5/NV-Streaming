@@ -71,6 +71,10 @@ export function Renovaciones({
   const [problemas, setProblemas] = useState<Record<string, string>>({});
   const filas = lista.elementos;
   const sel = filas.filter((x) => elegidos.has(x.suscripcion.id));
+  // Una cuenta completa es una fila con varias suscripciones: se renuevan todas.
+  const idsDe = (l: typeof filas) =>
+    l.flatMap((x) => x.grupo?.suscripcionIds ?? [x.suscripcion.id]);
+  const cantidadSel = idsDe(sel).length;
   const total = sel.reduce((t, x) => t + centavos(x.precioUsd!), 0);
   const queda = centavos(saldoUsd) - total;
   const todos = filas.length > 0 && sel.length === filas.length;
@@ -90,7 +94,7 @@ export function Renovaciones({
   async function renovar() {
     setCargando(true);
     setProblemas({});
-    const ids = sel.map((x) => x.suscripcion.id);
+    const ids = idsDe(sel);
     const r = await llamarApi<ResultadoRenovacionLote>('POST', '/revendedor/renovaciones/lote', {
       suscripcionIds: ids,
       claveIdempotencia: clave,
@@ -175,8 +179,10 @@ export function Renovaciones({
                 </tr>
               </thead>
               <tbody>
-                {filas.map(({ suscripcion: s, precioUsd }) => {
+                {filas.map(({ suscripcion: s, precioUsd, grupo }) => {
                   const [texto, tono] = venceCorto(s);
+                  const ids = grupo?.suscripcionIds ?? [s.id];
+                  const problema = ids.map((id) => problemas[id]).find(Boolean);
                   const [estado, tonoEstado] = ESTADO_SERVICIO[s.estado];
                   const marcada = elegidos.has(s.id);
                   return (
@@ -197,11 +203,13 @@ export function Renovaciones({
                             nombre: s.plan.servicio,
                           }}
                           titulo={s.cliente.nombre}
-                          detalle={`${s.plan.servicio} ${s.plan.nombre}`}
+                          detalle={
+                            grupo
+                              ? `${s.plan.servicio} ${s.plan.nombre} · ${grupo.completa ? 'Cuenta completa · ' : ''}${grupo.perfiles} perfiles`
+                              : `${s.plan.servicio} ${s.plan.nombre}`
+                          }
                         />
-                        {problemas[s.id] && (
-                          <small className="!text-peligro">{problemas[s.id]}</small>
-                        )}
+                        {problema && <small className="!text-peligro">{problema}</small>}
                       </td>
                       <td data-l="Vence">
                         <span className={claseVence(tono)}>{texto}</span>
@@ -242,7 +250,7 @@ export function Renovaciones({
           <div className="flex flex-wrap justify-end gap-2">
             {/* Pagar con un método (Pago Móvil, Zelle…): al confirmarse el pago se renuevan solos. */}
             <BotonEnlace
-              href={`/revendedor/saldo?renovar=${sel.map((x) => x.suscripcion.id).join(',')}`}
+              href={`/revendedor/saldo?renovar=${idsDe(sel).join(',')}`}
               variante={queda < 0 ? 'primario' : 'secundario'}
             >
               {queda < 0 ? 'Pagar y renovar' : 'Pagar con otro método'}
@@ -254,7 +262,7 @@ export function Renovaciones({
                 title={bloqueo ?? undefined}
                 onClick={() => void renovar()}
               >
-                {cargando ? `Renovando ${sel.length}…` : `Renovar ${sel.length} con saldo`}
+                {cargando ? `Renovando ${cantidadSel}…` : `Renovar ${cantidadSel} con saldo`}
               </Boton>
             )}
           </div>

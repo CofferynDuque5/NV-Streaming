@@ -1150,6 +1150,34 @@ describe('ventas, cartera y renovaciones del panel', () => {
     ).toBeGreaterThanOrEqual(1);
   });
 
+  it('una cuenta completa (perfiles del mismo cliente y vencimiento) sale en una fila', async () => {
+    const e = await escenario();
+    const r = await revendedorConSaldo(e, '30');
+    const subs: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const c = await r.n.post('/revendedor/compras', alta(e, { cliente: { nombre: 'Danyelis' } }));
+      subs.push(c.cuerpo.compra.suscripcion.id);
+    }
+    const clientes = await ctx.prisma.suscripcion.findMany({
+      where: { id: { in: subs } },
+      select: { clienteId: true },
+    });
+    const vence = new Date(Date.now() - DIA);
+    await ctx.prisma.suscripcion.updateMany({
+      where: { id: { in: subs } },
+      data: { estado: 'suspendida', venceEn: vence, clienteId: clientes[0]!.clienteId },
+    });
+    const lista = await r.n.get('/revendedor/renovaciones');
+    expect(lista.cuerpo.elementos).toHaveLength(1);
+    expect(lista.cuerpo.elementos[0]).toMatchObject({
+      precioUsd: '12.00',
+      grupo: { perfiles: 3, completa: false },
+    });
+    expect([...lista.cuerpo.elementos[0].grupo.suscripcionIds].sort()).toEqual([...subs].sort());
+    expect(lista.cuerpo.totales.urgentes).toEqual({ cantidad: 1, totalUsd: '12.00' });
+    expect((await r.n.get('/revendedor/resumen')).cuerpo.renovacionesUrgentes).toBe(1);
+  });
+
   it('lista lo que se puede renovar y lo renueva en lote, todo o nada', async () => {
     const e = await escenario();
     const r = await revendedorConSaldo(e, '30');
