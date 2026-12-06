@@ -1585,16 +1585,32 @@ describe('Clientes del Gestor (responsable) a la cartera del revendedor', () => 
 
     const busca = await e.admin.get(`/revendedores/${r.id}/clientes-libres?q=pérez`);
     expect(busca.estado).toBe(200);
-    // Solo el que no tiene revendedor.
+    // Sale también el que ya es de otro revendedor, con su dueño, para saber de quién es.
     expect(busca.cuerpo).toEqual([
+      {
+        id: ajeno.id,
+        nombre: 'María Pérez Ajena',
+        responsable: 'Otro',
+        contacto: null,
+        servicios: [expect.any(String)],
+        revendedor: { id: otro.id, nombre: expect.any(String) },
+        sinRevendedor: 1,
+      },
       {
         id: suelto.id,
         nombre: 'María Pérez Suelta',
         responsable: 'Ilegible ##',
         contacto: '+584149998877',
         servicios: [expect.any(String)],
+        revendedor: null,
+        sinRevendedor: 1,
       },
     ]);
+    // Por nombre y apellido en cualquier orden, y por responsable.
+    const porNombre = await e.admin.get(`/revendedores/${r.id}/clientes-libres?q=suelta%20maría`);
+    expect(porNombre.cuerpo.map((c: { id: string }) => c.id)).toEqual([suelto.id]);
+    const porResponsable = await e.admin.get(`/revendedores/${r.id}/clientes-libres?q=ilegible`);
+    expect(porResponsable.cuerpo.map((c: { id: string }) => c.id)).toEqual([suelto.id]);
     // También por número.
     const porNumero = await e.admin.get(`/revendedores/${r.id}/clientes-libres?q=9998877`);
     expect(porNumero.cuerpo.map((c: { id: string }) => c.id)).toEqual([suelto.id]);
@@ -1623,9 +1639,15 @@ describe('Clientes del Gestor (responsable) a la cartera del revendedor', () => 
     });
     expect(audit).not.toBeNull();
 
-    // Ya no sale en la búsqueda y lo ve en su panel.
-    const despues = await e.admin.get(`/revendedores/${r.id}/clientes-libres?q=pérez`);
-    expect(despues.cuerpo).toEqual([]);
+    // Ahora sale como suyo y lo ve en su panel.
+    const despues = await e.admin.get(`/revendedores/${r.id}/clientes-libres?q=suelta`);
+    expect(despues.cuerpo).toEqual([
+      expect.objectContaining({
+        id: suelto.id,
+        revendedor: { id: r.id, nombre: expect.any(String) },
+        sinRevendedor: 0,
+      }),
+    ]);
     const accesos = await r.n.get('/revendedor/clientes');
     expect(accesos.cuerpo.total).toBe(1);
   });

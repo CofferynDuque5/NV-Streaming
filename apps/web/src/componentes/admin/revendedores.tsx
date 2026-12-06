@@ -1028,16 +1028,17 @@ export function AsignarClientesManual({ revendedorId }: { revendedorId: string }
   return (
     <div className="grid gap-3">
       <p className="text-sm text-tinta-suave">
-        ¿Faltó alguno? Búscalo por nombre o número entre los clientes que no tienen revendedor y
-        pásalo a su cartera con sus suscripciones. No se borra nada.
+        ¿Faltó alguno? Búscalo por nombre, número o responsable: verás de quién es y con qué
+        responsable quedó. Los que no tienen revendedor se pasan a su cartera con sus suscripciones.
+        No se borra nada.
       </p>
       <form onSubmit={(e) => void buscar(e)} className="flex flex-wrap gap-2">
         <input
           type="search"
           value={q}
           onChange={(e) => setQ(e.currentTarget.value)}
-          placeholder="Nombre o número del cliente"
-          aria-label="Buscar cliente sin revendedor"
+          placeholder="Nombre, número o responsable"
+          aria-label="Buscar cliente"
           minLength={2}
           maxLength={80}
           className="h-10 min-w-0 flex-1 rounded-xl border border-borde bg-hundida px-3 text-sm"
@@ -1056,31 +1057,46 @@ export function AsignarClientesManual({ revendedorId }: { revendedorId: string }
       {errorBusqueda && <p className="text-sm text-peligro">{errorBusqueda}</p>}
       {resultados && resultados.length === 0 && (
         <p className="text-sm text-tinta-suave">
-          No hay clientes sin revendedor con ese nombre o número.
+          No hay clientes con ese nombre, número o responsable.
         </p>
       )}
       {resultados && resultados.length > 0 && (
         <div className="grid max-h-72 gap-1 overflow-y-auto rounded-xl border border-borde p-2">
-          {resultados.map((c) => (
-            <Casilla
-              key={c.id}
-              etiqueta={[
-                c.nombre,
-                c.contacto,
-                c.responsable ? `Responsable: ${c.responsable}` : null,
-                c.servicios.length > 0 ? c.servicios.join(', ') : 'Sin servicios vigentes',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-              checked={elegidos.includes(c.id)}
-              onChange={(e) => {
-                limpiar();
-                setHecho(null);
-                const marcado = e.currentTarget.checked;
-                setElegidos((l) => (marcado ? [...l, c.id] : l.filter((x) => x !== c.id)));
-              }}
-            />
-          ))}
+          {resultados.map((c) => {
+            const suyo = c.revendedor?.id === revendedorId;
+            const ajeno = Boolean(c.revendedor) && !suyo;
+            // Se puede asignar si está libre, o si es suyo y le quedan suscripciones sin revendedor.
+            const asignable = !c.revendedor || (suyo && (c.sinRevendedor ?? 0) > 0);
+            const dueno = suyo
+              ? (c.sinRevendedor ?? 0) > 0
+                ? `Ya en su cartera · ${c.sinRevendedor} sin pasar`
+                : 'Ya en su cartera'
+              : ajeno
+                ? `De ${c.revendedor!.nombre}`
+                : 'Sin revendedor';
+            return (
+              <Casilla
+                key={c.id}
+                disabled={!asignable}
+                etiqueta={[
+                  c.nombre,
+                  dueno,
+                  c.responsable ? `Responsable: ${c.responsable}` : 'Sin responsable',
+                  c.contacto,
+                  c.servicios.length > 0 ? c.servicios.join(', ') : 'Sin servicios vigentes',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                checked={elegidos.includes(c.id)}
+                onChange={(e) => {
+                  limpiar();
+                  setHecho(null);
+                  const marcado = e.currentTarget.checked;
+                  setElegidos((l) => (marcado ? [...l, c.id] : l.filter((x) => x !== c.id)));
+                }}
+              />
+            );
+          })}
         </div>
       )}
       {hecho && (

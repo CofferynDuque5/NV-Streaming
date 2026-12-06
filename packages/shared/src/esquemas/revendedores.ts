@@ -440,7 +440,7 @@ export const asignarClientesSchema = z.object({
 });
 export type AsignarClientesEntrada = z.infer<typeof asignarClientesSchema>;
 
-/** Un cliente sin revendedor que coincide con la búsqueda. */
+/** Un cliente que coincide con la búsqueda (con o sin revendedor). */
 export interface ClienteLibre {
   id: string;
   nombre: string;
@@ -448,6 +448,10 @@ export interface ClienteLibre {
   contacto: string | null;
   /** Servicios vigentes (nombre del servicio), para reconocerlo. */
   servicios: string[];
+  /** Revendedor que ya lo tiene en su cartera (null = libre). */
+  revendedor?: { id: string; nombre: string } | null;
+  /** Suscripciones vigentes que aún no tienen revendedor. */
+  sinRevendedor?: number;
 }
 
 /** Resultado de traer (o contar) los clientes de un responsable del Gestor. */
