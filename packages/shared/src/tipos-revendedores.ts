@@ -349,6 +349,11 @@ export interface ServicioRenovable {
   precioUsd: Decimal | null;
   /** Por qué no se renueva (null si se puede o si no aplica, como una cancelada). */
   noRenovable: string | null;
+  /**
+   * Varios perfiles del mismo cliente, plan y vencimiento (una cuenta completa)
+   * salen en una sola fila: aquí van todas sus suscripciones y el precio es la suma.
+   */
+  grupo?: { suscripcionIds: string[]; perfiles: number; completa: boolean } | null;
 }
 
 /** Ficha del cliente: contacto, cifras, servicios con «Renovar» e historial. */

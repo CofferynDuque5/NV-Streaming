@@ -31,6 +31,7 @@ import { INCLUIR_SUSCRIPCION, suscripcionPublica } from '../suscripciones/presen
 import { revendedorPropio } from './libro-mayor.js';
 import { compraPublica, INCLUIR_COMPRA } from './presentacion.js';
 import {
+  juntarPerfiles,
   atrasado,
   INCLUIR_RENOVABLE,
   preciosDelNivel,
@@ -410,8 +411,9 @@ export class VentasService {
     ahora = new Date(),
   ): Promise<ListaRenovaciones> {
     const r = await revendedorPropio(auth, this.prisma);
-    const renovables = (await serviciosRenovables(this.prisma, r)).filter(
-      (x) => x.servicio.precioUsd !== null,
+    // Una cuenta completa (varios perfiles del mismo cliente y vencimiento) es una sola fila.
+    const renovables = juntarPerfiles(
+      (await serviciosRenovables(this.prisma, r)).filter((x) => x.servicio.precioUsd !== null),
     );
     const de: Record<FiltroRenovaciones, typeof renovables> = {
       urgentes: renovables.filter((x) => urgente(x.suscripcion, ahora)),

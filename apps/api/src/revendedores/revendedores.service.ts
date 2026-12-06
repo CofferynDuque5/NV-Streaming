@@ -46,6 +46,15 @@ export function inicioMesVenezuela(ahora = new Date()): Date {
  * administración aprueba (asignando nivel y cambiando su rol), rechaza,
  * suspende o reactiva. Cada transición bloquea la fila y queda auditada.
  */
+/**
+ * Suscripciones sin revendedor de clientes que ya están en su cartera (por ejemplo,
+ * cupos importados o agregados después de pasar al cliente).
+ */
+const suscripcionesSueltas = (revendedorId: string): Prisma.SuscripcionWhereInput => ({
+  revendedorId: null,
+  cliente: { revendedorId },
+});
+
 @Injectable()
 export class RevendedoresService {
   constructor(
@@ -281,13 +290,21 @@ export class RevendedoresService {
         tx.cliente.count({ where: { ...elegibles, revendedorId: { not: null, notIn: [id] } } }),
       ]);
       const ids = libres.map((c) => c.id);
-      if (ids.length === 0) {
+      const sueltas = await tx.suscripcion.count({ where: suscripcionesSueltas(id) });
+      if (ids.length === 0 && sueltas === 0) {
         return { aplicado: false, clientes: 0, suscripciones: 0, deOtroRevendedor: deOtro };
       }
       const susc: Prisma.SuscripcionWhereInput = { clienteId: { in: ids }, revendedorId: null };
-      const suscripciones = await tx.suscripcion.count({ where: susc });
-      await tx.cliente.updateMany({ where: { id: { in: ids } }, data: { revendedorId: id } });
-      await tx.suscripcion.updateMany({ where: susc, data: { revendedorId: id } });
+      const suscripciones =
+        (ids.length ? await tx.suscripcion.count({ where: susc }) : 0) + sueltas;
+      if (ids.length) {
+        await tx.cliente.updateMany({ where: { id: { in: ids } }, data: { revendedorId: id } });
+        await tx.suscripcion.updateMany({ where: susc, data: { revendedorId: id } });
+      }
+      await tx.suscripcion.updateMany({
+        where: suscripcionesSueltas(id),
+        data: { revendedorId: id },
+      });
       await this.auditoria.registrar(
         {
           actorId: auth.usuario.id,
@@ -398,8 +415,12 @@ export class RevendedoresService {
         telegram: libres.filter((c) => porTelegram.has(c.id)).length,
       };
       const susc: Prisma.SuscripcionWhereInput = { clienteId: { in: ids }, revendedorId: null };
-      const suscripciones = ids.length ? await tx.suscripcion.count({ where: susc }) : 0;
-      if (!e.aplicar || ids.length === 0) {
+      // También las suscripciones sin revendedor de clientes que ya son de su cartera
+      // (agregadas o importadas después de pasarlos): sin esto no salían en sus accesos.
+      const sueltas = await tx.suscripcion.count({ where: suscripcionesSueltas(id) });
+      const suscripciones =
+        (ids.length ? await tx.suscripcion.count({ where: susc }) : 0) + sueltas;
+      if (!e.aplicar || (ids.length === 0 && sueltas === 0)) {
         return {
           aplicado: false,
           clientes: ids.length,
@@ -408,8 +429,14 @@ export class RevendedoresService {
           porDato,
         };
       }
-      await tx.cliente.updateMany({ where: { id: { in: ids } }, data: { revendedorId: id } });
-      await tx.suscripcion.updateMany({ where: susc, data: { revendedorId: id } });
+      if (ids.length) {
+        await tx.cliente.updateMany({ where: { id: { in: ids } }, data: { revendedorId: id } });
+        await tx.suscripcion.updateMany({ where: susc, data: { revendedorId: id } });
+      }
+      await tx.suscripcion.updateMany({
+        where: suscripcionesSueltas(id),
+        data: { revendedorId: id },
+      });
       await this.auditoria.registrar(
         {
           actorId: auth.usuario.id,

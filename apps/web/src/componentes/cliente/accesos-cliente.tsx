@@ -60,8 +60,11 @@ export function TarjetaAccesoCliente({
   visto,
   pagoPendiente,
   vista = 'cliente',
+  titulo: tituloTexto,
 }: {
   acceso: AccesoServicio;
+  /** Título de la fila; por defecto «Servicio · Plan». El revendedor ve el nombre del cliente. */
+  titulo?: string;
   /** «Alta · entregado el 3 de octubre · vence el 2 de noviembre». */
   detalle: string;
   /** Fecha en que lo vio por primera vez, ya formateada. */
@@ -229,7 +232,7 @@ export function TarjetaAccesoCliente({
         />
         <div className="grid min-w-0 gap-0.5">
           <h2 id={titulo} className="truncate text-[0.98rem] leading-tight font-semibold">
-            {acceso.servicio} · {acceso.plan}
+            {tituloTexto ?? `${acceso.servicio} · ${acceso.plan}`}
           </h2>
           <small className="truncate text-[0.8rem] text-tinta-tenue">{detalle}</small>
         </div>
