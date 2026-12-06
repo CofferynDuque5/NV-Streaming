@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient, Revendedor } from '@nv/db';
 import type { ServicioRenovable } from '@nv/shared';
-import { type Dec } from '../dinero/dinero.js';
+import { CERO, type Dec } from '../dinero/dinero.js';
 import { INCLUIR_SUSCRIPCION, suscripcionPublica } from '../suscripciones/presentacion.js';
 import type { Tx } from './libro-mayor.js';
 import { planRevendible } from './niveles.service.js';
@@ -14,6 +14,10 @@ export const ESTADOS_RENOVABLES = ['activa', 'en_gracia', 'suspendida', 'vencida
 export const INCLUIR_RENOVABLE = {
   ...INCLUIR_SUSCRIPCION,
   plan: { select: { ...INCLUIR_SUSCRIPCION.plan.select, activo: true } },
+  // La cuenta del perfil: si todos sus perfiles están en la fila, es una cuenta completa.
+  perfilCuenta: {
+    select: { cuentaId: true, cuenta: { select: { _count: { select: { perfiles: true } } } } },
+  },
 } as const satisfies Prisma.SuscripcionInclude;
 
 export type SuscripcionRenovable = Prisma.SuscripcionGetPayload<{
@@ -101,5 +105,116 @@ export async function serviciosRenovables(
       orderBy: [{ venceEn: 'asc' }, { id: 'asc' }],
     }),
   ]);
-  return filas.map((s) => ({ suscripcion: s, servicio: renovacionDe(s, r, precios) }));
+  const vigentes = ids ? filas : await sinReemplazadas(tx, r.id, filas);
+  return vigentes.map((s) => ({ suscripcion: s, servicio: renovacionDe(s, r, precios) }));
+}
+
+/**
+ * Quita las atrasadas (en gracia, suspendidas o vencidas) que ya se renovaron a mano
+ * con otra suscripción: el mismo cliente tiene en el mismo servicio una activa que
+ * vence después y que se creó cerca o después de ese vencimiento. Se emparejan una a una (una activa reemplaza a una atrasada), así un
+ * cliente con 4 perfiles y 1 renovado sigue mostrando los otros 3. No cambia datos.
+ */
+async function sinReemplazadas(
+  tx: Tx | PrismaClient,
+  revendedorId: string,
+  filas: SuscripcionRenovable[],
+): Promise<SuscripcionRenovable[]> {
+  const atrasadas = filas.filter((s) => atrasado(s) && s.venceEn);
+  if (atrasadas.length === 0) return filas;
+  const clave = (clienteId: string, slug: string) => `${clienteId}|${slug}`;
+  // Activas del mismo cliente, tengan o no el revendedor puesto (las agregadas a mano).
+  const activas = await tx.suscripcion.findMany({
+    where: {
+      clienteId: { in: [...new Set(atrasadas.map((s) => s.clienteId))] },
+      cliente: { revendedorId },
+      estado: 'activa',
+      venceEn: { not: null },
+    },
+    select: {
+      venceEn: true,
+      creadoEn: true,
+      clienteId: true,
+      plan: { select: { servicio: { select: { slug: true } } } },
+    },
+    orderBy: { venceEn: 'desc' },
+  });
+  const pendientes = new Map<string, SuscripcionRenovable[]>();
+  // De la que venció más tarde a la más vieja: cada activa reemplaza a la última anterior.
+  for (const s of [...atrasadas].sort((a, b) => b.venceEn!.getTime() - a.venceEn!.getTime())) {
+    const k = clave(s.clienteId, s.plan.servicio.slug);
+    pendientes.set(k, [...(pendientes.get(k) ?? []), s]);
+  }
+  const reemplazadas = new Set<string>();
+  for (const a of activas) {
+    const lista = pendientes.get(clave(a.clienteId, a.plan.servicio.slug));
+    // Solo cuenta si se creó cerca o después del vencimiento: es la renovación, no
+    // otro perfil del mismo cliente que ya tenía activo.
+    const i =
+      lista?.findIndex(
+        (s) => s.venceEn! < a.venceEn! && a.creadoEn.getTime() >= s.venceEn!.getTime() - 3 * DIA_MS,
+      ) ?? -1;
+    if (lista && i >= 0) {
+      reemplazadas.add(lista[i]!.id);
+      lista.splice(i, 1);
+    }
+  }
+  return filas.filter((s) => !reemplazadas.has(s.id));
+}
+
+/**
+ * Los perfiles del mismo cliente con el mismo plan, estado y día de vencimiento
+ * (como una cuenta completa) salen en una sola fila con el precio sumado. El lote
+ * los renueva todos juntos. Solo para mostrar: no cambia datos.
+ */
+export function juntarPerfiles<
+  T extends { suscripcion: SuscripcionRenovable; servicio: ServicioRenovable },
+>(filas: T[]): T[] {
+  const grupos = new Map<string, T[]>();
+  const clave = (s: SuscripcionRenovable) =>
+    s.venceEn
+      ? [s.clienteId, s.planId, s.estado, s.venceEn.toISOString().slice(0, 10)].join('|')
+      : s.id;
+  for (const f of filas) {
+    const k = clave(f.suscripcion);
+    grupos.set(k, [...(grupos.get(k) ?? []), f]);
+  }
+  const vistos = new Set<string>();
+  const salida: T[] = [];
+  for (const f of filas) {
+    const k = clave(f.suscripcion);
+    const grupo = grupos.get(k)!;
+    // Solo se juntan si todos se pueden renovar (o ninguno) para no mezclar motivos.
+    if (
+      grupo.length < 2 ||
+      grupo.some((x) => (x.servicio.precioUsd === null) !== (f.servicio.precioUsd === null))
+    ) {
+      salida.push(f);
+      continue;
+    }
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    const cuentas = new Set(grupo.map((x) => x.suscripcion.perfilCuenta?.cuentaId ?? null));
+    const [cuenta] = cuentas;
+    const completa =
+      cuentas.size === 1 &&
+      cuenta !== null &&
+      f.suscripcion.perfilCuenta?.cuenta._count.perfiles === grupo.length;
+    const precio = f.servicio.precioUsd
+      ? grupo.reduce((t, x) => t.add(x.servicio.precioUsd!), CERO).toFixed(2)
+      : null;
+    salida.push({
+      ...f,
+      servicio: {
+        ...f.servicio,
+        precioUsd: precio,
+        grupo: {
+          suscripcionIds: grupo.map((x) => x.suscripcion.id),
+          perfiles: grupo.length,
+          completa,
+        },
+      },
+    });
+  }
+  return salida;
 }

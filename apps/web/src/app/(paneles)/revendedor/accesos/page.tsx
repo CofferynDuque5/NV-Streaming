@@ -15,12 +15,20 @@ import { requerirSesion } from '@/lib/sesion';
 
 export const metadata: Metadata = { title: 'Accesos de clientes' };
 
-/** «Para María · Alta · 3 de octubre». */
+/** «Netflix · 1 mes · Alta · 3 de octubre». */
 function detalle(a: AccesoServicio): string {
-  const partes = [`Para ${a.cliente?.nombre ?? 'tu cliente'}`, MOTIVO_ENTREGA[a.motivo]];
+  const partes = [a.servicio, a.plan, MOTIVO_ENTREGA[a.motivo]];
   if (a.entregadaEn) partes.push(fechaLarga(a.entregadaEn));
   return partes.join(' · ');
 }
+
+/** Sin mayúsculas ni acentos, para comparar y ordenar nombres. */
+const comparable = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
 
 export default async function AccesosClientes() {
   await requerirSesion({ roles: ['revendedor'] });
@@ -37,32 +45,32 @@ export default async function AccesosClientes() {
     </NotaSeguridad>
   );
 
-  const items: AccesoBuscable[] = [
+  // Cada fila lleva arriba el nombre del cliente y debajo el servicio; ordenadas por
+  // nombre, los accesos de un mismo cliente quedan juntos.
+  const filas: (AccesoBuscable & { orden: string })[] = [
     ...listaPerfiles.map((p) => {
+      const nombre = p.cliente?.nombre || p.titular || 'Cliente sin nombre';
       const lugar =
         p.lugar ??
         (p.modo === 'completa'
           ? 'Cuenta individual'
           : etiquetaPerfil(p.tipo, p.perfil.numero, p.perfil.nombre));
+      // «Perfil: Carmen Navarro» repite el nombre del título: no se vuelve a mostrar.
+      const lugarVisible = comparable(lugar) === comparable(`Perfil: ${nombre}`) ? null : lugar;
       return {
         clave: `p-${p.suscripcionId}`,
-        texto: [
-          p.cliente?.nombre,
-          p.titular,
-          p.servicio.nombre,
-          p.plan.nombre,
-          lugar,
-          p.perfil.nombre,
-        ]
+        orden: `${comparable(nombre)}|${comparable(p.servicio.nombre)}`,
+        texto: [nombre, p.titular, p.servicio.nombre, p.plan.nombre, lugar, p.perfil.nombre]
           .filter(Boolean)
           .join(' '),
         nodo: (
           <TarjetaPerfilCliente
             perfil={p}
             ruta="/revendedor/perfiles"
+            titulo={nombre}
             detalle={[
-              `Para ${p.cliente?.nombre ?? 'tu cliente'}`,
-              lugar,
+              `${p.servicio.nombre} · ${p.plan.nombre}`,
+              lugarVisible,
               p.venceEn ? `vence el ${fechaLarga(p.venceEn)}` : null,
             ]
               .filter(Boolean)
@@ -71,22 +79,26 @@ export default async function AccesosClientes() {
         ),
       };
     }),
-    ...accesos.map((a) => ({
-      clave: `a-${a.id}`,
-      texto: [a.cliente?.nombre, a.servicio, a.plan, MOTIVO_ENTREGA[a.motivo]]
-        .filter(Boolean)
-        .join(' '),
-      nodo: (
-        <TarjetaAccesoCliente
-          acceso={a}
-          vista="revendedor"
-          detalle={detalle(a)}
-          visto={a.vistaEn ? fechaLarga(a.vistaEn) : null}
-          pagoPendiente={false}
-        />
-      ),
-    })),
+    ...accesos.map((a) => {
+      const nombre = a.cliente?.nombre || 'Cliente sin nombre';
+      return {
+        clave: `a-${a.id}`,
+        orden: `${comparable(nombre)}|${comparable(a.servicio)}`,
+        texto: [nombre, a.servicio, a.plan, MOTIVO_ENTREGA[a.motivo]].filter(Boolean).join(' '),
+        nodo: (
+          <TarjetaAccesoCliente
+            acceso={a}
+            vista="revendedor"
+            titulo={nombre}
+            detalle={detalle(a)}
+            visto={a.vistaEn ? fechaLarga(a.vistaEn) : null}
+            pagoPendiente={false}
+          />
+        ),
+      };
+    }),
   ];
+  const items: AccesoBuscable[] = filas.sort((x, y) => x.orden.localeCompare(y.orden, 'es'));
 
   return (
     <>

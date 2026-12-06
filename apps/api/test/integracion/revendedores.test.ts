@@ -1111,6 +1111,73 @@ describe('ventas, cartera y renovaciones del panel', () => {
     );
   });
 
+  it('no lista la atrasada que el equipo ya renovó a mano con otra suscripción', async () => {
+    const e = await escenario();
+    const r = await revendedorConSaldo(e, '30');
+    const ids = async () =>
+      (await r.n.get('/revendedor/renovaciones')).cuerpo.elementos.map(
+        (x: { suscripcion: { id: string } }) => x.suscripcion.id,
+      );
+    const c = await r.n.post('/revendedor/compras', alta(e, { cliente: { nombre: 'Beto' } }));
+    const vieja = c.cuerpo.compra.suscripcion.id as string;
+    const clienteId = c.cuerpo.compra.cliente.id as string;
+    const otra = await r.n.post('/revendedor/compras', alta(e, { cliente: { nombre: 'Beto' } }));
+    const segunda = otra.cuerpo.compra.suscripcion.id as string;
+    for (const id of [vieja, segunda]) {
+      await ctx.prisma.suscripcion.update({
+        where: { id },
+        data: { estado: 'suspendida', venceEn: new Date(Date.now() - 3 * DIA) },
+      });
+    }
+    expect(await ids()).toEqual(expect.arrayContaining([vieja, segunda]));
+
+    // El equipo lo renovó a mano: una suscripción nueva del mismo servicio (sin revendedor).
+    await ctx.prisma.suscripcion.create({
+      data: {
+        clienteId: otra.cuerpo.compra.cliente.id,
+        planId: e.planId,
+        estado: 'activa',
+        moneda: 'USD',
+        venceEn: new Date(Date.now() + 30 * DIA),
+      },
+    });
+    // Una renovada reemplaza a una sola: la otra sigue para renovar. Nada se borra.
+    const quedan = await ids();
+    expect(quedan).toHaveLength(1);
+    expect([vieja, segunda]).toContain(quedan[0]);
+    expect(
+      await ctx.prisma.suscripcion.count({ where: { clienteId, estado: 'suspendida' } }),
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('una cuenta completa (perfiles del mismo cliente y vencimiento) sale en una fila', async () => {
+    const e = await escenario();
+    const r = await revendedorConSaldo(e, '30');
+    const subs: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const c = await r.n.post('/revendedor/compras', alta(e, { cliente: { nombre: 'Danyelis' } }));
+      subs.push(c.cuerpo.compra.suscripcion.id);
+    }
+    const clientes = await ctx.prisma.suscripcion.findMany({
+      where: { id: { in: subs } },
+      select: { clienteId: true },
+    });
+    const vence = new Date(Date.now() - DIA);
+    await ctx.prisma.suscripcion.updateMany({
+      where: { id: { in: subs } },
+      data: { estado: 'suspendida', venceEn: vence, clienteId: clientes[0]!.clienteId },
+    });
+    const lista = await r.n.get('/revendedor/renovaciones');
+    expect(lista.cuerpo.elementos).toHaveLength(1);
+    expect(lista.cuerpo.elementos[0]).toMatchObject({
+      precioUsd: '12.00',
+      grupo: { perfiles: 3, completa: false },
+    });
+    expect([...lista.cuerpo.elementos[0].grupo.suscripcionIds].sort()).toEqual([...subs].sort());
+    expect(lista.cuerpo.totales.urgentes).toEqual({ cantidad: 1, totalUsd: '12.00' });
+    expect((await r.n.get('/revendedor/resumen')).cuerpo.renovacionesUrgentes).toBe(1);
+  });
+
   it('lista lo que se puede renovar y lo renueva en lote, todo o nada', async () => {
     const e = await escenario();
     const r = await revendedorConSaldo(e, '30');
@@ -1670,6 +1737,24 @@ describe('Clientes del Gestor (responsable) a la cartera del revendedor', () => 
     const accesos = await nr.get('/revendedor/clientes');
     expect(accesos.estado).toBe(200);
     expect(accesos.cuerpo.total).toBe(2);
+
+    // Un cupo agregado o importado después, sin revendedor, de un cliente que ya es de su
+    // cartera: no salía en sus accesos. Vincular de nuevo se lo pone (sin clientes nuevos).
+    const suelta = await ctx.prisma.suscripcion.create({
+      data: { clienteId: a.id, planId: e.planId, estado: 'activa', moneda: 'USD' },
+    });
+    const repaso = await e.admin.post(`/revendedores/${id}/vincular-responsable`, {
+      responsables: ['Vibaplay'],
+    });
+    expect(repaso.cuerpo).toMatchObject({ aplicado: false, clientes: 0, suscripciones: 1 });
+    const repasoOk = await e.admin.post(`/revendedores/${id}/vincular-responsable`, {
+      responsables: ['Vibaplay'],
+      aplicar: true,
+    });
+    expect(repasoOk.cuerpo).toMatchObject({ aplicado: true, clientes: 0, suscripciones: 1 });
+    expect(
+      (await ctx.prisma.suscripcion.findUniqueOrThrow({ where: { id: suelta.id } })).revendedorId,
+    ).toBe(id);
 
     // Clientes que el equipo agrega a mano: si el responsable, el WhatsApp o el
     // Telegram es del revendedor, pasan solos a su cartera.
