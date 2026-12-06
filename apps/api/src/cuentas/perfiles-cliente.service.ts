@@ -75,6 +75,9 @@ const SELECCION_ORIGEN = {
   creadoPor: { select: { rol: true } },
 } as const;
 
+/** Tope de seguridad para la cartera de un revendedor en «Accesos de clientes». */
+const TOPE_PERFILES_REVENDEDOR = 5000;
+
 const noDisponible = (estado: EstadoSuscripcion) =>
   new ErrorApp(
     409,
@@ -355,7 +358,9 @@ export class PerfilesClienteService {
         },
       },
       orderBy: [{ asignadoEn: 'desc' }, { id: 'asc' }],
-      take: 50,
+      // El revendedor ve toda su cartera (con el buscador encuentra a cualquiera);
+      // un cliente final ve sus 50 más recientes, como antes.
+      take: conCliente ? TOPE_PERFILES_REVENDEDOR : 50,
     });
     // Clientes que el equipo editó: su perfil se llama con su nombre aunque lo hayan comprado en la web.
     const idsWeb = [

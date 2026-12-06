@@ -53,7 +53,8 @@ export class AccesosService {
       },
       include: INCLUIR_ACCESO,
       orderBy: [{ creadoEn: 'desc' }, { id: 'asc' }],
-      take: 200,
+      // El revendedor busca en toda su cartera: no se corta en los 200 más recientes.
+      take: vista === 'revendedor' ? 5000 : 200,
     });
     return filas.map((e) => accesoServicio(e, vista === 'revendedor'));
   }
