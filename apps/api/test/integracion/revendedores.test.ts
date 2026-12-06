@@ -1671,6 +1671,24 @@ describe('Clientes del Gestor (responsable) a la cartera del revendedor', () => 
     expect(accesos.estado).toBe(200);
     expect(accesos.cuerpo.total).toBe(2);
 
+    // Un cupo agregado o importado después, sin revendedor, de un cliente que ya es de su
+    // cartera: no salía en sus accesos. Vincular de nuevo se lo pone (sin clientes nuevos).
+    const suelta = await ctx.prisma.suscripcion.create({
+      data: { clienteId: a.id, planId: e.planId, estado: 'activa', moneda: 'USD' },
+    });
+    const repaso = await e.admin.post(`/revendedores/${id}/vincular-responsable`, {
+      responsables: ['Vibaplay'],
+    });
+    expect(repaso.cuerpo).toMatchObject({ aplicado: false, clientes: 0, suscripciones: 1 });
+    const repasoOk = await e.admin.post(`/revendedores/${id}/vincular-responsable`, {
+      responsables: ['Vibaplay'],
+      aplicar: true,
+    });
+    expect(repasoOk.cuerpo).toMatchObject({ aplicado: true, clientes: 0, suscripciones: 1 });
+    expect(
+      (await ctx.prisma.suscripcion.findUniqueOrThrow({ where: { id: suelta.id } })).revendedorId,
+    ).toBe(id);
+
     // Clientes que el equipo agrega a mano: si el responsable, el WhatsApp o el
     // Telegram es del revendedor, pasan solos a su cartera.
     await ctx.prisma.contactoCliente.create({

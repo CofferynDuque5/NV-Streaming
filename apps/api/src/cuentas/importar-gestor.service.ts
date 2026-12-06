@@ -793,6 +793,17 @@ export class ImportarGestorService {
         await tx.cliente.createMany({ data: clientes });
         await tx.contactoCliente.createMany({ data: contactos });
 
+        // Cliente que ya está en la cartera de un revendedor: sus cupos nuevos también son
+        // de ese revendedor, así los ve en «Accesos de clientes» y «Renovaciones».
+        const carteraDe = new Map(
+          (
+            await tx.cliente.findMany({
+              where: { id: { in: [...new Set(clienteDe.values())] }, revendedorId: { not: null } },
+              select: { id: true, revendedorId: true },
+            })
+          ).map((c) => [c.id, c.revendedorId]),
+        );
+
         // Clientes sin perfil: una nota con su vencimiento, lo que pagaba y por qué.
         const notas: Prisma.NotaInternaCreateManyInput[] = [];
         for (const x of plan.sueltos) {
@@ -847,9 +858,11 @@ export class ImportarGestorService {
             if (p.cliente) {
               suscripcionId = randomUUID();
               const vence = p.cliente.venceEn;
+              const clienteId = clienteDe.get(claveCliente(p))!;
               suscripciones.push({
                 id: suscripcionId,
-                clienteId: clienteDe.get(claveCliente(p))!,
+                clienteId,
+                revendedorId: carteraDe.get(clienteId) ?? null,
                 planId: e.planId,
                 // Sin fecha en el Gestor: activa y sin fecha, como allá.
                 estado: !vence || vence >= hoy ? 'activa' : 'vencida',
@@ -940,6 +953,7 @@ export class ImportarGestorService {
                   data: {
                     id: suscripcionId,
                     clienteId: destino,
+                    revendedorId: carteraDe.get(destino) ?? null,
                     planId: e.planId,
                     estado: !vence || vence >= hoy ? 'activa' : 'vencida',
                     moneda: e.moneda,

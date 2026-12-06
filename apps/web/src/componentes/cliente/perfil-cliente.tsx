@@ -289,9 +289,12 @@ function mensajeCompleto(perfil: PerfilDelCliente, d: PerfilRevelado): string {
 export function TarjetaPerfilCliente({
   perfil,
   detalle,
+  titulo: tituloTexto,
   ruta = '/mi/perfiles',
 }: {
   perfil: PerfilDelCliente;
+  /** Título de la fila; por defecto «Servicio · Plan». El revendedor ve el nombre del cliente. */
+  titulo?: string;
   /** «Perfil 2 · vence el 3 de noviembre». */
   detalle: string;
   /** El revendedor ve los perfiles de sus clientes en «/revendedor/perfiles». */
@@ -348,7 +351,7 @@ export function TarjetaPerfilCliente({
   const textos = (
     <div className="grid min-w-0 gap-0.5 text-left">
       <h2 id={titulo} className="truncate text-[0.98rem] leading-tight font-semibold">
-        {perfil.servicio.nombre} · {perfil.plan.nombre}
+        {tituloTexto ?? `${perfil.servicio.nombre} · ${perfil.plan.nombre}`}
       </h2>
       <small className="flex min-w-0 items-center gap-1.5 text-[0.8rem] text-tinta-tenue">
         {perfil.disponible && (

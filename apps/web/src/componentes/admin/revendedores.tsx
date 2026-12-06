@@ -964,7 +964,7 @@ export function TraerClientesGestor({
         >
           Ver cuántos son
         </Boton>
-        {previa && previa.clientes > 0 && (
+        {previa && (previa.clientes > 0 || previa.suscripciones > 0) && (
           <Boton
             tamano="sm"
             icono={<Check className="size-4" />}
