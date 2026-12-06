@@ -101,5 +101,59 @@ export async function serviciosRenovables(
       orderBy: [{ venceEn: 'asc' }, { id: 'asc' }],
     }),
   ]);
-  return filas.map((s) => ({ suscripcion: s, servicio: renovacionDe(s, r, precios) }));
+  const vigentes = ids ? filas : await sinReemplazadas(tx, r.id, filas);
+  return vigentes.map((s) => ({ suscripcion: s, servicio: renovacionDe(s, r, precios) }));
+}
+
+/**
+ * Quita las atrasadas (en gracia, suspendidas o vencidas) que ya se renovaron a mano
+ * con otra suscripción: el mismo cliente tiene en el mismo servicio una activa que
+ * vence después y que se creó cerca o después de ese vencimiento. Se emparejan una a una (una activa reemplaza a una atrasada), así un
+ * cliente con 4 perfiles y 1 renovado sigue mostrando los otros 3. No cambia datos.
+ */
+async function sinReemplazadas(
+  tx: Tx | PrismaClient,
+  revendedorId: string,
+  filas: SuscripcionRenovable[],
+): Promise<SuscripcionRenovable[]> {
+  const atrasadas = filas.filter((s) => atrasado(s) && s.venceEn);
+  if (atrasadas.length === 0) return filas;
+  const clave = (clienteId: string, slug: string) => `${clienteId}|${slug}`;
+  // Activas del mismo cliente, tengan o no el revendedor puesto (las agregadas a mano).
+  const activas = await tx.suscripcion.findMany({
+    where: {
+      clienteId: { in: [...new Set(atrasadas.map((s) => s.clienteId))] },
+      cliente: { revendedorId },
+      estado: 'activa',
+      venceEn: { not: null },
+    },
+    select: {
+      venceEn: true,
+      creadoEn: true,
+      clienteId: true,
+      plan: { select: { servicio: { select: { slug: true } } } },
+    },
+    orderBy: { venceEn: 'desc' },
+  });
+  const pendientes = new Map<string, SuscripcionRenovable[]>();
+  // De la que venció más tarde a la más vieja: cada activa reemplaza a la última anterior.
+  for (const s of [...atrasadas].sort((a, b) => b.venceEn!.getTime() - a.venceEn!.getTime())) {
+    const k = clave(s.clienteId, s.plan.servicio.slug);
+    pendientes.set(k, [...(pendientes.get(k) ?? []), s]);
+  }
+  const reemplazadas = new Set<string>();
+  for (const a of activas) {
+    const lista = pendientes.get(clave(a.clienteId, a.plan.servicio.slug));
+    // Solo cuenta si se creó cerca o después del vencimiento: es la renovación, no
+    // otro perfil del mismo cliente que ya tenía activo.
+    const i =
+      lista?.findIndex(
+        (s) => s.venceEn! < a.venceEn! && a.creadoEn.getTime() >= s.venceEn!.getTime() - 3 * DIA_MS,
+      ) ?? -1;
+    if (lista && i >= 0) {
+      reemplazadas.add(lista[i]!.id);
+      lista.splice(i, 1);
+    }
+  }
+  return filas.filter((s) => !reemplazadas.has(s.id));
 }

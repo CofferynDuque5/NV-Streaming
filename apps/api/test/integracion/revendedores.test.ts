@@ -1111,6 +1111,45 @@ describe('ventas, cartera y renovaciones del panel', () => {
     );
   });
 
+  it('no lista la atrasada que el equipo ya renovó a mano con otra suscripción', async () => {
+    const e = await escenario();
+    const r = await revendedorConSaldo(e, '30');
+    const ids = async () =>
+      (await r.n.get('/revendedor/renovaciones')).cuerpo.elementos.map(
+        (x: { suscripcion: { id: string } }) => x.suscripcion.id,
+      );
+    const c = await r.n.post('/revendedor/compras', alta(e, { cliente: { nombre: 'Beto' } }));
+    const vieja = c.cuerpo.compra.suscripcion.id as string;
+    const clienteId = c.cuerpo.compra.cliente.id as string;
+    const otra = await r.n.post('/revendedor/compras', alta(e, { cliente: { nombre: 'Beto' } }));
+    const segunda = otra.cuerpo.compra.suscripcion.id as string;
+    for (const id of [vieja, segunda]) {
+      await ctx.prisma.suscripcion.update({
+        where: { id },
+        data: { estado: 'suspendida', venceEn: new Date(Date.now() - 3 * DIA) },
+      });
+    }
+    expect(await ids()).toEqual(expect.arrayContaining([vieja, segunda]));
+
+    // El equipo lo renovó a mano: una suscripción nueva del mismo servicio (sin revendedor).
+    await ctx.prisma.suscripcion.create({
+      data: {
+        clienteId: otra.cuerpo.compra.cliente.id,
+        planId: e.planId,
+        estado: 'activa',
+        moneda: 'USD',
+        venceEn: new Date(Date.now() + 30 * DIA),
+      },
+    });
+    // Una renovada reemplaza a una sola: la otra sigue para renovar. Nada se borra.
+    const quedan = await ids();
+    expect(quedan).toHaveLength(1);
+    expect([vieja, segunda]).toContain(quedan[0]);
+    expect(
+      await ctx.prisma.suscripcion.count({ where: { clienteId, estado: 'suspendida' } }),
+    ).toBeGreaterThanOrEqual(1);
+  });
+
   it('lista lo que se puede renovar y lo renueva en lote, todo o nada', async () => {
     const e = await escenario();
     const r = await revendedorConSaldo(e, '30');
