@@ -218,21 +218,32 @@ export class RevendedoresService {
    * mayúsculas), para los que no se pudieron pasar por su responsable. No
    * incluye la ficha de cliente del propio revendedor.
    */
+  /**
+   * Busca clientes por nombre (palabra por palabra, sin importar mayúsculas), número o
+   * responsable, tengan o no revendedor: así se ve de quién es cada uno y con qué
+   * responsable quedó. Solo se pueden asignar los libres, o los suyos que aún tienen
+   * suscripciones sin revendedor.
+   */
   async buscarClientesLibres(id: string, q: string): Promise<ClienteLibre[]> {
     const r = await this.prisma.revendedor.findUnique({
       where: { id },
       select: { usuarioId: true },
     });
     if (!r) throw Errores.noEncontrado('El revendedor');
+    const palabras = q.split(/\s+/).filter(Boolean).slice(0, 6);
     const filas = await this.prisma.cliente.findMany({
       where: {
-        revendedorId: null,
         OR: [{ usuarioId: null }, { usuarioId: { not: r.usuarioId } }],
         AND: [
           {
             OR: [
-              { nombre: { contains: q, mode: 'insensitive' } },
+              {
+                AND: palabras.map((p) => ({
+                  nombre: { contains: p, mode: 'insensitive' as const },
+                })),
+              },
               { contactos: { some: { valor: { contains: q, mode: 'insensitive' } } } },
+              { responsable: { contains: q, mode: 'insensitive' } },
             ],
           },
         ],
@@ -241,6 +252,7 @@ export class RevendedoresService {
         id: true,
         nombre: true,
         responsable: true,
+        revendedor: { select: { id: true, nombreComercial: true } },
         contactos: {
           where: { tipo: { in: ['whatsapp', 'telefono', 'telegram'] } },
           select: { valor: true },
@@ -249,12 +261,15 @@ export class RevendedoresService {
         },
         suscripciones: {
           where: { estado: { in: ['activa', 'en_gracia', 'suspendida', 'pausada'] } },
-          select: { plan: { select: { servicio: { select: { nombre: true } } } } },
-          take: 10,
+          select: {
+            revendedorId: true,
+            plan: { select: { servicio: { select: { nombre: true } } } },
+          },
+          take: 30,
         },
       },
       orderBy: { nombre: 'asc' },
-      take: 25,
+      take: 40,
     });
     return filas.map((c) => ({
       id: c.id,
@@ -262,6 +277,10 @@ export class RevendedoresService {
       responsable: c.responsable,
       contacto: c.contactos[0]?.valor ?? null,
       servicios: [...new Set(c.suscripciones.map((s) => s.plan.servicio.nombre))],
+      revendedor: c.revendedor
+        ? { id: c.revendedor.id, nombre: c.revendedor.nombreComercial }
+        : null,
+      sinRevendedor: c.suscripciones.filter((s) => s.revendedorId === null).length,
     }));
   }
 

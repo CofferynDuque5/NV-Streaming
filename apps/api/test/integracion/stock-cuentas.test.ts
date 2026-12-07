@@ -259,6 +259,38 @@ describe('stock y entrega automática desde Plataformas', () => {
         .estado,
     ).not.toBe(200);
 
+    // Con más de 50 perfiles en su cartera los ve todos (antes se cortaba en 50 y el
+    // buscador de «Accesos de clientes» no encontraba a los más viejos).
+    const base = await ctx.prisma.suscripcion.findUniqueOrThrow({
+      where: { id: perfiles.cuerpo[0].suscripcionId },
+    });
+    const extras = [];
+    for (let k = 0; k < 11; k++)
+      extras.push(await cuenta(e, `grande${k}@example.com`, dia(20), 5, false));
+    for (let i = 1; i <= 55; i++) {
+      const cli = await ctx.prisma.cliente.create({ data: { nombre: `Cliente ${i}` } as never });
+      const sus = await ctx.prisma.suscripcion.create({
+        data: {
+          clienteId: cli.id,
+          planId: base.planId,
+          estado: 'activa',
+          moneda: base.moneda,
+          venceEn: base.venceEn,
+          revendedorId: base.revendedorId,
+        },
+      });
+      await ctx.prisma.perfilCuenta.update({
+        where: { id: extras[Math.floor((i - 1) / 5)]!.listaPerfiles[(i - 1) % 5]!.id },
+        data: {
+          estado: 'asignado',
+          suscripcionId: sus.id,
+          asignadoEn: new Date(Date.now() - i * 60_000),
+        },
+      });
+    }
+    const todos = await n.get('/revendedor/perfiles');
+    expect(todos.cuerpo).toHaveLength(56);
+
     // Se agotan los perfiles: la tienda del revendedor lo marca y no deja comprar.
     for (const p of c.listaPerfiles.slice(1)) {
       await e.operador.n.patch(`/cuentas/${c.id}/perfiles/${p.id}`, { bloqueado: true });
