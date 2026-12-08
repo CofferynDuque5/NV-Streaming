@@ -21,7 +21,7 @@ export interface LecturaCuenta {
 }
 
 const CLAVE_FECHA =
-  /proxim[oa] (factura|pago|cobro|facturacion|renovacion|fecha de (facturacion|cobro|pago))|fecha de (la )?(proxima )?(facturacion|renovacion|cobro)|se renovar|se renueva|renovacion|renews?|renewal|next (bill|billing|payment|charge)|billing date|vence|vencimiento|finaliza|finalizara|termina|terminara|caduca|expira|ends? on|will end|expires?|hasta el|until|valid through|vigente hasta/;
+  /proxim[oa] (factura|pago|cobro|cargo|facturacion|renovacion|fecha de (facturacion|cobro|pago))|fecha de (la )?(proxima )?(facturacion|renovacion|cobro)|se renovar|se renueva|renovacion|renews?|renewal|next (bill|billing|payment|charge)|billing date|vence|vencimiento|finaliza|finalizara|termina|terminara|caduca|expira|ends? on|will end|expires?|hasta el|until|valid through|vigente hasta/;
 
 const PAGO_FALLIDO =
   /pago fallido|fallo (el|tu) pago|no (pudimos|se pudo) (procesar|cobrar|completar)|problema con (tu|el) (pago|metodo de pago|forma de pago)|actualiza (tu|el) (metodo|forma|medio) de pago|payment (failed|issue|problem|declined|was declined)|failed payment|couldn.?t (process|charge|complete)|problem with your payment|update your payment|pago rechazado|tarjeta rechazada|card (was )?declined|pago pendiente|payment (is )?past due|vencido el pago/;

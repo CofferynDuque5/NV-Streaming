@@ -653,6 +653,156 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     );
   });
 
+  it('NV Cuentas: cortar cliente pone PIN nuevo y «Perfil N» en el panel; la revisión trae el análisis y pone fecha, pago, plan y país', async () => {
+    const e = await escenario();
+    const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
+    const viejo = await vincular(e.admin, 'PC vieja', 'nv_robot');
+    const c = (await pc('GET', '/cuentas?correo=disney1@serviciosnat.com', nuevo.llave)).cuerpo
+      .cuenta;
+    const perfil = c.perfilesPanel[1];
+    await ctx.prisma.perfilCuenta.update({
+      where: { id: perfil.perfilId },
+      data: { nombre: 'Nacho', pinCifrado: cifrador.cifrar('2222', contextoPin(perfil.perfilId)) },
+    });
+    const corte = await pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, {
+      tipo: 'cortar_cliente',
+      nombreWeb: 'Nacho',
+      perfilId: perfil.perfilId,
+    });
+    expect(corte.estado, JSON.stringify(corte.cuerpo)).toBe(200);
+    expect(corte.cuerpo.tarea).toMatchObject({ tipo: 'cortar_cliente', detalle: 'Nacho' });
+    const sinPerfil = await pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, {
+      tipo: 'cerrar_dispositivos',
+    });
+    expect(sinPerfil.cuerpo.tarea).toMatchObject({ detalle: 'sin perfil' });
+    // NV Robot no las sabe hacer: solo NV ACCESS las recibe.
+    expect((await pc('POST', '/tomar', viejo.llave)).cuerpo).toEqual({ tarea: null });
+    const t = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t.tipo).toBe('cortar_cliente');
+    expect(t.datos.nombre).toBe(`Perfil ${perfil.numero}`);
+    expect(t.datos.nombreWeb).toBe('Nacho');
+    expect(t.datos.pin).toMatch(/^\d{4}$/);
+    expect(t.datos.pin).not.toBe('2222');
+    const fin = await pc('POST', `/tareas/${t.id}/fin`, nuevo.llave, {
+      resultado: { mensaje: 'Cliente cortado.' },
+      sesion: SESION,
+    });
+    expect(fin.estado, JSON.stringify(fin.cuerpo)).toBe(200);
+    const p = await ctx.prisma.perfilCuenta.findUniqueOrThrow({ where: { id: perfil.perfilId } });
+    expect(p.nombre).toBe(`Perfil ${perfil.numero}`);
+    expect(cifrador.descifrar(p.pinCifrado!, contextoPin(p.id))).toBe(t.datos.pin);
+
+    // La revisión de NV ACCESS trae el análisis detallado y se guarda tal cual.
+    const t2 = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    await pc('POST', `/tareas/${t2.id}/fin`, nuevo.llave, {
+      resultado: { mensaje: null },
+      sesion: SESION,
+    });
+    const rev = await pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, { tipo: 'revisar' });
+    const t3 = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t3.id).toBe(rev.cuerpo.tarea.id);
+    const informe = {
+      correo: 'disney1@serviciosnat.com',
+      plan: 'Disney+ Premium (mensual)',
+      facturadoPor: null,
+      metodoPago: 'Visa ···· 2272',
+      moneda: 'CLP',
+      pais: 'CL',
+      dispositivos: [
+        {
+          tipo: 'Chrome Browser',
+          lugar: 'Lima, Lma, PE',
+          perfil: 'Nacho',
+          cuando: 'sesión activa',
+          actual: true,
+        },
+        {
+          tipo: 'Android TV Device',
+          lugar: 'Guanta, B, VE',
+          perfil: null,
+          cuando: null,
+          actual: false,
+        },
+      ],
+      pines: [{ nombre: 'Nacho', estado: 'distinto' }],
+    };
+    await ctx.prisma.cuentaServicio.update({
+      where: { id: e.alDia },
+      data: { plan: 'Estándar', pais: null, metodoPago: null },
+    });
+    const fin3 = await pc('POST', `/tareas/${t3.id}/fin`, nuevo.llave, {
+      resultado: { lectura: { ...lectura('al_dia', FACTURA_NUEVA), informe }, mensaje: 'ok' },
+      sesion: SESION,
+    });
+    expect(fin3.estado, JSON.stringify(fin3.cuerpo)).toBe(200);
+    const visto = (await pc('GET', `/tareas/${t3.id}`, nuevo.llave)).cuerpo.tarea;
+    expect(visto.lectura.informe).toEqual(informe);
+    // La revisión pone sola la fecha del «Próximo cargo», el método de pago, el plan y el país.
+    expect(visto.fechaAplicada).toBe(true);
+    const c3 = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } });
+    expect(c3.facturaEn?.toISOString().slice(0, 10)).toBe(FACTURA_NUEVA);
+    expect(c3).toMatchObject({ metodoPago: 'Visa ···· 2272', plan: 'Premium', pais: 'CL' });
+    expect(
+      await ctx.prisma.auditoria.count({ where: { accion: 'cuenta.facturacion_robot' } }),
+    ).toBe(1);
+
+    // La cobra Movistar (sin fecha en la web) y sigue activa pasada la fecha del panel:
+    // la fecha pasa al mes siguiente, y queda «Movistar» y Chile.
+    const vencida = new Date(Date.now() - 3 * DIA_MS);
+    await ctx.prisma.cuentaServicio.update({
+      where: { id: e.alDia },
+      data: { facturaEn: vencida },
+    });
+    await pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, { tipo: 'revisar' });
+    const t4 = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    const movistar = {
+      ...informe,
+      facturadoPor: 'Movistar',
+      metodoPago: 'Movistar',
+      moneda: null,
+      pais: 'CL',
+    };
+    const fin4 = await pc('POST', `/tareas/${t4.id}/fin`, nuevo.llave, {
+      resultado: {
+        lectura: {
+          situacion: 'al_dia',
+          plan: 'Disney+ Premium',
+          vencimiento: null,
+          perfiles: null,
+          dispositivos: 2,
+          informe: movistar,
+        },
+        mensaje: 'ok',
+      },
+      sesion: SESION,
+    });
+    expect(fin4.estado, JSON.stringify(fin4.cuerpo)).toBe(200);
+    const c4 = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } });
+    const esperada = new Date(Date.UTC(vencida.getUTCFullYear(), vencida.getUTCMonth() + 1, 1));
+    esperada.setUTCDate(
+      Math.min(
+        vencida.getUTCDate(),
+        new Date(Date.UTC(esperada.getUTCFullYear(), esperada.getUTCMonth() + 1, 0)).getUTCDate(),
+      ),
+    );
+    expect(c4.facturaEn?.toISOString().slice(0, 10)).toBe(esperada.toISOString().slice(0, 10));
+    expect(c4.metodoPago).toBe('Movistar');
+
+    // Y la fecha se puede poner a mano desde NV ACCESS.
+    const malo = await pc('POST', `/cuentas/${e.alDia}/fecha`, nuevo.llave, {
+      fecha: '2026-02-31',
+    });
+    expect(malo.estado).toBe(400);
+    const puesta = await pc('POST', `/cuentas/${e.alDia}/fecha`, nuevo.llave, {
+      fecha: FACTURA_NUEVA,
+    });
+    expect(puesta.estado, JSON.stringify(puesta.cuerpo)).toBe(200);
+    expect(puesta.cuerpo).toEqual({ facturaEn: FACTURA_NUEVA });
+    expect(
+      await ctx.prisma.auditoria.count({ where: { accion: 'cuenta.vencimiento_nv_access' } }),
+    ).toBe(1);
+  });
+
   it('/tomar es atómico: varias PCs a la vez nunca reciben la misma tarea', async () => {
     const e = await escenario();
     const llaves: string[] = [];

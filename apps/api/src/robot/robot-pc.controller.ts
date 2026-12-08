@@ -19,6 +19,7 @@ import {
   buscarCuentaPcSchema,
   pedirTareaPcSchema,
   codigoPcSchema,
+  fechaCuentaPcSchema,
   finTareaPcSchema,
   uuidSchema,
 } from '@nv/shared';
@@ -155,6 +156,18 @@ export class RobotPcController {
     @Body(validar(pedirTareaPcSchema)) cuerpo: z.output<typeof pedirTareaPcSchema>,
   ) {
     return { tarea: await this.gestion.pedirPc(await this.pc(h[LLAVE_PC]), id, cuerpo) };
+  }
+
+  /** Pone la fecha de renovación de la cuenta (la persona lo pidió con un botón). */
+  @Post('cuentas/:id/fecha')
+  @HttpCode(200)
+  @Header('Cache-Control', SIN_CACHE)
+  async fecha(
+    @Headers_() h: Record<string, string | string[] | undefined>,
+    @Param('id', idValido) id: string,
+    @Body(validar(fechaCuentaPcSchema)) cuerpo: z.output<typeof fechaCuentaPcSchema>,
+  ) {
+    return this.gestion.fechaPc(await this.pc(h[LLAVE_PC]), id, cuerpo.fecha);
   }
 
   /** Cómo va una tarea (para mostrar el avance en NV ACCESS). */

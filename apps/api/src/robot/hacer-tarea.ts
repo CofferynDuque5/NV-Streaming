@@ -76,6 +76,8 @@ export async function hacerTarea(
     // Solo las hace NV ACCESS (el servidor no se las da a NV Robot).
     case 'recuperar_clave':
     case 'enviar_codigo':
+    case 'cortar_cliente':
+    case 'cerrar_dispositivos':
       throw new ErrorCuenta(
         'NO_SE_PUDO',
         'Esta tarea la hace NV ACCESS. Actualiza el programa de la PC.',
