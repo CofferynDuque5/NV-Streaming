@@ -57,6 +57,8 @@ export const TIPOS_TAREA_ROBOT = [
   'borrar_perfil',
   'poner_pin',
   'quitar_pin',
+  'recuperar_clave',
+  'enviar_codigo',
 ] as const;
 export type TipoTareaRobot = (typeof TIPOS_TAREA_ROBOT)[number];
 
@@ -69,7 +71,21 @@ export const NOMBRE_TAREA_ROBOT: Record<TipoTareaRobot, string> = {
   borrar_perfil: 'Borrar perfil',
   poner_pin: 'Poner o cambiar PIN',
   quitar_pin: 'Quitar PIN',
+  recuperar_clave: 'Recuperar contraseña',
+  enviar_codigo: 'Enviar código de inicio',
 };
+
+/** Tareas que sabe hacer NV Robot (el programa viejo); NV ACCESS las hace todas. */
+export const TIPOS_NV_ROBOT: readonly TipoTareaRobot[] = [
+  'revisar',
+  'cambiar_clave',
+  'cerrar_sesiones',
+  'crear_perfil',
+  'editar_perfil',
+  'borrar_perfil',
+  'poner_pin',
+  'quitar_pin',
+];
 
 export type EstadoTareaRobot =
   'en_cola' | 'trabajando' | 'esperando_ayuda' | 'lista' | 'error' | 'cancelada';
@@ -128,8 +144,38 @@ export const pedirTareaRobotSchema = z.discriminatedUnion('tipo', [
     nombreWeb: nombrePerfil,
     perfilId: uuidSchema.optional(),
   }),
+  /** La plataforma manda al correo de la cuenta el enlace para crear otra contraseña. */
+  z.object({ tipo: z.literal('recuperar_clave') }),
+  /** La plataforma manda al correo un código de inicio de sesión; el robot lo lee de los buzones. */
+  z.object({ tipo: z.literal('enviar_codigo') }),
 ]);
 export type PedirTareaRobotEntrada = z.infer<typeof pedirTareaRobotSchema>;
+
+/**
+ * Lo que pide NV ACCESS («NV Cuentas») con la llave de su PC. Igual que el panel, pero
+ * al poner PIN se puede omitir: se usa el PIN guardado en el panel para ese perfil.
+ */
+export const pedirTareaPcSchema = z.union([
+  pedirTareaRobotSchema,
+  z.object({
+    tipo: z.literal('poner_pin'),
+    nombreWeb: nombrePerfil,
+    perfilId: uuidSchema,
+  }),
+]);
+export type PedirTareaPcEntrada = z.infer<typeof pedirTareaPcSchema>;
+
+/** Búsqueda de NV ACCESS: el correo exacto de la cuenta. */
+export const buscarCuentaPcSchema = z.object({
+  correo: z.string().trim().toLowerCase().email('Escribe el correo de la cuenta.').max(200),
+});
+
+/** Una cuenta del panel vista desde NV ACCESS (nunca la clave ni los PIN). */
+export interface CuentaPcPublica extends CuentaRobotPublica {
+  /** null si el servicio no es de una plataforma que sabe hacer el robot. */
+  plataforma: PlataformaRobot | null;
+  plan: string | null;
+}
 
 /** Varias cuentas a revisar de una vez (vacío: todas las de la plataforma). */
 export const revisarPlataformaSchema = z.object({

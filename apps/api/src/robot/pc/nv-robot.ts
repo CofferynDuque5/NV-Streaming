@@ -50,6 +50,8 @@ const NOMBRE_TAREA: Record<TareaPc['tipo'], string> = {
   editar_perfil: 'Cambiar nombre de perfil',
   borrar_perfil: 'Borrar perfil',
   poner_pin: 'Poner o cambiar PIN',
+  recuperar_clave: 'Recuperar contraseña',
+  enviar_codigo: 'Enviar código de inicio',
   quitar_pin: 'Quitar PIN',
 };
 

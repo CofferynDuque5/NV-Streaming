@@ -73,6 +73,13 @@ export async function hacerTarea(
     case 'cerrar_sesiones':
       await a.cerrarSesiones(n, d);
       return { mensaje: 'Se sacaron todos los dispositivos.' };
+    // Solo las hace NV ACCESS (el servidor no se las da a NV Robot).
+    case 'recuperar_clave':
+    case 'enviar_codigo':
+      throw new ErrorCuenta(
+        'NO_SE_PUDO',
+        'Esta tarea la hace NV ACCESS. Actualiza el programa de la PC.',
+      );
     case 'crear_perfil': {
       if (!datos.nombre) throw falta('crear el perfil');
       await a.crearPerfil(n, d, datos.nombre);
