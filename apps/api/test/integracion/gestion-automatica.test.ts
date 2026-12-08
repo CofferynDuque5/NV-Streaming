@@ -648,7 +648,7 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     });
     // La tarea pedida por NV ACCESS se ve también en el panel.
     const panel = (await e.operador.get('/gestion-automatica/disney')).cuerpo;
-    expect(fila(panel.cuentas, e.alDia).tareas.map((t: { tipo?: string }) => t.tipo)).toEqual(
+    expect(fila(panel.cuentas, e.alDia).tareas.map((t) => (t as { tipo?: string }).tipo)).toEqual(
       expect.arrayContaining(['recuperar_clave', 'poner_pin']),
     );
   });
