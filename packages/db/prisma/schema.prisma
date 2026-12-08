@@ -2730,6 +2730,8 @@ model RobotPc {
   id          String    @id @default(uuid()) @db.Uuid
   nombre      String    @db.VarChar(60)
   llaveHash   String    @unique @map("llave_hash") @db.Char(64)
+  /// nv_access o nv_robot: NV Robot solo sabe Disney+ y Prime Video.
+  programa    String    @default("nv_robot") @db.VarChar(20)
   creadoPorId String?   @map("creado_por_id") @db.Uuid
   creadoEn    DateTime  @default(now()) @map("creado_en") @db.Timestamptz(3)
   ultimaVezEn DateTime? @map("ultima_vez_en") @db.Timestamptz(3)

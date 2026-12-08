@@ -13,7 +13,6 @@ import {
   type TipoTareaRobot,
 } from '@nv/shared';
 import { RefreshCw } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Alerta } from '@/componentes/ui/alerta';
@@ -22,10 +21,8 @@ import { clasesEntrada } from '@/componentes/ui/clases';
 import { Insignia } from '@/componentes/ui/insignia';
 import { Celda, Cuerpo, Encabezados, Tabla } from '@/componentes/ui/tabla';
 import { formatearDia, formatearFechaHora } from '@/lib/formato';
-import { AyudaEnVivo } from './ayuda-en-vivo';
 import { ErrorGeneral, useAccion } from './piezas';
 import { RobotEnPc } from './robot-en-pc';
-import { SalidaRobot } from './salida-robot';
 
 type Tono = 'neutro' | 'exito' | 'aviso' | 'peligro';
 
@@ -548,8 +545,8 @@ function LoAprendido({
       <summary className="cursor-pointer">Lo que el robot aprendió ({lista.length})</summary>
       <div className="mt-2 grid gap-2">
         <p className="text-tinta-tenue">
-          Cuando el robot no encuentra un botón y tú lo pulsas en la pantalla en vivo, lo recuerda y
-          la próxima vez lo busca solo.
+          Cuando el robot no encuentra un botón y tú lo pulsas en tu PC, lo recuerda y la próxima
+          vez lo busca solo.
         </p>
         {lista.length === 0 ? (
           <p className="text-tinta-tenue">Todavía no ha aprendido nada.</p>
@@ -588,41 +585,7 @@ function LoAprendido({
   );
 }
 
-function Pais({ plataforma, inicial }: { plataforma: string; inicial: string | null }) {
-  const { cargando, error, ejecutar } = useAccion();
-  const [pais, setPais] = useState(inicial ?? '');
-  const [listo, setListo] = useState(false);
-  async function guardar(ev: FormEvent) {
-    ev.preventDefault();
-    setListo(false);
-    const r = await ejecutar('PUT', `/gestion-automatica/${plataforma}/config`, { pais });
-    if (r) setListo(true);
-  }
-  return (
-    <form onSubmit={(ev) => void guardar(ev)} className="flex flex-wrap items-end gap-2">
-      <label className="grid gap-1 text-xs text-tinta-suave">
-        País de las cuentas (IP del proxy)
-        <input
-          className={`${clasesEntrada} max-w-[6rem] uppercase`}
-          placeholder="us"
-          maxLength={2}
-          value={pais}
-          onChange={(ev) => {
-            setListo(false);
-            setPais(ev.target.value.replace(/[^a-z]/gi, '').toLowerCase());
-          }}
-        />
-      </label>
-      <Boton type="submit" tamano="sm" variante="secundario" cargando={cargando}>
-        Guardar país
-      </Boton>
-      {listo && <span className="text-xs text-exito">Guardado</span>}
-      <ErrorGeneral error={error} />
-    </form>
-  );
-}
-
-/** Cuentas de Disney+ o Prime Video con el robot: revisar, cambiar y ayudarlo cuando lo pide. */
+/** Cuentas de una plataforma: revisar y cambiar con el robot de tu PC (NV ACCESS o NV Robot). */
 export function GestionPlataforma({
   datos,
   puedeGestionar,
@@ -630,7 +593,7 @@ export function GestionPlataforma({
 }: {
   datos: ListaRobotPublica;
   puedeGestionar: boolean;
-  /** Puede ver la pantalla del robot (ve datos de la cuenta). */
+  /** Puede vincular una PC (la PC recibe las claves de las cuentas). */
   puedeAyudar: boolean;
 }) {
   const router = useRouter();
@@ -653,7 +616,7 @@ export function GestionPlataforma({
     () => cuentas.reduce((n, c) => n + c.tareas.filter(pendiente).length, 0),
     [cuentas],
   );
-  const ocupado = datos.corriendo || pendientes > 0;
+  const ocupado = pendientes > 0;
   const malas = cuentas.filter(
     (c) => c.ultimaRevision?.lectura && MALAS.includes(c.ultimaRevision.lectura.situacion),
   );
@@ -685,22 +648,11 @@ export function GestionPlataforma({
     <div className="grid gap-4">
       <div className="grid gap-3 px-5 pt-5 sm:px-6 sm:pt-6">
         <p className="text-sm text-tinta-suave">
-          {cuentas.length} cuenta{cuentas.length === 1 ? '' : 's'} de {nombre}. El robot entra con
-          la contraseña guardada en la web y, si {nombre} pide un código, lo busca en tus correos o
-          con el proveedor. Hace una tarea a la vez, con una pausa entre cuentas. Si aparece un
-          captcha o algo que no reconoce, te lo muestra aquí para que lo resuelvas y sigue.
+          {cuentas.length} cuenta{cuentas.length === 1 ? '' : 's'} de {nombre}. Las tareas las hace
+          el robot de tu PC (NV ACCESS) con tu Chrome y tu internet: entra con la contraseña
+          guardada en la web y, si {nombre} pide un código, lo busca en tus correos o con el
+          proveedor. Si aparece un captcha, lo resuelves en esa PC y sigue.
         </p>
-
-        {!datos.conProxy && datos.salida === 'proxy' && (
-          <Alerta tono="aviso">
-            No hay proxy configurado: el robot saldrá con la IP del servidor. Configúralo en la
-            pestaña{' '}
-            <Link href="/admin/gestion-automatica/spotify" className="underline">
-              Spotify
-            </Link>{' '}
-            (es el mismo para las tres).
-          </Alerta>
-        )}
 
         {malas.length > 0 && (
           <Alerta tono="peligro">
@@ -714,49 +666,23 @@ export function GestionPlataforma({
         )}
 
         {esperando.map(({ c, t }) =>
-          t.enPc ? (
-            t.estado === 'esperando_ayuda' ? (
-              <Alerta key={t.id} tono="aviso">
-                {NOMBRE_TAREA_ROBOT[t.tipo]} en {c.pista}: {t.mensaje ?? 'el robot espera ayuda'}.
-                Resuélvelo en esa PC y pulsa ENTER en NV Robot.
-              </Alerta>
-            ) : (
-              <Alerta key={t.id} tono="info">
-                {NOMBRE_TAREA_ROBOT[t.tipo]} en {c.pista}: trabajando en la PC «{t.enPc}».
-              </Alerta>
-            )
-          ) : puedeAyudar ? (
-            <AyudaEnVivo
-              key={t.id}
-              tareaId={t.id}
-              titulo={
-                t.estado === 'esperando_ayuda'
-                  ? `${NOMBRE_TAREA_ROBOT[t.tipo]} en ${c.pista}: el robot necesita ayuda`
-                  : `${NOMBRE_TAREA_ROBOT[t.tipo]} en ${c.pista}: en vivo`
-              }
-            />
-          ) : t.estado === 'trabajando' ? null : (
+          t.estado === 'esperando_ayuda' ? (
             <Alerta key={t.id} tono="aviso">
-              El robot espera ayuda en {c.pista}. Pídele a alguien con permiso para ver claves que
-              abra esta página.
+              {NOMBRE_TAREA_ROBOT[t.tipo]} en {c.pista}: {t.mensaje ?? 'el robot espera ayuda'}.
+              Resuélvelo en esa PC.
             </Alerta>
-          ),
+          ) : t.enPc ? (
+            <Alerta key={t.id} tono="info">
+              {NOMBRE_TAREA_ROBOT[t.tipo]} en {c.pista}: trabajando en la PC «{t.enPc}».
+            </Alerta>
+          ) : null,
         )}
 
         {puedeGestionar && (
-          <SalidaRobot
-            rutaGuardar={`/gestion-automatica/${datos.plataforma}/salida`}
-            rutaProbar={`/gestion-automatica/${datos.plataforma}/salida/probar`}
-            inicial={datos.salida}
-            conProxy={datos.conProxy}
-            comandoTunel={datos.comandoTunel}
-            conPc
-          >
-            <RobotEnPc pcs={datos.pcs} puedeVincular={puedeAyudar} />
-          </SalidaRobot>
+          <RobotEnPc pcs={datos.pcs} puedeVincular={puedeAyudar} plataforma={datos.plataforma} />
         )}
         <div className="flex flex-wrap items-end justify-between gap-3">
-          {puedeGestionar ? <Pais plataforma={datos.plataforma} inicial={datos.pais} /> : <span />}
+          <span />
           {puedeGestionar && (
             <div className="flex flex-wrap gap-2">
               {elegidas.size > 0 && (

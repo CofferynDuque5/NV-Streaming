@@ -6,7 +6,7 @@ import { Tarjeta } from '@/componentes/ui/tarjeta';
 import { leerApi } from '@/lib/api-servidor';
 import { requerirSesion } from '@/lib/sesion';
 
-/** Página de una plataforma de «Gestión automática» (Disney+ o Prime Video). */
+/** Página de una plataforma de «Gestión automática». */
 export async function PaginaPlataforma({ plataforma }: { plataforma: PlataformaRobot }) {
   const sesion = await requerirSesion({ permiso: 'cuentas.ver' });
   const nombre = NOMBRE_PLATAFORMA_ROBOT[plataforma];
@@ -17,7 +17,7 @@ export async function PaginaPlataforma({ plataforma }: { plataforma: PlataformaR
     <>
       <CabeceraPagina
         titulo={nombre}
-        descripcion={`El robot entra a tus cuentas de ${nombre} y revisa el vencimiento, si el pago falló, el plan, los perfiles y los dispositivos. También cambia la contraseña, saca dispositivos y crea, renombra o borra perfiles y sus PIN. Solo corre cuando pulsas un botón. Si la cuenta está al día, se actualiza su fecha de vencimiento en la web; con pago fallido, pausa o caída no se cambia nada y sale un aviso en rojo.`}
+        descripcion={`El robot de tu PC (NV ACCESS) entra a tus cuentas de ${nombre} y revisa el vencimiento, si el pago falló, el plan y los perfiles. También cambia la contraseña, saca dispositivos y crea, renombra o borra perfiles y sus PIN. Solo corre cuando pulsas un botón. Si la cuenta está al día, se actualiza su fecha de vencimiento en la web; con pago fallido, pausa o caída no se cambia nada y sale un aviso en rojo.`}
       />
       {datos ? (
         <Tarjeta>

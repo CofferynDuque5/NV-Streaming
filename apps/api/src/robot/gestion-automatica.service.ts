@@ -1,23 +1,22 @@
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Prisma, PrismaClient, RobotPc, TareaRobot } from '@nv/db';
 import {
   type CuentaRobotPublica,
   type DiagnosticoRobot,
   type EstadoTareaRobot,
   type FinTareaPc,
-  type GestoAyuda,
   type LecturaPlataforma,
   type ListaRobotPublica,
   NOMBRE_PLATAFORMA_ROBOT,
-  type PantallaAyuda,
+  PLATAFORMAS_NV_ROBOT,
+  PLATAFORMAS_ROBOT,
   type PcVinculada,
   type PedirTareaRobotEntrada,
   type PlataformaRobot,
-  type PruebaProxySpotify,
+  type ProgramaPc,
   type RevisarPlataformaEntrada,
   type RobotPcPublico,
-  type SalidaPlataforma,
   type TareaPc,
   type TareaRobotPublica,
   type TipoTareaRobot,
@@ -27,7 +26,6 @@ import { contextoClaveBuzon, contextoUsuarioBuzon } from '../codigos/codigos.ser
 import { ConectorCodigosService } from '../codigos/conector.service.js';
 import { textoDeHtml } from '../codigos/extraer.js';
 import { LectorImap } from '../codigos/lector-imap.js';
-import { ErrorSpotify, RobotSpotify } from '../codigos/robot-spotify.js';
 import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
 import { Cifrador } from '../comun/cripto.js';
 import { ErrorApp, Errores } from '../comun/errores.js';
@@ -35,47 +33,50 @@ import { iso } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
 import { encolarAvisoDatos } from '../cuentas/aviso-datos.js';
 import { contextoClave, contextoPin, contextoUsuario, dia } from '../cuentas/cuentas.service.js';
-import type { DatosCuenta } from './adaptador.js';
-import { AyudaEnVivo } from './ayuda-en-vivo.js';
 import {
   claveNueva,
   codigoDelCorreo,
   compararPerfiles,
   esCorreoCodigo,
   fechaAplicable,
-  nombreComparable,
 } from './leer-plataformas.js';
-import { ErrorCuenta } from './navegante.js';
-import { type DatosTarea, hacerTarea, type Resultado } from './hacer-tarea.js';
-import { RobotPlataformas } from './robot-plataformas.js';
-import { comandoTunel, conSalida, esSalida } from './salida-robot.js';
+import type { DatosTarea, Resultado } from './hacer-tarea.js';
 
 const ctxDatos = (tareaId: string) => `robot:${tareaId}:datos`;
 const ctxSesion = (cuentaId: string) => `robot:${cuentaId}:sesion`;
-/** El proxy es el mismo que se guarda en Revisión de Spotify. */
-const CTX_PROXY_SPOTIFY = 'spotify:proxy';
 const PENDIENTES: EstadoTareaRobot[] = ['en_cola', 'trabajando', 'esperando_ayuda'];
 const EN_CURSO: EstadoTareaRobot[] = ['trabajando', 'esperando_ayuda'];
 /** Una PC cuenta como conectada si preguntó por tareas hace menos de esto. */
 const PC_CONECTADA_MS = 2 * 60_000;
 const hashLlave = (llave: string) => createHash('sha256').update(llave, 'utf8').digest('hex');
-/** Salida de una plataforma: las del servidor o «pc» (Robot en tu PC). */
-const salidaPlataforma = (valor: string | null | undefined): SalidaPlataforma =>
-  valor === 'pc' ? 'pc' : esSalida(valor);
+const esProgramaPc = (v: string): ProgramaPc => (v === 'nv_access' ? 'nv_access' : 'nv_robot');
+/** Plataformas que puede tomar cada programa (NV Robot solo sabe Disney+ y Prime Video). */
+const plataformasDe = (programa: ProgramaPc): readonly string[] =>
+  programa === 'nv_access' ? PLATAFORMAS_ROBOT : PLATAFORMAS_NV_ROBOT;
 type TareaConPc = TareaRobot & { robotPc?: { nombre: string } | null };
 /** Cuántas tareas se muestran por cuenta. */
 const TAREAS_POR_CUENTA = 8;
 
+/** Palabras del nombre del servicio que lo hacen de cada plataforma. */
+const NOMBRES_SERVICIO: Record<PlataformaRobot, string[]> = {
+  disney: ['disney'],
+  prime: ['prime', 'amazon'],
+  netflix: ['netflix'],
+  max: ['hbo', 'max'],
+  paramount: ['paramount'],
+  crunchyroll: ['crunchyroll'],
+  vix: ['vix'],
+  youtube: ['youtube'],
+  apple: ['apple'],
+};
+
 /** Qué servicios cuentan como cada plataforma (por el nombre del servicio). */
 export function filtroServicio(plataforma: PlataformaRobot): Prisma.ServicioWhereInput {
-  return plataforma === 'disney'
-    ? { nombre: { contains: 'disney', mode: 'insensitive' } }
-    : {
-        OR: [
-          { nombre: { contains: 'prime', mode: 'insensitive' } },
-          { nombre: { contains: 'amazon', mode: 'insensitive' } },
-        ],
-      };
+  return {
+    OR: NOMBRES_SERVICIO[plataforma].map((n) => ({
+      nombre: { contains: n, mode: 'insensitive' as const },
+    })),
+  };
 }
 
 function detalleDe(e: PedirTareaRobotEntrada): string | null {
@@ -94,8 +95,9 @@ function detalleDe(e: PedirTareaRobotEntrada): string | null {
 }
 
 /**
- * Gestión automática de Disney+ y Prime Video: el robot revisa las cuentas y hace los
- * cambios que pide el equipo, uno a la vez y solo cuando alguien lo pide.
+ * Gestión automática: el equipo pide tareas y las hace el programa de una PC vinculada
+ * (NV ACCESS o NV Robot), que las toma por /robot-pc. El servidor no entra a las
+ * plataformas: guarda las tareas cifradas, se las da a una sola PC y anota el resultado.
  * Al revisar, si la cuenta está al día, actualiza la fecha de vencimiento en la web
  * (solo ese dato). Con pago fallido, pausa o caída no cambia nada: solo avisa.
  * Un cambio (clave, PIN, nombre de perfil) se guarda en el panel solo si el robot
@@ -103,12 +105,8 @@ function detalleDe(e: PedirTareaRobotEntrada): string | null {
  */
 @Injectable()
 export class GestionAutomaticaService implements OnModuleInit {
-  private readonly log = new Logger('GestionAutomatica');
-  private corriendo = false;
   /** Última vez que se le pidió un código al proveedor por cada cuenta. */
   private readonly consultasProveedor = new Map<string, number>();
-  /** Pausa al azar entre cuentas distintas (ms), para no parecer un robot. */
-  pausaEntreCuentas: [number, number] = [30_000, 70_000];
 
   constructor(
     @Inject(PRISMA) private readonly prisma: PrismaClient,
@@ -116,18 +114,16 @@ export class GestionAutomaticaService implements OnModuleInit {
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
     @Inject(LectorImap) private readonly lector: LectorImap,
     @Inject(ConectorCodigosService) private readonly conector: ConectorCodigosService,
-    @Inject(RobotPlataformas) private readonly robot: RobotPlataformas,
-    @Inject(AyudaEnVivo) private readonly ayuda: AyudaEnVivo,
-    @Inject(RobotSpotify) private readonly robotSpotify: RobotSpotify,
   ) {}
 
-  /** Si el servidor se reinició a mitad de un trabajo, esas tareas quedan con aviso. */
+  /**
+   * Las tareas que el robot del servidor (que ya no existe) dejó a medias quedan con
+   * aviso. Las de una PC siguen: la PC no se reinició. Las en cola esperan a una PC.
+   */
   async onModuleInit() {
-    // Las de las plataformas que trabajan en una PC siguen: la PC no se reinició.
-    const enPc = await this.plataformasEnPc().catch(() => [] as string[]);
     await this.prisma.tareaRobot
       .updateMany({
-        where: { estado: { in: PENDIENTES }, robotPcId: null, plataforma: { notIn: enPc } },
+        where: { estado: { in: EN_CURSO }, robotPcId: null },
         data: {
           estado: 'error',
           mensaje: 'Se reinició el servidor antes de terminar. Vuelve a pedirlo.',
@@ -135,96 +131,6 @@ export class GestionAutomaticaService implements OnModuleInit {
         },
       })
       .catch(() => undefined);
-  }
-
-  // ── Configuración ──────────────────────────────────────────────────────────
-
-  /** Proxy (el de Spotify) y el país de esta plataforma. Nunca sale la clave del proxy. */
-  private async entorno(plataforma: PlataformaRobot): Promise<NodeJS.ProcessEnv> {
-    const [c, conf] = await Promise.all([
-      this.prisma.configSpotify.findUnique({ where: { id: 1 } }),
-      this.prisma.configRobot.findUnique({ where: { plataforma } }),
-    ]);
-    let proxy = process.env['SPOTIFY_PROXY'] ?? '';
-    if (c) {
-      try {
-        proxy = this.cifrador.descifrar(c.proxyCifrado, CTX_PROXY_SPOTIFY);
-      } catch {
-        proxy = process.env['SPOTIFY_PROXY'] ?? '';
-      }
-    }
-    return conSalida(
-      { SPOTIFY_PROXY: proxy, SPOTIFY_PROXY_PAIS: conf?.pais ?? '' },
-      esSalida(conf?.salida),
-    );
-  }
-
-  /** Por dónde sale el robot en esta plataforma: proxy, tu internet o el servidor. */
-  async guardarSalida(
-    auth: ContextoAuth,
-    plataforma: PlataformaRobot,
-    salida: SalidaPlataforma,
-    cliente: InfoCliente,
-  ) {
-    await this.prisma.configRobot.upsert({
-      where: { plataforma },
-      create: { plataforma, salida, actualizadoPorId: auth.usuario.id },
-      update: { salida, actualizadoPorId: auth.usuario.id },
-    });
-    await this.auditoria.registrar({
-      actorId: auth.usuario.id,
-      accion: 'robot.salida_guardada',
-      entidad: 'config_robot',
-      entidadId: plataforma,
-      despues: { salida },
-      cliente,
-    });
-    // Si dejó de ser «pc», el servidor sigue con lo que quedó en cola.
-    if (salida !== 'pc') void this.procesar();
-    return this.listar(plataforma);
-  }
-
-  /** Sale como saldría el robot y dice con qué IP y país se ve, sin entrar a la plataforma. */
-  async probarSalida(plataforma: PlataformaRobot): Promise<PruebaProxySpotify> {
-    const conf = await this.prisma.configRobot.findUnique({ where: { plataforma } });
-    if (salidaPlataforma(conf?.salida) === 'pc') {
-      return {
-        ok: false,
-        ip: null,
-        pais: null,
-        error: 'Con «Mi PC» el robot sale por el internet de tu PC: se ve al abrir NV Robot.',
-      };
-    }
-    try {
-      const r = await this.robotSpotify.probarProxy(await this.entorno(plataforma), true);
-      return { ok: true, ip: r.ip, pais: r.pais, error: null };
-    } catch (err) {
-      const mensaje = err instanceof ErrorSpotify ? err.message : 'No se pudo salir a internet.';
-      return { ok: false, ip: null, pais: null, error: mensaje };
-    }
-  }
-
-  async guardarPais(
-    auth: ContextoAuth,
-    plataforma: PlataformaRobot,
-    pais: string,
-    cliente: InfoCliente,
-  ) {
-    const valor = pais || null;
-    await this.prisma.configRobot.upsert({
-      where: { plataforma },
-      create: { plataforma, pais: valor, actualizadoPorId: auth.usuario.id },
-      update: { pais: valor, actualizadoPorId: auth.usuario.id },
-    });
-    await this.auditoria.registrar({
-      actorId: auth.usuario.id,
-      accion: 'robot.pais_guardado',
-      entidad: 'config_robot',
-      entidadId: plataforma,
-      despues: { pais: valor },
-      cliente,
-    });
-    return this.listar(plataforma);
   }
 
   // ── Lista ──────────────────────────────────────────────────────────────────
@@ -235,7 +141,7 @@ export class GestionAutomaticaService implements OnModuleInit {
       tipo: t.tipo as TipoTareaRobot,
       estado: t.estado as EstadoTareaRobot,
       detalle: t.detalle,
-      mensaje: t.estado === 'esperando_ayuda' ? (this.ayuda.mensaje(t.id) ?? t.mensaje) : t.mensaje,
+      mensaje: t.mensaje,
       lectura: (t.lectura as LecturaPlataforma | null) ?? null,
       fechaAplicada: t.fechaAplicada,
       fechaAnterior: dia(t.fechaAnterior),
@@ -247,7 +153,7 @@ export class GestionAutomaticaService implements OnModuleInit {
   }
 
   async listar(plataforma: PlataformaRobot): Promise<ListaRobotPublica> {
-    const [filas, conf, proxy] = await Promise.all([
+    const [filas] = await Promise.all([
       this.prisma.cuentaServicio.findMany({
         where: { servicio: filtroServicio(plataforma), estado: { not: 'retirada' } },
         select: {
@@ -269,8 +175,6 @@ export class GestionAutomaticaService implements OnModuleInit {
         },
         orderBy: [{ facturaEn: { sort: 'asc', nulls: 'last' } }, { creadoEn: 'asc' }],
       }),
-      this.prisma.configRobot.findUnique({ where: { plataforma } }),
-      this.prisma.configSpotify.findUnique({ where: { id: 1 }, select: { id: true } }),
     ]);
     // La última revisión que salió bien puede no estar entre las últimas tareas.
     const ids = filas.map((f) => f.id);
@@ -307,12 +211,7 @@ export class GestionAutomaticaService implements OnModuleInit {
     });
     return {
       plataforma,
-      pais: conf?.pais ?? null,
-      salida: salidaPlataforma(conf?.salida),
       pcs: await this.listarPcs(),
-      comandoTunel: comandoTunel(),
-      conProxy: !!proxy || !!process.env['SPOTIFY_PROXY']?.trim(),
-      corriendo: this.corriendo,
       cuentas,
       aprendizajes: (
         await this.prisma.aprendizajeRobot.findMany({
@@ -424,7 +323,6 @@ export class GestionAutomaticaService implements OnModuleInit {
         despues: { plataforma, cuentas: nuevas.length },
         cliente,
       });
-      void this.procesar();
     }
     return this.listar(plataforma);
   }
@@ -491,7 +389,6 @@ export class GestionAutomaticaService implements OnModuleInit {
       },
       cliente,
     });
-    void this.procesar();
     return this.listar(plataforma);
   }
 
@@ -519,14 +416,17 @@ export class GestionAutomaticaService implements OnModuleInit {
           datosCifrados: null,
         },
       });
-    } else if (this.ayuda.hay(t.id)) {
-      await this.ayuda.gesto(t.id, { tipo: 'cancelar' });
-    } else if (PENDIENTES.includes(t.estado as EstadoTareaRobot)) {
-      throw new ErrorApp(
-        409,
-        'TAREA_TRABAJANDO',
-        'El robot está trabajando en esa tarea. Podrás cancelarla si pide ayuda.',
-      );
+    } else if (EN_CURSO.includes(t.estado as EstadoTareaRobot)) {
+      // Quedó a medias sin PC (del robot del servidor, que ya no existe): se cierra.
+      await this.prisma.tareaRobot.update({
+        where: { id: t.id },
+        data: {
+          estado: 'cancelada',
+          mensaje: 'Cancelada desde el panel.',
+          terminadaEn: new Date(),
+          datosCifrados: null,
+        },
+      });
     } else {
       return this.listar(t.plataforma as PlataformaRobot);
     }
@@ -538,134 +438,6 @@ export class GestionAutomaticaService implements OnModuleInit {
       cliente,
     });
     return this.listar(t.plataforma as PlataformaRobot);
-  }
-
-  // ── Ayuda en vivo ──────────────────────────────────────────────────────────
-
-  pantalla(tareaId: string): Promise<PantallaAyuda> {
-    return this.ayuda.ver(tareaId);
-  }
-
-  async gesto(
-    auth: ContextoAuth,
-    tareaId: string,
-    g: GestoAyuda,
-    cliente: InfoCliente,
-  ): Promise<PantallaAyuda | null> {
-    const r = await this.ayuda.gesto(tareaId, g);
-    if (g.tipo === 'listo' || g.tipo === 'cancelar' || g.tipo === 'tomar') {
-      // Solo que se pulsó, nunca lo que se escribió ni la imagen.
-      await this.auditoria.registrar({
-        actorId: auth.usuario.id,
-        accion:
-          g.tipo === 'listo'
-            ? 'robot.ayuda_lista'
-            : g.tipo === 'tomar'
-              ? 'robot.control_tomado'
-              : 'robot.ayuda_cancelada',
-        entidad: 'tarea_robot',
-        entidadId: tareaId,
-        cliente,
-      });
-    }
-    return r;
-  }
-
-  // ── Trabajo ────────────────────────────────────────────────────────────────
-
-  /** Hace las tareas en cola, una a la vez, con una pausa al azar entre cuentas. */
-  private async procesar() {
-    if (this.corriendo) return;
-    this.corriendo = true;
-    try {
-      let anterior: string | null = null;
-      for (;;) {
-        // Las plataformas en «pc» las toma el programa de la PC, no el servidor.
-        const enPc = await this.plataformasEnPc();
-        const sig = await this.prisma.tareaRobot.findFirst({
-          where: { estado: 'en_cola', plataforma: { notIn: enPc } },
-          orderBy: { creadoEn: 'asc' },
-        });
-        if (!sig) break;
-        if (anterior && anterior !== sig.cuentaId) {
-          const [min, max] = this.pausaEntreCuentas;
-          await new Promise((r) => setTimeout(r, Math.round(min + Math.random() * (max - min))));
-        }
-        anterior = sig.cuentaId;
-        await this.ejecutar(sig).catch((err) => {
-          this.log.warn(`Tarea del robot falló: ${(err as Error)?.name ?? 'error'}`);
-        });
-      }
-    } finally {
-      this.corriendo = false;
-    }
-  }
-
-  private async ejecutar(t: TareaRobot) {
-    const tomada = await this.prisma.tareaRobot.updateMany({
-      where: { id: t.id, estado: 'en_cola' },
-      data: { estado: 'trabajando', mensaje: null },
-    });
-    if (!tomada.count) return;
-    const plataforma = t.plataforma as PlataformaRobot;
-    const s = await this.secretos(t);
-    if (!s) return;
-    const { cuenta, correo, clave, sesion, datos } = s;
-    const d: DatosCuenta = {
-      correo,
-      clave,
-      pedirCodigo: (desde) => this.buscarCodigo(plataforma, cuenta.id, correo, desde),
-      pinDe: async (nombre) => {
-        const perfiles = await this.prisma.perfilCuenta.findMany({
-          where: { cuentaId: cuenta.id, pinCifrado: { not: null } },
-          select: { id: true, nombre: true, pinCifrado: true },
-          orderBy: { numero: 'asc' },
-        });
-        const p = perfiles.find((x) => nombreComparable(x.nombre) === nombreComparable(nombre));
-        if (!p?.pinCifrado) return null;
-        try {
-          return this.cifrador.descifrar(p.pinCifrado, contextoPin(p.id));
-        } catch {
-          return null;
-        }
-      },
-    };
-
-    try {
-      const { resultado, sesion: nueva } = await this.robot.trabajar(
-        {
-          tareaId: t.id,
-          plataforma,
-          sesion,
-          entorno: await this.entorno(plataforma),
-          datos: d,
-          alPedirAyuda: async (mensaje) => {
-            await this.prisma.tareaRobot.update({
-              where: { id: t.id },
-              data: { estado: 'esperando_ayuda', mensaje: mensaje.slice(0, 300) },
-            });
-          },
-          aprendido: await this.aprendido(plataforma),
-          alAprender: (paso, texto) => this.aprender(plataforma, paso, texto),
-          alSeguir: async () => {
-            await this.prisma.tareaRobot.updateMany({
-              where: { id: t.id, estado: 'esperando_ayuda' },
-              data: { estado: 'trabajando', mensaje: null },
-            });
-          },
-        },
-        (a, n) => hacerTarea(t.tipo as TipoTareaRobot, a, n, d, datos),
-      );
-      await this.guardarSesion(cuenta.id, plataforma, nueva);
-      await this.terminar(t, cuenta, resultado);
-    } catch (err) {
-      const e = err instanceof ErrorCuenta ? err : null;
-      await this.fallo(t.id, cuenta.id, {
-        motivo: e?.motivo ?? 'NO_SE_PUDO',
-        mensaje: e?.message ?? 'No se pudo terminar el trabajo.',
-        diagnostico: e?.diagnostico ?? null,
-      });
-    }
   }
 
   /** La cuenta y los datos de la tarea, descifrados (solo en memoria). */
@@ -847,15 +619,6 @@ export class GestionAutomaticaService implements OnModuleInit {
 
   // ── Robot en tu PC ─────────────────────────────────────────────────────────
 
-  /** Plataformas cuyas tareas hace el programa de una PC. */
-  private async plataformasEnPc(): Promise<string[]> {
-    const filas = await this.prisma.configRobot.findMany({
-      where: { salida: 'pc' },
-      select: { plataforma: true },
-    });
-    return filas.map((f) => f.plataforma);
-  }
-
   async listarPcs(): Promise<RobotPcPublico[]> {
     const filas = await this.prisma.robotPc.findMany({
       where: { revocadaEn: null },
@@ -865,6 +628,7 @@ export class GestionAutomaticaService implements OnModuleInit {
     return filas.map((f) => ({
       id: f.id,
       nombre: f.nombre,
+      programa: esProgramaPc(f.programa),
       creadaEn: f.creadoEn.toISOString(),
       ultimaVezEn: iso(f.ultimaVezEn),
       conectada: !!f.ultimaVezEn && ahora - f.ultimaVezEn.getTime() < PC_CONECTADA_MS,
@@ -872,24 +636,29 @@ export class GestionAutomaticaService implements OnModuleInit {
   }
 
   /** Vincula una PC. La llave se muestra una sola vez; se guarda solo su SHA-256. */
-  async vincularPc(auth: ContextoAuth, nombre: string, cliente: InfoCliente): Promise<PcVinculada> {
+  async vincularPc(
+    auth: ContextoAuth,
+    nombre: string,
+    programa: ProgramaPc,
+    cliente: InfoCliente,
+  ): Promise<PcVinculada> {
     const activas = await this.prisma.robotPc.count({ where: { revocadaEn: null } });
     if (activas >= 10) {
       throw new ErrorApp(409, 'DEMASIADAS_PCS', 'Ya hay 10 PCs vinculadas. Quita alguna primero.');
     }
     const llave = `nvpc_${randomBytes(32).toString('base64url')}`;
     const pc = await this.prisma.robotPc.create({
-      data: { nombre, llaveHash: hashLlave(llave), creadoPorId: auth.usuario.id },
+      data: { nombre, programa, llaveHash: hashLlave(llave), creadoPorId: auth.usuario.id },
     });
     await this.auditoria.registrar({
       actorId: auth.usuario.id,
       accion: 'robot.pc_vinculada',
       entidad: 'robot_pc',
       entidadId: pc.id,
-      despues: { nombre },
+      despues: { nombre, programa },
       cliente,
     });
-    return { id: pc.id, nombre: pc.nombre, llave };
+    return { id: pc.id, nombre: pc.nombre, programa, llave };
   }
 
   /** Quita una PC: su llave deja de servir (no se borra, queda marcada). */
@@ -924,8 +693,10 @@ export class GestionAutomaticaService implements OnModuleInit {
   }
 
   /**
-   * La PC pide trabajo: le toca la tarea más vieja en cola de las plataformas en «pc».
-   * Si la PC tenía una a medias, es que se cerró: esa queda con aviso.
+   * La PC pide trabajo: le toca la tarea más vieja en cola de las plataformas que sabe
+   * hacer su programa. Se aparta con un solo UPDATE … RETURNING sobre la fila bloqueada
+   * (FOR UPDATE SKIP LOCKED): dos PCs a la vez nunca reciben la misma tarea.
+   * Si esta PC tenía una a medias, es que se cerró: esa queda con aviso.
    */
   async tomarPc(pc: RobotPc): Promise<TareaPc | null> {
     const viejas = await this.prisma.tareaRobot.findMany({
@@ -935,25 +706,35 @@ export class GestionAutomaticaService implements OnModuleInit {
     for (const v of viejas) {
       await this.fallo(v.id, v.cuentaId, {
         motivo: 'NO_SE_PUDO',
-        mensaje: 'Se cerró NV Robot en la PC antes de terminar. Vuelve a pedirlo.',
+        mensaje: 'Se cerró el programa en la PC antes de terminar. Vuelve a pedirlo.',
         diagnostico: null,
       });
     }
-    const enPc = await this.plataformasEnPc();
-    if (!enPc.length) return null;
+    const plataformas = [...plataformasDe(esProgramaPc(pc.programa))];
     for (let intento = 0; intento < 5; intento++) {
-      const sig = await this.prisma.tareaRobot.findFirst({
-        where: { estado: 'en_cola', plataforma: { in: enPc } },
-        orderBy: { creadoEn: 'asc' },
-      });
-      if (!sig) return null;
-      const tomada = await this.prisma.tareaRobot.updateMany({
-        where: { id: sig.id, estado: 'en_cola' },
-        data: { estado: 'trabajando', mensaje: null, robotPcId: pc.id },
-      });
-      if (!tomada.count) continue;
+      const filas = await this.prisma.$queryRaw<{ id: string }[]>`
+        UPDATE "tareas_robot" SET "estado" = 'trabajando', "mensaje" = NULL, "robot_pc_id" = ${pc.id}::uuid
+        WHERE "id" = (
+          SELECT "id" FROM "tareas_robot"
+          WHERE "estado" = 'en_cola' AND "plataforma" = ANY(${plataformas}::text[])
+          ORDER BY "creado_en" ASC, "id" ASC
+          LIMIT 1
+          FOR UPDATE SKIP LOCKED
+        )
+        RETURNING "id"`;
+      const id = filas[0]?.id;
+      if (!id) return null;
+      const sig = await this.prisma.tareaRobot.findUnique({ where: { id } });
+      if (!sig) continue;
       const s = await this.secretos(sig);
-      if (!s) continue;
+      if (!s) {
+        await this.fallo(sig.id, sig.cuentaId, {
+          motivo: 'NO_SE_PUDO',
+          mensaje: 'La cuenta ya no existe.',
+          diagnostico: null,
+        });
+        continue;
+      }
       const plataforma = sig.plataforma as PlataformaRobot;
       return {
         id: sig.id,

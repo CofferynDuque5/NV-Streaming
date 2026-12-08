@@ -1,22 +1,51 @@
 import { z } from 'zod';
-import { SALIDAS_ROBOT } from './esquemas/codigos.js';
 import { uuidSchema } from './esquemas/comunes.js';
 
 /**
- * Robot que entra a las cuentas de Disney+ y Prime Video: revisa el vencimiento,
- * el estado y los perfiles, y hace los cambios que pide el equipo (contraseña,
- * dispositivos, perfiles y PIN). Si la plataforma pide un captcha o algo que el
- * robot no sabe resolver, se detiene y muestra la pantalla en el panel para que
- * una persona lo resuelva («ayuda en vivo»).
+ * Gestión automática: el equipo pide tareas (revisar, contraseña, dispositivos,
+ * perfiles y PIN) y las hace un programa en una PC vinculada («Robot en tu PC»):
+ * NV ACCESS o NV Robot. El servidor no entra a las plataformas: solo guarda las
+ * tareas y se las da a la PC. Si sale un captcha, se resuelve en esa PC.
  */
 
-export const PLATAFORMAS_ROBOT = ['disney', 'prime'] as const;
+export const PLATAFORMAS_ROBOT = [
+  'disney',
+  'prime',
+  'netflix',
+  'max',
+  'paramount',
+  'crunchyroll',
+  'vix',
+  'youtube',
+  'apple',
+] as const;
 export type PlataformaRobot = (typeof PLATAFORMAS_ROBOT)[number];
 export const plataformaRobotSchema = z.enum(PLATAFORMAS_ROBOT);
+export const esPlataformaRobot = (v: string): v is PlataformaRobot =>
+  (PLATAFORMAS_ROBOT as readonly string[]).includes(v);
+
+/** Las que sabe hacer el programa NV Robot (el primero); NV ACCESS las hace todas. */
+export const PLATAFORMAS_NV_ROBOT = ['disney', 'prime'] as const;
+export type PlataformaNvRobot = (typeof PLATAFORMAS_NV_ROBOT)[number];
 
 export const NOMBRE_PLATAFORMA_ROBOT: Record<PlataformaRobot, string> = {
   disney: 'Disney+',
   prime: 'Prime Video',
+  netflix: 'Netflix',
+  max: 'HBO Max',
+  paramount: 'Paramount+',
+  crunchyroll: 'Crunchyroll',
+  vix: 'ViX',
+  youtube: 'YouTube Premium',
+  apple: 'Apple TV+',
+};
+
+/** Programa que corre en la PC vinculada. */
+export const PROGRAMAS_PC = ['nv_access', 'nv_robot'] as const;
+export type ProgramaPc = (typeof PROGRAMAS_PC)[number];
+export const NOMBRE_PROGRAMA_PC: Record<ProgramaPc, string> = {
+  nv_access: 'NV ACCESS',
+  nv_robot: 'NV Robot',
 };
 
 export const TIPOS_TAREA_ROBOT = [
@@ -107,16 +136,6 @@ export const revisarPlataformaSchema = z.object({
   cuentaIds: z.array(uuidSchema).max(500).optional(),
 });
 export type RevisarPlataformaEntrada = z.infer<typeof revisarPlataformaSchema>;
-
-/** País de las IP del proxy para esta plataforma (el proxy es el mismo del robot de Spotify). */
-export const configRobotSchema = z.object({
-  pais: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .regex(/^([a-z]{2})?$/, 'El país son 2 letras, por ejemplo «us» o «co».'),
-});
-export type ConfigRobotEntrada = z.infer<typeof configRobotSchema>;
 
 // ── Ayuda en vivo ─────────────────────────────────────────────────────────────
 
@@ -253,16 +272,8 @@ export interface CuentaRobotPublica {
 
 export interface ListaRobotPublica {
   plataforma: PlataformaRobot;
-  pais: string | null;
-  /** El proxy (el mismo del robot de Spotify) está configurado. */
-  conProxy: boolean;
-  /** Por dónde sale el robot en esta plataforma («pc»: lo hace el robot en tu PC). */
-  salida: SalidaPlataforma;
-  /** PCs vinculadas para hacer las tareas («Robot en tu PC»). */
+  /** PCs vinculadas que hacen las tareas («Robot en tu PC»). */
   pcs: RobotPcPublico[];
-  /** Comando para abrir en la PC el túnel a tu internet (null: falta prepararlo). */
-  comandoTunel: string | null;
-  corriendo: boolean;
   cuentas: CuentaRobotPublica[];
   /** Lo que el robot aprendió de las personas en esta plataforma. */
   aprendizajes: AprendizajeRobotPublico[];
@@ -270,19 +281,11 @@ export interface ListaRobotPublica {
 
 // ── Robot en tu PC ──────────────────────────────────────────────────────────
 
-/**
- * Por dónde trabaja el robot en Disney+ y Prime Video: las salidas del servidor
- * (proxy, tu internet o el servidor) o «pc»: el programa NV Robot en tu PC toma las
- * tareas y las hace en tu propio Chrome, con tu internet.
- */
-export const SALIDAS_PLATAFORMA = [...SALIDAS_ROBOT, 'pc'] as const;
-export type SalidaPlataforma = (typeof SALIDAS_PLATAFORMA)[number];
-export const configSalidaPlataformaSchema = z.object({ salida: z.enum(SALIDAS_PLATAFORMA) });
-
 /** Una PC vinculada. Nunca sale su llave. */
 export interface RobotPcPublico {
   id: string;
   nombre: string;
+  programa: ProgramaPc;
   creadaEn: string;
   /** Última vez que preguntó por tareas (null: nunca). */
   ultimaVezEn: string | null;
@@ -296,6 +299,7 @@ export const vincularPcSchema = z.object({
     .trim()
     .min(1, 'Ponle un nombre a la PC.')
     .max(60, 'El nombre es de máximo 60 letras.'),
+  programa: z.enum(PROGRAMAS_PC).default('nv_access'),
 });
 export type VincularPcEntrada = z.infer<typeof vincularPcSchema>;
 
@@ -303,6 +307,7 @@ export type VincularPcEntrada = z.infer<typeof vincularPcSchema>;
 export interface PcVinculada {
   id: string;
   nombre: string;
+  programa: ProgramaPc;
   llave: string;
 }
 

@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
-/** La revisión de Spotify ahora vive en «Gestión automática». */
+/** La revisión de Spotify ya no se usa: vuelve a «Códigos por correo». */
 export default function RevisionSpotifyAntes() {
-  redirect('/admin/gestion-automatica/spotify');
+  redirect('/admin/codigos');
 }
