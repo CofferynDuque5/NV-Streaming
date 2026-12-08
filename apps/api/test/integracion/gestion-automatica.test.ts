@@ -228,7 +228,9 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(recibidas[0]!.datos).toEqual({ clave: 'Nueva-Disney-77' });
     expect(recibidas[3]!.datos).toMatchObject({ pin: '4321', nombreWeb: 'Ana TV' });
     // Ya con el PIN guardado, la PC lo recibe para entrar a ese perfil.
-    expect(recibidas[4]!.pines).toEqual([{ nombre: 'Ana TV', pin: '4321' }]);
+    expect(recibidas[4]!.pines).toEqual([
+      { nombre: 'Ana TV', pin: '4321', numero: perfiles[0]!.numero },
+    ]);
 
     const tareas = await ctx.prisma.tareaRobot.findMany({ orderBy: { creadoEn: 'asc' } });
     expect(tareas.map((t) => t.estado)).toEqual(Array(6).fill('lista'));
