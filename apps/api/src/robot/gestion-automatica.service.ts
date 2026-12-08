@@ -844,14 +844,15 @@ export class GestionAutomaticaService implements OnModuleInit {
   private async pines(cuentaId: string) {
     const perfiles = await this.prisma.perfilCuenta.findMany({
       where: { cuentaId, pinCifrado: { not: null } },
-      select: { id: true, nombre: true, pinCifrado: true },
+      select: { id: true, numero: true, nombre: true, pinCifrado: true },
       orderBy: { numero: 'asc' },
     });
-    const r: { nombre: string; pin: string }[] = [];
+    const r: { nombre: string; pin: string; numero: number }[] = [];
     for (const p of perfiles) {
       try {
         r.push({
           nombre: p.nombre,
+          numero: p.numero,
           pin: this.cifrador.descifrar(p.pinCifrado!, contextoPin(p.id)),
         });
       } catch {

@@ -422,8 +422,12 @@ export interface TareaPc {
   sesion: string | null;
   /** Clave nueva, PIN o nombres de perfil, según la tarea. */
   datos: { clave?: string; pin?: string; nombre?: string; nombreWeb?: string };
-  /** PIN guardados en el panel por nombre de perfil (para entrar a un perfil con PIN). */
-  pines: { nombre: string; pin: string }[];
+  /**
+   * PIN guardados en el panel (para entrar a un perfil con PIN). `numero` es la posición
+   * del perfil en el panel: el perfil 1 del panel es el primero de la web, aunque en la
+   * web tenga otro nombre (el del cliente).
+   */
+  pines: { nombre: string; pin: string; numero?: number }[];
   /** Lo que pulsaron personas otras veces, por paso. */
   aprendido: Record<string, string[]>;
 }
