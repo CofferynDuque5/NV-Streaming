@@ -581,6 +581,78 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect((await pc('POST', '/tomar', viejo.llave)).cuerpo.tarea.plataforma).toBe('disney');
   });
 
+  it('NV Cuentas: NV ACCESS busca la cuenta por correo y pide tareas (sin claves ni PIN a la vista)', async () => {
+    const e = await escenario();
+    const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
+    const viejo = await vincular(e.admin, 'PC vieja', 'nv_robot');
+    // Sin llave no hay nada.
+    expect((await pc('GET', '/cuentas?correo=disney1@serviciosnat.com', null)).estado).toBe(401);
+    // Correo exacto (mayúsculas y espacios no importan); uno que no está da null.
+    const b = await pc('GET', '/cuentas?correo=%20Disney1@ServiciosNat.com', nuevo.llave);
+    expect(b.estado, JSON.stringify(b.cuerpo)).toBe(200);
+    const c = b.cuerpo.cuenta;
+    expect(c).toMatchObject({
+      cuentaId: e.alDia,
+      plataforma: 'disney',
+      servicio: 'Disney+ Premium',
+    });
+    expect(c.perfilesPanel).toHaveLength(2);
+    expect(JSON.stringify(b.cuerpo)).not.toMatch(/Clave-Disney-1|disney1@serviciosnat/);
+    expect((await pc('GET', '/cuentas?correo=nadie@serviciosnat.com', nuevo.llave)).cuerpo).toEqual(
+      { cuenta: null },
+    );
+    expect((await pc('GET', '/cuentas?correo=no-es-correo', nuevo.llave)).estado).toBe(400);
+
+    // Poner PIN sin escribirlo: usa el del panel; si el perfil no tiene, lo pide.
+    const perfil = c.perfilesPanel[0];
+    const sinPin = await pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, {
+      tipo: 'poner_pin',
+      nombreWeb: perfil.nombre,
+      perfilId: perfil.perfilId,
+    });
+    expect(sinPin.estado).toBe(400);
+    expect(sinPin.cuerpo.codigo ?? sinPin.cuerpo.code ?? JSON.stringify(sinPin.cuerpo)).toMatch(
+      /FALTA_PIN/,
+    );
+    await ctx.prisma.perfilCuenta.update({
+      where: { id: perfil.perfilId },
+      data: { pinCifrado: cifrador.cifrar('4321', contextoPin(perfil.perfilId)) },
+    });
+    const conPin = await pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, {
+      tipo: 'poner_pin',
+      nombreWeb: perfil.nombre,
+      perfilId: perfil.perfilId,
+    });
+    expect(conPin.estado, JSON.stringify(conPin.cuerpo)).toBe(200);
+    expect(conPin.cuerpo.tarea).toMatchObject({ tipo: 'poner_pin', estado: 'en_cola' });
+    expect(JSON.stringify(conPin.cuerpo)).not.toMatch(/4321/);
+
+    // Recuperar contraseña y código de inicio: solo NV ACCESS los recibe.
+    const rec = await pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, {
+      tipo: 'recuperar_clave',
+    });
+    expect(rec.estado).toBe(200);
+    const t1 = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t1).toMatchObject({ tipo: 'poner_pin', datos: { pin: '4321' } });
+    expect((await pc('POST', '/tomar', viejo.llave)).cuerpo).toEqual({ tarea: null });
+    const t2 = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t2).toMatchObject({ tipo: 'recuperar_clave', correo: 'disney1@serviciosnat.com' });
+    await pc('POST', `/tareas/${t2.id}/fin`, nuevo.llave, {
+      resultado: { mensaje: 'Disney+ mandó el enlace para crear otra contraseña.' },
+      sesion: SESION,
+    });
+    const visto = await pc('GET', `/tareas/${t2.id}`, nuevo.llave);
+    expect(visto.cuerpo.tarea).toMatchObject({
+      estado: 'lista',
+      mensaje: expect.stringMatching(/enlace/),
+    });
+    // La tarea pedida por NV ACCESS se ve también en el panel.
+    const panel = (await e.operador.get('/gestion-automatica/disney')).cuerpo;
+    expect(fila(panel.cuentas, e.alDia).tareas.map((t) => (t as { tipo?: string }).tipo)).toEqual(
+      expect.arrayContaining(['recuperar_clave', 'poner_pin']),
+    );
+  });
+
   it('/tomar es atómico: varias PCs a la vez nunca reciben la misma tarea', async () => {
     const e = await escenario();
     const llaves: string[] = [];

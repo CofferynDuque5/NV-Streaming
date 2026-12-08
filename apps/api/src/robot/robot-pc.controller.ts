@@ -8,6 +8,7 @@ import {
   Inject,
   Param,
   Post,
+  Query,
   Res,
   Headers as Headers_,
 } from '@nestjs/common';
@@ -15,6 +16,8 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import {
   aprenderPcSchema,
   ayudaPcSchema,
+  buscarCuentaPcSchema,
+  pedirTareaPcSchema,
   codigoPcSchema,
   finTareaPcSchema,
   uuidSchema,
@@ -129,6 +132,39 @@ export class RobotPcController {
     @Body(validar(aprenderPcSchema)) cuerpo: z.output<typeof aprenderPcSchema>,
   ) {
     return this.gestion.aprenderPc(await this.pc(h[LLAVE_PC]), id, cuerpo.paso, cuerpo.texto);
+  }
+
+  // ── NV Cuentas: NV ACCESS busca cuentas del panel y pide tareas ────────────
+
+  /** La cuenta del panel con ese correo (null: no está). Nunca la clave ni los PIN. */
+  @Get('cuentas')
+  @Header('Cache-Control', SIN_CACHE)
+  async cuenta(
+    @Headers_() h: Record<string, string | string[] | undefined>,
+    @Query(validar(buscarCuentaPcSchema)) q: z.output<typeof buscarCuentaPcSchema>,
+  ) {
+    return { cuenta: await this.gestion.cuentaPc(await this.pc(h[LLAVE_PC]), q.correo) };
+  }
+
+  @Post('cuentas/:id/tareas')
+  @HttpCode(200)
+  @Header('Cache-Control', SIN_CACHE)
+  async pedir(
+    @Headers_() h: Record<string, string | string[] | undefined>,
+    @Param('id', idValido) id: string,
+    @Body(validar(pedirTareaPcSchema)) cuerpo: z.output<typeof pedirTareaPcSchema>,
+  ) {
+    return { tarea: await this.gestion.pedirPc(await this.pc(h[LLAVE_PC]), id, cuerpo) };
+  }
+
+  /** Cómo va una tarea (para mostrar el avance en NV ACCESS). */
+  @Get('tareas/:id')
+  @Header('Cache-Control', SIN_CACHE)
+  async ver(
+    @Headers_() h: Record<string, string | string[] | undefined>,
+    @Param('id', idValido) id: string,
+  ) {
+    return { tarea: await this.gestion.verTareaPc(await this.pc(h[LLAVE_PC]), id) };
   }
 
   /** Cómo terminó: el resultado y la sesión, o el error. */
