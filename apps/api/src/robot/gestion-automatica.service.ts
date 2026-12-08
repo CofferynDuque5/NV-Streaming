@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Prisma, PrismaClient, RobotPc, TareaRobot } from '@nv/db';
 import {
+  type CuentaPcPublica,
   type CuentaRobotPublica,
   type DiagnosticoRobot,
   type EstadoTareaRobot,
@@ -12,6 +13,7 @@ import {
   PLATAFORMAS_NV_ROBOT,
   PLATAFORMAS_ROBOT,
   type PcVinculada,
+  type PedirTareaPcEntrada,
   type PedirTareaRobotEntrada,
   type PlataformaRobot,
   type ProgramaPc,
@@ -19,6 +21,8 @@ import {
   type RobotPcPublico,
   type TareaPc,
   type TareaRobotPublica,
+  TIPOS_NV_ROBOT,
+  TIPOS_TAREA_ROBOT,
   type TipoTareaRobot,
 } from '@nv/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
@@ -32,7 +36,13 @@ import { ErrorApp, Errores } from '../comun/errores.js';
 import { iso } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
 import { encolarAvisoDatos } from '../cuentas/aviso-datos.js';
-import { contextoClave, contextoPin, contextoUsuario, dia } from '../cuentas/cuentas.service.js';
+import {
+  contextoClave,
+  contextoPin,
+  contextoUsuario,
+  CuentasService,
+  dia,
+} from '../cuentas/cuentas.service.js';
 import {
   claveNueva,
   codigoDelCorreo,
@@ -79,7 +89,15 @@ export function filtroServicio(plataforma: PlataformaRobot): Prisma.ServicioWher
   };
 }
 
-function detalleDe(e: PedirTareaRobotEntrada): string | null {
+/** La plataforma del robot que corresponde a un servicio (por su nombre), o null. */
+export function plataformaDeServicio(nombre: string): PlataformaRobot | null {
+  const n = nombre.toLowerCase();
+  // Primero las de nombre más específico («HBO Max» antes que algo con «max»).
+  for (const p of PLATAFORMAS_ROBOT) if (NOMBRES_SERVICIO[p].some((w) => n.includes(w))) return p;
+  return null;
+}
+
+function detalleDe(e: PedirTareaRobotEntrada | PedirTareaPcEntrada): string | null {
   switch (e.tipo) {
     case 'crear_perfil':
       return e.nombre;
@@ -114,6 +132,7 @@ export class GestionAutomaticaService implements OnModuleInit {
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
     @Inject(LectorImap) private readonly lector: LectorImap,
     @Inject(ConectorCodigosService) private readonly conector: ConectorCodigosService,
+    @Inject(CuentasService) private readonly cuentas: CuentasService,
   ) {}
 
   /**
@@ -710,13 +729,17 @@ export class GestionAutomaticaService implements OnModuleInit {
         diagnostico: null,
       });
     }
-    const plataformas = [...plataformasDe(esProgramaPc(pc.programa))];
+    const programa = esProgramaPc(pc.programa);
+    const plataformas = [...plataformasDe(programa)];
+    // NV Robot (el programa viejo) no sabe recuperar la clave ni pedir códigos.
+    const tipos = [...(programa === 'nv_access' ? TIPOS_TAREA_ROBOT : TIPOS_NV_ROBOT)];
     for (let intento = 0; intento < 5; intento++) {
       const filas = await this.prisma.$queryRaw<{ id: string }[]>`
         UPDATE "tareas_robot" SET "estado" = 'trabajando', "mensaje" = NULL, "robot_pc_id" = ${pc.id}::uuid
         WHERE "id" = (
           SELECT "id" FROM "tareas_robot"
           WHERE "estado" = 'en_cola' AND "plataforma" = ANY(${plataformas}::text[])
+            AND "tipo" = ANY(${tipos}::text[])
           ORDER BY "creado_en" ASC, "id" ASC
           LIMIT 1
           FOR UPDATE SKIP LOCKED
@@ -861,6 +884,153 @@ export class GestionAutomaticaService implements OnModuleInit {
     await this.guardarSesion(t.cuentaId, t.plataforma as PlataformaRobot, fin.sesion);
     await this.terminar(t, s.cuenta, resultado);
     return { ok: true };
+  }
+
+  // ── NV Cuentas (NV ACCESS) ────────────────────────────────────────────────
+
+  /**
+   * NV ACCESS busca una cuenta del panel por su correo exacto (por la huella: no se
+   * descifra ninguna otra). Devuelve lo mismo que ve el panel, nunca la clave ni los PIN.
+   */
+  async cuentaPc(pc: RobotPc, correo: string): Promise<CuentaPcPublica | null> {
+    const f = await this.prisma.cuentaServicio.findFirst({
+      where: { usuarioHuella: this.cuentas.huella(correo), estado: { not: 'retirada' } },
+      select: {
+        id: true,
+        pista: true,
+        estado: true,
+        plan: true,
+        facturaEn: true,
+        servicio: { select: { nombre: true } },
+        sesionRobot: { select: { cuentaId: true } },
+        perfiles: {
+          select: { id: true, numero: true, nombre: true, pinCifrado: true, estado: true },
+          orderBy: { numero: 'asc' },
+        },
+        tareasRobot: {
+          orderBy: { creadoEn: 'desc' },
+          take: TAREAS_POR_CUENTA,
+          include: { robotPc: { select: { nombre: true } } },
+        },
+      },
+    });
+    if (!f) return null;
+    const r = await this.prisma.tareaRobot.findFirst({
+      where: { cuentaId: f.id, tipo: 'revisar', estado: 'lista' },
+      orderBy: { creadoEn: 'desc' },
+    });
+    const perfilesPanel = f.perfiles.map((p) => ({
+      perfilId: p.id,
+      numero: p.numero,
+      nombre: p.nombre,
+      conPin: !!p.pinCifrado,
+      estado: p.estado,
+    }));
+    const lectura = (r?.lectura as LecturaPlataforma | null) ?? null;
+    const plataforma = plataformaDeServicio(f.servicio.nombre);
+    return {
+      cuentaId: f.id,
+      pista: f.pista,
+      servicio: f.servicio.nombre,
+      plataforma:
+        plataforma && plataformasDe(esProgramaPc(pc.programa)).includes(plataforma)
+          ? plataforma
+          : null,
+      plan: f.plan,
+      estadoCuenta: f.estado,
+      facturaEn: dia(f.facturaEn),
+      conSesion: !!f.sesionRobot,
+      perfilesPanel,
+      ultimaRevision: r ? this.publicaTarea(r) : null,
+      comparacion: lectura?.perfiles ? compararPerfiles(perfilesPanel, lectura.perfiles) : null,
+      tareas: f.tareasRobot.map((t) => this.publicaTarea(t)),
+    };
+  }
+
+  /** NV ACCESS pide una tarea para una cuenta del panel. Queda en la cola como las del panel. */
+  async pedirPc(pc: RobotPc, cuentaId: string, e: PedirTareaPcEntrada): Promise<TareaRobotPublica> {
+    const c = await this.prisma.cuentaServicio.findFirst({
+      where: { id: cuentaId, estado: { not: 'retirada' } },
+      select: { id: true, servicio: { select: { nombre: true } } },
+    });
+    if (!c) throw Errores.noEncontrado('La cuenta');
+    const plataforma = plataformaDeServicio(c.servicio.nombre);
+    if (!plataforma || !plataformasDe(esProgramaPc(pc.programa)).includes(plataforma)) {
+      throw new ErrorApp(
+        409,
+        'PLATAFORMA_SIN_ROBOT',
+        `El robot todavía no sabe trabajar con ${c.servicio.nombre}.`,
+      );
+    }
+    const perfilId = 'perfilId' in e && e.perfilId ? e.perfilId : null;
+    let pinPanel: string | null = null;
+    if (perfilId) {
+      const p = await this.prisma.perfilCuenta.findFirst({
+        where: { id: perfilId, cuentaId },
+        select: { id: true, pinCifrado: true },
+      });
+      if (!p) throw Errores.noEncontrado('El perfil');
+      if (p.pinCifrado) pinPanel = this.cifrador.descifrar(p.pinCifrado, contextoPin(p.id));
+    }
+    const pendientes = await this.prisma.tareaRobot.count({
+      where: { cuentaId, estado: { in: PENDIENTES } },
+    });
+    if (pendientes >= 10) {
+      throw new ErrorApp(
+        409,
+        'DEMASIADAS_TAREAS',
+        'Esa cuenta ya tiene 10 trabajos en espera. Espera a que terminen.',
+      );
+    }
+    const datos: DatosTarea = {};
+    if (e.tipo === 'cambiar_clave') datos.clave = e.clave ?? claveNueva((n) => randomInt(n));
+    if (e.tipo === 'poner_pin') {
+      const pin = 'pin' in e && e.pin ? e.pin : pinPanel;
+      if (!pin) {
+        throw new ErrorApp(
+          400,
+          'FALTA_PIN',
+          'Ese perfil no tiene PIN guardado en el panel. Escribe el PIN nuevo.',
+        );
+      }
+      datos.pin = pin;
+    }
+    if ('nombre' in e) datos.nombre = e.nombre;
+    if ('nombreWeb' in e) datos.nombreWeb = e.nombreWeb;
+    const id = randomUUID();
+    const t = await this.prisma.tareaRobot.create({
+      data: {
+        id,
+        cuentaId,
+        plataforma,
+        tipo: e.tipo,
+        detalle: detalleDe(e),
+        perfilId,
+        pedidaPorId: null,
+        datosCifrados: Object.keys(datos).length
+          ? this.cifrador.cifrar(JSON.stringify(datos), ctxDatos(id))
+          : null,
+      },
+    });
+    await this.auditoria.registrar({
+      actorId: null,
+      accion: 'robot.tarea_pedida',
+      entidad: 'cuenta_servicio',
+      entidadId: cuentaId,
+      // Nunca la clave ni el PIN.
+      despues: { plataforma, tipo: e.tipo, perfilId, desde: `NV ACCESS («${pc.nombre}»)` },
+    });
+    return this.publicaTarea(t);
+  }
+
+  /** Cómo va una tarea (para que NV ACCESS muestre el avance). Sin claves ni PIN. */
+  async verTareaPc(_pc: RobotPc, id: string): Promise<TareaRobotPublica> {
+    const t = await this.prisma.tareaRobot.findUnique({
+      where: { id },
+      include: { robotPc: { select: { nombre: true } } },
+    });
+    if (!t) throw Errores.noEncontrado('La tarea');
+    return this.publicaTarea(t);
   }
 
   /**

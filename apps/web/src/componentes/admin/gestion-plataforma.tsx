@@ -73,6 +73,8 @@ const ACCIONES: TipoTareaRobot[] = [
   'borrar_perfil',
   'poner_pin',
   'quitar_pin',
+  'recuperar_clave',
+  'enviar_codigo',
 ];
 
 const pendiente = (t: TareaRobotPublica) => PENDIENTE.includes(t.estado);
@@ -303,6 +305,8 @@ function FormAccion({
     switch (tipo) {
       case 'revisar':
       case 'cerrar_sesiones':
+      case 'recuperar_clave':
+      case 'enviar_codigo':
         return { tipo };
       case 'cambiar_clave':
         return clave ? { tipo, clave } : { tipo };
