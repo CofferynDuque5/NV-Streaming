@@ -1,11 +1,20 @@
 'use client';
 
-import type { PcVinculada, RobotPcPublico } from '@nv/shared';
+import {
+  NOMBRE_PROGRAMA_PC,
+  type PcVinculada,
+  PLATAFORMAS_NV_ROBOT,
+  type PlataformaRobot,
+  PROGRAMAS_PC,
+  type ProgramaPc,
+  type RobotPcPublico,
+} from '@nv/shared';
 import { Copy, Laptop } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { Alerta } from '@/componentes/ui/alerta';
 import { Boton } from '@/componentes/ui/boton';
 import { Campo } from '@/componentes/ui/campo';
+import { clasesEntrada } from '@/componentes/ui/clases';
 import { ErrorGeneral, useAccion } from './piezas';
 
 const sinCambios = () => () => undefined;
@@ -43,7 +52,10 @@ function Comando({ texto }: { texto: string }) {
   }
   return (
     <div className="grid gap-1">
-      <code className="block overflow-x-auto rounded-lg bg-black/30 px-3 py-2 font-mono text-xs break-all text-tinta">
+      <code
+        translate="no"
+        className="block overflow-x-auto rounded-lg bg-black/30 px-3 py-2 font-mono text-xs break-all text-tinta"
+      >
         {texto}
       </code>
       <Boton
@@ -67,20 +79,25 @@ const hace = (iso: string | null) => {
   return h < 48 ? `vista hace ${h} h` : `vista hace ${Math.round(h / 24)} días`;
 };
 
+const nvRobotSabe = (p: PlataformaRobot) => (PLATAFORMAS_NV_ROBOT as readonly string[]).includes(p);
+
 /**
- * «Robot en tu PC»: el programa NV Robot de una PC vinculada hace las tareas de esta
- * plataforma en el Chrome de esa PC, con su internet. Aquí se vincula y se quita.
+ * «Robot en tu PC»: el programa de una PC vinculada (NV ACCESS, o el NV Robot de antes)
+ * hace las tareas en el Chrome de esa PC, con su internet. Aquí se crea y se quita su llave.
  */
 export function RobotEnPc({
   pcs,
   puedeVincular,
+  plataforma,
 }: {
   pcs: RobotPcPublico[];
   /** Vincular pide permiso para ver claves (la PC recibe las claves de las cuentas). */
   puedeVincular: boolean;
+  plataforma: PlataformaRobot;
 }) {
   const { ejecutar, cargando, error, campos } = useAccion();
   const [nombre, setNombre] = useState('');
+  const [programa, setPrograma] = useState<ProgramaPc>('nv_access');
   const [nueva, setNueva] = useState<PcVinculada | null>(null);
   // La dirección de este panel (en el servidor aún no se sabe).
   const origen = useSyncExternalStore(
@@ -90,7 +107,7 @@ export function RobotEnPc({
   );
 
   async function vincular() {
-    const r = await ejecutar<PcVinculada>('POST', '/gestion-automatica/pcs', { nombre });
+    const r = await ejecutar<PcVinculada>('POST', '/gestion-automatica/pcs', { nombre, programa });
     if (r) {
       setNueva(r.datos);
       setNombre('');
@@ -98,11 +115,21 @@ export function RobotEnPc({
   }
 
   async function quitar(pc: RobotPcPublico) {
-    if (!window.confirm(`¿Quitar «${pc.nombre}»? NV Robot dejará de funcionar en esa PC.`)) return;
+    if (
+      !window.confirm(
+        `¿Quitar «${pc.nombre}»? Su llave deja de servir y ${NOMBRE_PROGRAMA_PC[pc.programa]} dejará de funcionar en esa PC.`,
+      )
+    ) {
+      return;
+    }
+    if (nueva?.id === pc.id) setNueva(null);
     await ejecutar('DELETE', `/gestion-automatica/pcs/${pc.id}`);
   }
 
-  const conectada = pcs.some((p) => p.conectada);
+  // Las PCs que pueden hacer esta plataforma (NV Robot solo sabe Disney+ y Prime Video).
+  const sirven = pcs.filter((p) => p.programa === 'nv_access' || nvRobotSabe(plataforma));
+  const conectada = sirven.some((p) => p.conectada);
+  const hayNvRobot = pcs.some((p) => p.programa === 'nv_robot');
 
   return (
     <div className="grid gap-3 rounded-xl border border-borde p-4">
@@ -110,14 +137,23 @@ export function RobotEnPc({
         <Laptop className="size-4 text-cian" aria-hidden="true" /> Robot en tu PC
       </p>
       <p className="text-xs text-tinta-suave">
-        Las tareas las hace el programa NV Robot en tu PC, con tu Chrome y tu internet. Si sale un
-        captcha o un código, lo resuelves en esa ventana de Chrome y pulsas ENTER en NV Robot.
-        Necesitas Node.js (nodejs.org, versión LTS) y Google Chrome en la PC.
+        Las tareas las hace NV ACCESS en tu PC, con tu Chrome y tu internet. En NV ACCESS pon la
+        «Dirección del panel» y la «Llave del robot» que salen aquí al crear la llave. Si sale un
+        captcha o un código, lo resuelves en esa PC.
       </p>
+
+      {origen && (
+        <div className="grid gap-1 text-xs text-tinta-suave">
+          <span className="font-semibold text-tinta">Dirección del panel</span>
+          <Comando texto={origen} />
+        </div>
+      )}
 
       {!conectada && (
         <Alerta tono="aviso">
-          Ninguna PC tiene NV Robot abierto: las tareas esperarán en cola hasta que lo abras.
+          {sirven.length === 0 && pcs.length > 0
+            ? 'NV Robot no sabe hacer esta plataforma: crea una llave para NV ACCESS.'
+            : 'Ninguna PC está conectada: las tareas esperarán en cola hasta que abras NV ACCESS.'}
         </Alerta>
       )}
 
@@ -127,9 +163,15 @@ export function RobotEnPc({
             <li key={pc.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <span>
                 <span className="font-semibold text-tinta">{pc.nombre}</span>{' '}
+                <span className="text-tinta-tenue">· {NOMBRE_PROGRAMA_PC[pc.programa]}</span>{' '}
                 <span className={pc.conectada ? 'text-exito' : 'text-tinta-tenue'}>
-                  · {pc.conectada ? 'NV Robot abierto' : hace(pc.ultimaVezEn)}
+                  · {pc.conectada ? 'conectada' : hace(pc.ultimaVezEn)}
                 </span>
+                {pc.ultimaVezEn && (
+                  <span className="block text-xs text-tinta-tenue">
+                    Última conexión: {new Date(pc.ultimaVezEn).toLocaleString('es-VE')}
+                  </span>
+                )}
               </span>
               <Boton
                 tamano="sm"
@@ -137,21 +179,25 @@ export function RobotEnPc({
                 cargando={cargando}
                 onClick={() => void quitar(pc)}
               >
-                Quitar
+                Quitar llave
               </Boton>
             </li>
           ))}
         </ul>
       )}
 
-      {pcs.length > 0 && origen && (
-        <div className="grid gap-1 text-xs text-tinta-suave">
-          <span>Para abrir NV Robot en una PC ya vinculada, pega esto en CMD:</span>
-          <Comando texto={comandoAbrir(origen)} />
+      {nueva && origen && nueva.programa === 'nv_access' && (
+        <div className="grid gap-2 text-xs text-tinta-suave">
+          <Alerta tono="exito" titulo={`Llave de «${nueva.nombre}» creada`}>
+            Copia la llave en NV ACCESS, en «Llave del robot». Solo se muestra esta vez: no la
+            compartas ni la mandes por chat. Si la pierdes, quítala y crea otra.
+          </Alerta>
+          <span className="font-semibold text-tinta">Llave del robot</span>
+          <Comando texto={nueva.llave} />
         </div>
       )}
 
-      {nueva && origen && (
+      {nueva && origen && nueva.programa === 'nv_robot' && (
         <div className="grid gap-1 text-xs text-tinta-suave">
           <Alerta tono="exito" titulo={`«${nueva.nombre}» vinculada`}>
             Abre CMD en esa PC, pega este comando y deja la ventana abierta. Lleva la llave de la
@@ -159,6 +205,16 @@ export function RobotEnPc({
           </Alerta>
           <Comando texto={comandoInstalar(origen, nueva.llave)} />
         </div>
+      )}
+
+      {hayNvRobot && origen && (
+        <details className="text-xs text-tinta-suave">
+          <summary className="cursor-pointer">Abrir NV Robot (el programa de antes)</summary>
+          <div className="mt-2 grid gap-1">
+            <span>En una PC ya vinculada con NV Robot, pega esto en CMD:</span>
+            <Comando texto={comandoAbrir(origen)} />
+          </div>
+        </details>
       )}
 
       {puedeVincular ? (
@@ -178,13 +234,27 @@ export function RobotEnPc({
             error={campos?.['nombre']}
             className="min-w-48 flex-1"
           />
+          <label className="grid gap-1 text-xs text-tinta-suave">
+            Programa
+            <select
+              className={clasesEntrada}
+              value={programa}
+              onChange={(e) => setPrograma(e.target.value as ProgramaPc)}
+            >
+              {PROGRAMAS_PC.map((p) => (
+                <option key={p} value={p}>
+                  {NOMBRE_PROGRAMA_PC[p]}
+                </option>
+              ))}
+            </select>
+          </label>
           <Boton type="submit" tamano="sm" cargando={cargando} disabled={!nombre.trim()}>
-            Vincular PC
+            Crear llave
           </Boton>
         </form>
       ) : (
         <p className="text-xs text-tinta-tenue">
-          Para vincular una PC hace falta permiso para ver claves.
+          Para crear la llave de una PC hace falta permiso para ver claves.
         </p>
       )}
       <ErrorGeneral error={error} />

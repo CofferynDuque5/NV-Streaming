@@ -8,13 +8,9 @@ import {
   Inject,
   Param,
   Post,
-  Put,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
-  configRobotSchema,
-  configSalidaPlataformaSchema,
-  gestoAyudaSchema,
   pedirTareaRobotSchema,
   plataformaRobotSchema,
   revisarPlataformaSchema,
@@ -39,8 +35,8 @@ const SIN_CACHE = 'private, no-store, max-age=0';
 type Plataforma = z.output<typeof plataformaRobotSchema>;
 
 /**
- * Gestión automática de Disney+ y Prime Video: revisar cuentas y hacer cambios
- * (contraseña, dispositivos, perfiles, PIN), con ayuda en vivo cuando el robot la pide.
+ * Gestión automática: pedir tareas (revisar, contraseña, dispositivos, perfiles, PIN)
+ * que hace el programa de una PC vinculada (NV ACCESS o NV Robot), y vincular PCs.
  */
 @ApiTags('Gestión automática')
 @Controller('gestion-automatica')
@@ -48,29 +44,6 @@ export class GestionAutomaticaController {
   constructor(
     @Inject(GestionAutomaticaService) private readonly gestion: GestionAutomaticaService,
   ) {}
-
-  /** Lo que ve el robot mientras espera ayuda (imagen de la página). Ve datos de la cuenta. */
-  @Get('tareas/:id/pantalla')
-  @Header('Cache-Control', SIN_CACHE)
-  @RequierePermiso('cuentas.revelar')
-  pantalla(@Param('id', idValido) id: string) {
-    return this.gestion.pantalla(id);
-  }
-
-  /** Clic, texto, tecla o rueda sobre la pantalla del robot; «Listo» o «Cancelar». */
-  @Post('tareas/:id/pantalla')
-  @HttpCode(200)
-  @Header('Cache-Control', SIN_CACHE)
-  @RequierePermiso('cuentas.revelar')
-  @DocCuerpo(gestoAyudaSchema)
-  gesto(
-    @Auth() auth: ContextoAuth,
-    @Param('id', idValido) id: string,
-    @Body(validar(gestoAyudaSchema)) cuerpo: z.output<typeof gestoAyudaSchema>,
-    @Cliente() cliente: InfoCliente,
-  ) {
-    return this.gestion.gesto(auth, id, cuerpo, cliente);
-  }
 
   /** PCs vinculadas para «Robot en tu PC». */
   @Get('pcs')
@@ -90,7 +63,7 @@ export class GestionAutomaticaController {
     @Body(validar(vincularPcSchema)) cuerpo: z.output<typeof vincularPcSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.gestion.vincularPc(auth, cuerpo.nombre, cliente);
+    return this.gestion.vincularPc(auth, cuerpo.nombre, cuerpo.programa, cliente);
   }
 
   /** Quita una PC: su llave deja de servir. */
@@ -162,40 +135,5 @@ export class GestionAutomaticaController {
     @Cliente() cliente: InfoCliente,
   ) {
     return this.gestion.olvidar(auth, plataforma, id, cliente);
-  }
-
-  /** País de las IP del proxy para esta plataforma. */
-  @Put(':plataforma/config')
-  @RequierePermiso('cuentas.gestionar')
-  @DocCuerpo(configRobotSchema)
-  config(
-    @Auth() auth: ContextoAuth,
-    @Param('plataforma', plataformaValida) plataforma: Plataforma,
-    @Body(validar(configRobotSchema)) cuerpo: z.output<typeof configRobotSchema>,
-    @Cliente() cliente: InfoCliente,
-  ) {
-    return this.gestion.guardarPais(auth, plataforma, cuerpo.pais, cliente);
-  }
-
-  /** Por dónde sale el robot en esta plataforma: proxy, tu internet o el servidor. */
-  @Put(':plataforma/salida')
-  @RequierePermiso('cuentas.gestionar')
-  @DocCuerpo(configSalidaPlataformaSchema)
-  salida(
-    @Auth() auth: ContextoAuth,
-    @Param('plataforma', plataformaValida) plataforma: Plataforma,
-    @Body(validar(configSalidaPlataformaSchema))
-    cuerpo: z.output<typeof configSalidaPlataformaSchema>,
-    @Cliente() cliente: InfoCliente,
-  ) {
-    return this.gestion.guardarSalida(auth, plataforma, cuerpo.salida, cliente);
-  }
-
-  /** Sale como saldría el robot y muestra la IP y el país, sin entrar a la plataforma. */
-  @Post(':plataforma/salida/probar')
-  @HttpCode(200)
-  @RequierePermiso('cuentas.gestionar')
-  probarSalida(@Param('plataforma', plataformaValida) plataforma: Plataforma) {
-    return this.gestion.probarSalida(plataforma);
   }
 }

@@ -128,11 +128,24 @@ export function esCorreoCodigo(plataforma: PlataformaRobot, de: string, asunto: 
     if (!/disney|mydisney/.test(d)) return false;
     return /codigo|code|passcode|acceso unico|one-?time|verific/.test(a);
   }
-  if (!/amazon|primevideo|prime video/.test(d)) return false;
-  return /verific|codigo|code|otp|inicio de sesion|iniciar sesion|sign-?in|intento|contrasena unica|one time password/.test(
+  const remitente = REMITENTES[plataforma];
+  if (!remitente.test(d)) return false;
+  return /verific|codigo|code|otp|inicio de sesion|iniciar sesion|sign-?in|intento|contrasena unica|one time password|acceso temporal|passcode/.test(
     a,
   );
 }
+
+/** Quién manda los correos de cada plataforma (para no tomar un código ajeno). */
+const REMITENTES: Record<Exclude<PlataformaRobot, 'disney'>, RegExp> = {
+  prime: /amazon|primevideo|prime video/,
+  netflix: /netflix/,
+  max: /hbo|max\.com|hbomax/,
+  paramount: /paramount/,
+  crunchyroll: /crunchyroll/,
+  vix: /vix/,
+  youtube: /youtube|google/,
+  apple: /apple|itunes/,
+};
 
 /** Código de 6 dígitos del correo (Disney y Amazon lo mandan solo en su línea). */
 export function codigoDelCorreo(asunto: string, texto: string): string | null {

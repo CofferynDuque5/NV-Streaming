@@ -60,7 +60,15 @@
 
 	log {
 		output stdout
-		format json
+		# La llave de las PCs del robot (cabecera x-nv-robot-pc) nunca queda en los registros.
+		format filter {
+			wrap json
+			fields {
+				request>headers>X-Nv-Robot-Pc delete
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+			}
+		}
 		level ERROR
 	}
 }
