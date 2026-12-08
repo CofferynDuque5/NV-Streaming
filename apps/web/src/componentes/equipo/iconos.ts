@@ -67,4 +67,11 @@ export const ICONOS_MODULO: Record<ModuloEquipo, LucideIcon> = {
   spotify: Wand,
   disney: Clapperboard,
   prime: Tv,
+  netflix: Clapperboard,
+  max: Clapperboard,
+  paramount: Tv,
+  crunchyroll: Tv,
+  vix: Tv,
+  youtube: Tv,
+  apple: Tv,
 };

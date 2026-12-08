@@ -352,6 +352,13 @@ export function estadoModulo(
       return ok('Solo cuando pulsas un botón');
     case 'disney':
     case 'prime':
+    case 'netflix':
+    case 'max':
+    case 'paramount':
+    case 'crunchyroll':
+    case 'vix':
+    case 'youtube':
+    case 'apple':
       return ok('Solo cuando pulsas un botón');
   }
 }

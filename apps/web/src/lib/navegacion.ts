@@ -153,7 +153,14 @@ export type ModuloEquipo =
   | 'caidas'
   | 'spotify'
   | 'disney'
-  | 'prime';
+  | 'prime'
+  | 'netflix'
+  | 'max'
+  | 'paramount'
+  | 'crunchyroll'
+  | 'vix'
+  | 'youtube'
+  | 'apple';
 
 export type GrupoEquipo = 'atender' | 'ventas' | 'tienda' | 'sistema';
 
@@ -229,25 +236,16 @@ export const MODULOS_EQUIPO: ModuloInfo[] = [
     permiso: 'revendedores.ver',
   },
   {
-    // La sección «Gestión automática»: su primera pestaña es Spotify.
+    // La sección «Gestión automática» (clave histórica 'spotify'): su primera pestaña es Disney+.
+    // Las tareas las hace el robot de la PC (NV ACCESS); Spotify ya no va aquí.
     clave: 'spotify',
     grupo: 'atender',
     nombre: 'Gestión automática',
     descripcion:
-      'El robot revisa y cambia tus cuentas de Spotify, Disney+ y Prime Video: vencimiento, contraseña, dispositivos, perfiles y PIN',
-    color: '#1db954',
-    href: '/admin/gestion-automatica/spotify',
-    permiso: 'codigos.consultar',
-  },
-  {
-    clave: 'disney',
-    grupo: 'atender',
-    nombre: 'Gestión automática de Disney+',
-    descripcion: 'Revisar cuentas, cambiar contraseña, sacar dispositivos, perfiles y PIN',
+      'El robot de tu PC (NV ACCESS) revisa y cambia tus cuentas: vencimiento, contraseña, dispositivos, perfiles y PIN',
     color: '#3b82f6',
     href: '/admin/gestion-automatica/disney',
     permiso: 'cuentas.ver',
-    dentroDe: 'spotify',
   },
   {
     clave: 'prime',
@@ -256,6 +254,76 @@ export const MODULOS_EQUIPO: ModuloInfo[] = [
     descripcion: 'Revisar cuentas, cambiar contraseña, sacar dispositivos, perfiles y PIN',
     color: '#00a8e1',
     href: '/admin/gestion-automatica/prime',
+    permiso: 'cuentas.ver',
+    dentroDe: 'spotify',
+  },
+  {
+    clave: 'netflix',
+    grupo: 'atender',
+    nombre: 'Gestión automática de Netflix',
+    descripcion: 'Revisar cuentas, cambiar contraseña, sacar dispositivos, perfiles y PIN',
+    color: '#e50914',
+    href: '/admin/gestion-automatica/netflix',
+    permiso: 'cuentas.ver',
+    dentroDe: 'spotify',
+  },
+  {
+    clave: 'max',
+    grupo: 'atender',
+    nombre: 'Gestión automática de HBO Max',
+    descripcion: 'Revisar cuentas, cambiar contraseña, sacar dispositivos, perfiles y PIN',
+    color: '#7b2ff7',
+    href: '/admin/gestion-automatica/max',
+    permiso: 'cuentas.ver',
+    dentroDe: 'spotify',
+  },
+  {
+    clave: 'paramount',
+    grupo: 'atender',
+    nombre: 'Gestión automática de Paramount+',
+    descripcion: 'Revisar cuentas, cambiar contraseña, sacar dispositivos, perfiles y PIN',
+    color: '#0064ff',
+    href: '/admin/gestion-automatica/paramount',
+    permiso: 'cuentas.ver',
+    dentroDe: 'spotify',
+  },
+  {
+    clave: 'crunchyroll',
+    grupo: 'atender',
+    nombre: 'Gestión automática de Crunchyroll',
+    descripcion: 'Revisar cuentas, cambiar contraseña, sacar dispositivos, perfiles y PIN',
+    color: '#f47521',
+    href: '/admin/gestion-automatica/crunchyroll',
+    permiso: 'cuentas.ver',
+    dentroDe: 'spotify',
+  },
+  {
+    clave: 'vix',
+    grupo: 'atender',
+    nombre: 'Gestión automática de ViX',
+    descripcion: 'Revisar cuentas, cambiar contraseña, sacar dispositivos, perfiles y PIN',
+    color: '#ff6b00',
+    href: '/admin/gestion-automatica/vix',
+    permiso: 'cuentas.ver',
+    dentroDe: 'spotify',
+  },
+  {
+    clave: 'youtube',
+    grupo: 'atender',
+    nombre: 'Gestión automática de YouTube Premium',
+    descripcion: 'Revisar cuentas, cambiar contraseña, sacar dispositivos, perfiles y PIN',
+    color: '#ff0000',
+    href: '/admin/gestion-automatica/youtube',
+    permiso: 'cuentas.ver',
+    dentroDe: 'spotify',
+  },
+  {
+    clave: 'apple',
+    grupo: 'atender',
+    nombre: 'Gestión automática de Apple TV+',
+    descripcion: 'Revisar cuentas, cambiar contraseña, sacar dispositivos, perfiles y PIN',
+    color: '#a1a1aa',
+    href: '/admin/gestion-automatica/apple',
     permiso: 'cuentas.ver',
     dentroDe: 'spotify',
   },
@@ -515,9 +583,15 @@ export function pestanasSecciones(
     'por-pagar': 'Por pagar',
     pasarelas: 'Pagos en línea',
     finanzas: 'Monedas y métodos',
-    spotify: 'Spotify',
-    disney: 'Disney+',
+    spotify: 'Disney+',
     prime: 'Prime Video',
+    netflix: 'Netflix',
+    max: 'HBO Max',
+    paramount: 'Paramount+',
+    crunchyroll: 'Crunchyroll',
+    vix: 'ViX',
+    youtube: 'YouTube',
+    apple: 'Apple TV+',
   };
   return mios
     .filter((m) => !m.dentroDe)

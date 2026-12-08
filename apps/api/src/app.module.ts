@@ -43,11 +43,9 @@ import { CaptchasSpotify } from './codigos/captcha-spotify.js';
 import { RevisionSpotifyService } from './codigos/revision-spotify.service.js';
 import { RobotProveedor } from './codigos/robot-proveedor.js';
 import { RobotSpotify } from './codigos/robot-spotify.js';
-import { AyudaEnVivo } from './robot/ayuda-en-vivo.js';
 import { GestionAutomaticaController } from './robot/gestion-automatica.controller.js';
 import { RobotPcController } from './robot/robot-pc.controller.js';
 import { GestionAutomaticaService } from './robot/gestion-automatica.service.js';
-import { RobotPlataformas } from './robot/robot-plataformas.js';
 import { InventarioCuentasService } from './cuentas/inventario-cuentas.service.js';
 import { ReporteCaidasService } from './cuentas/reporte-caidas.service.js';
 import { PerfilesClienteService } from './cuentas/perfiles-cliente.service.js';
@@ -191,8 +189,6 @@ export class AppModule {
         RobotSpotify,
         CaptchasSpotify,
         RevisionSpotifyService,
-        AyudaEnVivo,
-        RobotPlataformas,
         GestionAutomaticaService,
         ImportarCuentasService,
         ImportarGestorService,

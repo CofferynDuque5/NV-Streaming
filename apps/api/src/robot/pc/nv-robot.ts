@@ -15,7 +15,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import type { FinTareaPc, TareaPc } from '@nv/shared';
+import type { FinTareaPc, PlataformaNvRobot, TareaPc } from '@nv/shared';
 import {
   type Browser,
   type BrowserContext,
@@ -37,7 +37,8 @@ const ESPERA_AYUDA_MS = 10 * 60_000;
 /** Lo más grande que acepta el panel para la sesión. */
 const SESION_MAX = 850_000;
 
-const ADAPTADORES: Record<TareaPc['plataforma'], AdaptadorPlataforma> = {
+// El servidor solo le da a NV Robot tareas de Disney+ y Prime Video.
+const ADAPTADORES: Record<PlataformaNvRobot, AdaptadorPlataforma> = {
   disney: new AdaptadorDisney(),
   prime: new AdaptadorPrime(),
 };
@@ -167,7 +168,7 @@ function sesionParaGuardar(estado: Awaited<ReturnType<BrowserContext['storageSta
 }
 
 async function hacer(panel: Panel, t: TareaPc): Promise<FinTareaPc> {
-  const adaptador = ADAPTADORES[t.plataforma];
+  const adaptador = ADAPTADORES[t.plataforma as PlataformaNvRobot];
   let cancelada = false;
   const vigilar = setInterval(() => {
     panel
@@ -342,7 +343,7 @@ async function main() {
       await dormir(ms);
     }
     anterior = tarea.correo;
-    const nombre = ADAPTADORES[tarea.plataforma].nombre;
+    const nombre = ADAPTADORES[tarea.plataforma as PlataformaNvRobot].nombre;
     decir(`Tarea: ${NOMBRE_TAREA[tarea.tipo]} en ${nombre}.`);
     const fin = await hacer(panel, tarea);
     decir('error' in fin ? `✗ ${fin.error.mensaje}` : `✓ ${fin.resultado.mensaje ?? 'Listo.'}`);
