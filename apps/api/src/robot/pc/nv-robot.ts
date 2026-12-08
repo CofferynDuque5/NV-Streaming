@@ -53,6 +53,8 @@ const NOMBRE_TAREA: Record<TareaPc['tipo'], string> = {
   recuperar_clave: 'Recuperar contraseña',
   enviar_codigo: 'Enviar código de inicio',
   quitar_pin: 'Quitar PIN',
+  cortar_cliente: 'Cortar cliente',
+  cerrar_dispositivos: 'Cerrar dispositivos',
 };
 
 interface Config {

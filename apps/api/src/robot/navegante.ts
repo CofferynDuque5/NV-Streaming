@@ -489,7 +489,8 @@ export function limpiarNombrePerfil(crudo: string): { nombre: string; conPin: bo
   const conPin = /\b(pin|bloquead[oa]|locked|con candado|protegid[oa])\b/i.test(t) ? true : null;
   t = t
     .replace(/^(editar|edit)\s+(el\s+)?(perfil\s+)?(de\s+)?/i, '')
-    .replace(/^(perfil|profile)\s+(de\s+|of\s+)?/i, '')
+    // «Perfil de Ana» → «Ana», pero «Perfil 3» (un perfil sin cliente) se queda así.
+    .replace(/^(perfil|profile)\s+(de\s+|of\s+)?(?!\d+\s*$)/i, '')
     .replace(
       /[,.·-]?\s*(perfil\s+)?(bloquead[oa]|con pin|locked|pin protected|protegid[oa]( con pin)?|con candado).*$/i,
       '',
