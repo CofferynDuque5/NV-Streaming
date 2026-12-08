@@ -318,6 +318,10 @@ function FormAccion({
           : null;
       case 'borrar_perfil':
         return nombreWeb ? { tipo, nombreWeb } : null;
+      // Solo desde NV Cuentas (NV ACCESS).
+      case 'cortar_cliente':
+      case 'cerrar_dispositivos':
+        return null;
       case 'poner_pin':
         return nombreWeb && /^\d{4}$/.test(pin) ? { tipo, nombreWeb, pin, perfilId: id } : null;
       case 'quitar_pin':

@@ -106,7 +106,10 @@ function detalleDe(e: PedirTareaRobotEntrada | PedirTareaPcEntrada): string | nu
     case 'borrar_perfil':
     case 'poner_pin':
     case 'quitar_pin':
+    case 'cortar_cliente':
       return e.nombreWeb;
+    case 'cerrar_dispositivos':
+      return e.nombreWeb ?? 'sin perfil';
     default:
       return null;
   }
@@ -376,8 +379,10 @@ export class GestionAutomaticaService implements OnModuleInit {
     const datos: DatosTarea = {};
     if (e.tipo === 'cambiar_clave') datos.clave = e.clave ?? claveNueva((n) => randomInt(n));
     if (e.tipo === 'poner_pin') datos.pin = e.pin;
+    if (e.tipo === 'crear_perfil' && e.pin) datos.pin = e.pin;
     if ('nombre' in e) datos.nombre = e.nombre;
-    if ('nombreWeb' in e) datos.nombreWeb = e.nombreWeb;
+    if ('nombreWeb' in e && e.nombreWeb) datos.nombreWeb = e.nombreWeb;
+    if (e.tipo === 'cortar_cliente') Object.assign(datos, await this.datosCorte(cuentaId, e));
     // La tarea nace con sus datos cifrados: si la cola ya está corriendo, no la toma a medias.
     const id = randomUUID();
     await this.prisma.tareaRobot.create({
@@ -550,7 +555,68 @@ export class GestionAutomaticaService implements OnModuleInit {
       !!r.lectura &&
       fechaAplicable(r.lectura) &&
       dia(cuenta.facturaEn) !== r.lectura.vencimiento;
+    // Cobrada por otra empresa (Movistar…) la web no muestra la fecha: si sigue activa
+    // después del vencimiento del panel, se corre al mes siguiente (las veces que haga falta).
+    const informe = t.tipo === 'revisar' ? r.lectura?.informe : undefined;
+    const hoy = new Date().toISOString().slice(0, 10);
+    const corrida =
+      !aplicar &&
+      !!informe?.facturadoPor &&
+      r.lectura?.situacion === 'al_dia' &&
+      !r.lectura.vencimiento &&
+      !!cuenta.facturaEn &&
+      dia(cuenta.facturaEn)! < hoy
+        ? siguienteMes(cuenta.facturaEn!, hoy)
+        : null;
     await this.prisma.$transaction(async (tx) => {
+      if (corrida) {
+        await tx.cuentaServicio.update({
+          where: { id: cuenta.id },
+          data: { facturaEn: new Date(`${corrida}T00:00:00.000Z`) },
+        });
+        await this.auditoria.registrar(
+          {
+            actorId: t.pedidaPorId,
+            accion: 'cuenta.vencimiento_robot',
+            entidad: 'cuenta_servicio',
+            entidadId: cuenta.id,
+            antes: { facturaEn: dia(cuenta.facturaEn) },
+            despues: {
+              facturaEn: corrida,
+              plataforma: t.plataforma,
+              motivo: `activa, la cobra ${informe!.facturadoPor}`,
+            },
+          },
+          tx,
+        );
+      }
+      if (informe) {
+        // Lo que dice «Facturación y pagos»: método de pago, plan y país de la cuenta.
+        const c = await tx.cuentaServicio.findUnique({
+          where: { id: cuenta.id },
+          select: { plan: true, pais: true, metodoPago: true },
+        });
+        const plan = tipoPlanWeb(informe.plan ?? r.lectura?.plan ?? null);
+        const data: { metodoPago?: string; plan?: string; pais?: string } = {};
+        if (informe.metodoPago && informe.metodoPago !== c?.metodoPago)
+          data.metodoPago = informe.metodoPago.slice(0, 60);
+        if (plan && plan !== c?.plan) data.plan = plan;
+        if (informe.pais && informe.pais !== c?.pais) data.pais = informe.pais;
+        if (c && Object.keys(data).length) {
+          await tx.cuentaServicio.update({ where: { id: cuenta.id }, data });
+          await this.auditoria.registrar(
+            {
+              actorId: t.pedidaPorId,
+              accion: 'cuenta.facturacion_robot',
+              entidad: 'cuenta_servicio',
+              entidadId: cuenta.id,
+              antes: { metodoPago: c.metodoPago, plan: c.plan, pais: c.pais },
+              despues: { ...data, plataforma: t.plataforma },
+            },
+            tx,
+          );
+        }
+      }
       if (aplicar && r.lectura?.vencimiento) {
         await tx.cuentaServicio.update({
           where: { id: cuenta.id },
@@ -626,8 +692,8 @@ export class GestionAutomaticaService implements OnModuleInit {
           estado: 'lista',
           mensaje: r.mensaje?.slice(0, 300) ?? null,
           lectura: (lectura ?? undefined) as Prisma.InputJsonValue | undefined,
-          fechaAplicada: aplicar,
-          fechaAnterior: aplicar ? cuenta.facturaEn : null,
+          fechaAplicada: aplicar || !!corrida,
+          fechaAnterior: aplicar || corrida ? cuenta.facturaEn : null,
           diagnostico: (r.diagnostico ?? undefined) as Prisma.InputJsonValue | undefined,
           terminadaEn: new Date(),
           datosCifrados: null,
@@ -878,8 +944,11 @@ export class GestionAutomaticaService implements OnModuleInit {
       if (!s.datos.clave) return { ok: false };
       resultado.claveNueva = s.datos.clave;
     }
-    if (tipo === 'crear_perfil' || tipo === 'editar_perfil') resultado.nombrePanel = s.datos.nombre;
-    if (tipo === 'poner_pin') resultado.pin = s.datos.pin;
+    if (tipo === 'crear_perfil' || tipo === 'editar_perfil' || tipo === 'cortar_cliente') {
+      resultado.nombrePanel = s.datos.nombre;
+    }
+    if (tipo === 'poner_pin' || tipo === 'cortar_cliente') resultado.pin = s.datos.pin;
+    if (tipo === 'crear_perfil' && s.datos.pin) resultado.pin = s.datos.pin;
     if (tipo === 'quitar_pin') resultado.pin = null;
     await this.guardarSesion(t.cuentaId, t.plataforma as PlataformaRobot, fin.sesion);
     await this.terminar(t, s.cuenta, resultado);
@@ -947,6 +1016,25 @@ export class GestionAutomaticaService implements OnModuleInit {
     };
   }
 
+  /**
+   * Datos para cortar a un cliente: el PIN nuevo (el pedido o uno al azar, distinto del
+   * que tenía) y el nombre «Perfil N» con el número del perfil en el panel.
+   */
+  private async datosCorte(
+    cuentaId: string,
+    e: { perfilId: string; pin?: string },
+  ): Promise<{ pin: string; nombre: string }> {
+    const p = await this.prisma.perfilCuenta.findFirst({
+      where: { id: e.perfilId, cuentaId },
+      select: { id: true, numero: true, pinCifrado: true },
+    });
+    if (!p) throw Errores.noEncontrado('El perfil');
+    const viejo = p.pinCifrado ? this.cifrador.descifrar(p.pinCifrado, contextoPin(p.id)) : null;
+    let pin = e.pin ?? '';
+    while (!/^\d{4}$/.test(pin) || pin === viejo) pin = String(randomInt(10_000)).padStart(4, '0');
+    return { pin, nombre: `Perfil ${p.numero}` };
+  }
+
   /** NV ACCESS pide una tarea para una cuenta del panel. Queda en la cola como las del panel. */
   async pedirPc(pc: RobotPc, cuentaId: string, e: PedirTareaPcEntrada): Promise<TareaRobotPublica> {
     const c = await this.prisma.cuentaServicio.findFirst({
@@ -995,8 +1083,11 @@ export class GestionAutomaticaService implements OnModuleInit {
       }
       datos.pin = pin;
     }
+    // Si falta en la web un perfil del panel, se crea con su PIN del panel.
+    if (e.tipo === 'crear_perfil' && (e.pin || pinPanel)) datos.pin = e.pin ?? pinPanel!;
     if ('nombre' in e) datos.nombre = e.nombre;
-    if ('nombreWeb' in e) datos.nombreWeb = e.nombreWeb;
+    if ('nombreWeb' in e && e.nombreWeb) datos.nombreWeb = e.nombreWeb;
+    if (e.tipo === 'cortar_cliente') Object.assign(datos, await this.datosCorte(cuentaId, e));
     const id = randomUUID();
     const t = await this.prisma.tareaRobot.create({
       data: {
@@ -1021,6 +1112,42 @@ export class GestionAutomaticaService implements OnModuleInit {
       despues: { plataforma, tipo: e.tipo, perfilId, desde: `NV ACCESS («${pc.nombre}»)` },
     });
     return this.publicaTarea(t);
+  }
+
+  /**
+   * NV ACCESS pone la fecha de renovación de una cuenta (la que vio el robot en la web o
+   * la que escribe la persona). Queda en la auditoría con la fecha anterior.
+   */
+  async fechaPc(
+    pc: RobotPc,
+    cuentaId: string,
+    fecha: string,
+  ): Promise<{ facturaEn: string | null }> {
+    const c = await this.prisma.cuentaServicio.findFirst({
+      where: { id: cuentaId, estado: { not: 'retirada' } },
+      select: { id: true, facturaEn: true },
+    });
+    if (!c) throw Errores.noEncontrado('La cuenta');
+    const nueva = new Date(`${fecha}T00:00:00.000Z`);
+    if (Number.isNaN(nueva.getTime()) || dia(nueva) !== fecha) {
+      throw new ErrorApp(400, 'FECHA_INVALIDA', 'Esa fecha no existe.');
+    }
+    if (dia(c.facturaEn) === fecha) return { facturaEn: fecha };
+    await this.prisma.$transaction(async (tx) => {
+      await tx.cuentaServicio.update({ where: { id: c.id }, data: { facturaEn: nueva } });
+      await this.auditoria.registrar(
+        {
+          actorId: null,
+          accion: 'cuenta.vencimiento_nv_access',
+          entidad: 'cuenta_servicio',
+          entidadId: c.id,
+          antes: { facturaEn: dia(c.facturaEn) },
+          despues: { facturaEn: fecha, desde: `NV ACCESS («${pc.nombre}»)` },
+        },
+        tx,
+      );
+    });
+    return { facturaEn: fecha };
   }
 
   /** Cómo va una tarea (para que NV ACCESS muestre el avance). Sin claves ni PIN. */
@@ -1077,4 +1204,33 @@ export class GestionAutomaticaService implements OnModuleInit {
     this.consultasProveedor.set(cuentaId, Date.now());
     return this.conector.codigoParaRobot(cuentaId).catch(() => null);
   }
+}
+
+/** «Disney+ Premium (mensual)» → «Premium» (lo que se guarda como plan de la cuenta). */
+export function tipoPlanWeb(plan: string | null): string | null {
+  if (!plan) return null;
+  if (/premium/i.test(plan)) return 'Premium';
+  if (/est[aá]ndar|standard/i.test(plan))
+    return /anuncio|ads/i.test(plan) ? 'Estándar con anuncios' : 'Estándar';
+  if (/b[aá]sico|basic/i.test(plan)) return 'Básico';
+  return null;
+}
+
+/** La fecha `desde` corrida de mes en mes hasta llegar a `hoy` o pasarla (AAAA-MM-DD). */
+export function siguienteMes(desde: Date, hoy: string): string {
+  const dia = desde.getUTCDate();
+  let a = desde.getUTCFullYear();
+  let m = desde.getUTCMonth();
+  let f = '';
+  for (let i = 0; i < 36; i++) {
+    m++;
+    if (m > 11) {
+      m = 0;
+      a++;
+    }
+    const ultimo = new Date(Date.UTC(a, m + 1, 0)).getUTCDate();
+    f = new Date(Date.UTC(a, m, Math.min(dia, ultimo))).toISOString().slice(0, 10);
+    if (f >= hoy) break;
+  }
+  return f;
 }

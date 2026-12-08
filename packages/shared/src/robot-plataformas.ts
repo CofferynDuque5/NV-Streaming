@@ -59,6 +59,8 @@ export const TIPOS_TAREA_ROBOT = [
   'quitar_pin',
   'recuperar_clave',
   'enviar_codigo',
+  'cortar_cliente',
+  'cerrar_dispositivos',
 ] as const;
 export type TipoTareaRobot = (typeof TIPOS_TAREA_ROBOT)[number];
 
@@ -73,6 +75,8 @@ export const NOMBRE_TAREA_ROBOT: Record<TipoTareaRobot, string> = {
   quitar_pin: 'Quitar PIN',
   recuperar_clave: 'Recuperar contraseña',
   enviar_codigo: 'Enviar código de inicio',
+  cortar_cliente: 'Cortar cliente',
+  cerrar_dispositivos: 'Cerrar dispositivos',
 };
 
 /** Tareas que sabe hacer NV Robot (el programa viejo); NV ACCESS las hace todas. */
@@ -123,6 +127,8 @@ export const pedirTareaRobotSchema = z.discriminatedUnion('tipo', [
   z.object({
     tipo: z.literal('crear_perfil'),
     nombre: nombrePerfil,
+    /** Opcional: el perfil nace con ese PIN (lo pone NV ACCESS). */
+    pin: pin.optional(),
     perfilId: uuidSchema.optional(),
   }),
   z.object({
@@ -148,6 +154,18 @@ export const pedirTareaRobotSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('recuperar_clave') }),
   /** La plataforma manda al correo un código de inicio de sesión; el robot lo lee de los buzones. */
   z.object({ tipo: z.literal('enviar_codigo') }),
+  /**
+   * Cliente que no renovó (lo hace NV ACCESS): PIN nuevo (sin PIN, el servidor inventa
+   * uno), se cierran sus dispositivos y el perfil pasa a llamarse «Perfil N».
+   */
+  z.object({
+    tipo: z.literal('cortar_cliente'),
+    nombreWeb: nombrePerfil,
+    perfilId: uuidSchema,
+    pin: pin.optional(),
+  }),
+  /** Cierra los dispositivos de ese perfil; sin perfil, los que no muestran ninguno. */
+  z.object({ tipo: z.literal('cerrar_dispositivos'), nombreWeb: nombrePerfil.optional() }),
 ]);
 export type PedirTareaRobotEntrada = z.infer<typeof pedirTareaRobotSchema>;
 
@@ -164,6 +182,14 @@ export const pedirTareaPcSchema = z.union([
   }),
 ]);
 export type PedirTareaPcEntrada = z.infer<typeof pedirTareaPcSchema>;
+
+/**
+ * NV ACCESS pone en el panel la fecha de renovación que vio el robot (o la que escribe
+ * la persona). Su revisión nunca la cambia sola: la persona decide con un botón.
+ */
+export const fechaCuentaPcSchema = z.object({
+  fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'La fecha va como AAAA-MM-DD.'),
+});
 
 /** Búsqueda de NV ACCESS: el correo exacto de la cuenta. */
 export const buscarCuentaPcSchema = z.object({
@@ -275,6 +301,34 @@ export interface LecturaPlataforma {
   vencimiento: string | null;
   perfiles: PerfilWeb[] | null;
   dispositivos: number | null;
+  /** Análisis detallado que manda NV ACCESS al revisar. */
+  informe?: InformeCuentaRobot;
+}
+
+export interface InformeCuentaRobot {
+  correo: string | null;
+  plan: string | null;
+  facturadoPor: string | null;
+  /** «Visa ···· 2272» o «Movistar». Nunca el número completo. */
+  metodoPago?: string | null;
+  moneda?: string | null;
+  /** Código de 2 letras (por la moneda; Movistar → CL). */
+  pais?: string | null;
+  dispositivos:
+    | {
+        tipo: string;
+        lugar: string | null;
+        perfil: string | null;
+        cuando: string | null;
+        actual: boolean;
+      }[]
+    | null;
+  pines:
+    | {
+        nombre: string;
+        estado: 'coincide' | 'distinto' | 'sin_pin_en_web' | 'sin_pin_en_panel' | 'no_se_pudo';
+      }[]
+    | null;
 }
 
 export interface TareaRobotPublica {
@@ -393,6 +447,52 @@ const lecturaSchema = z.object({
     .nullable(),
   perfiles: z.array(perfilWebSchema).max(20).nullable(),
   dispositivos: z.number().int().min(0).max(1000).nullable(),
+  /** Análisis detallado que manda NV ACCESS (correo, quién cobra, dispositivos, PIN). */
+  informe: z
+    .object({
+      correo: z.string().max(200).nullable(),
+      plan: z.string().max(120).nullable(),
+      facturadoPor: z.string().max(60).nullable(),
+      metodoPago: z.string().max(60).nullable().optional(),
+      moneda: z
+        .string()
+        .regex(/^[A-Z]{3}$/)
+        .nullable()
+        .optional(),
+      pais: z
+        .string()
+        .regex(/^[A-Z]{2}$/)
+        .nullable()
+        .optional(),
+      dispositivos: z
+        .array(
+          z.object({
+            tipo: z.string().max(80),
+            lugar: z.string().max(120).nullable(),
+            perfil: z.string().max(60).nullable(),
+            cuando: z.string().max(80).nullable(),
+            actual: z.boolean(),
+          }),
+        )
+        .max(200)
+        .nullable(),
+      pines: z
+        .array(
+          z.object({
+            nombre: z.string().max(60),
+            estado: z.enum([
+              'coincide',
+              'distinto',
+              'sin_pin_en_web',
+              'sin_pin_en_panel',
+              'no_se_pudo',
+            ]),
+          }),
+        )
+        .max(20)
+        .nullable(),
+    })
+    .optional(),
 });
 
 /** Lo que la PC avisa al terminar: el resultado y la sesión, o el error. */
