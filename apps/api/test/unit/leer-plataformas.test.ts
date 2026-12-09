@@ -78,12 +78,15 @@ describe('perfiles de la web frente al panel', () => {
       { nombre: 'Maria', conPin: true },
       { nombre: 'Extra', conPin: null },
     ]);
+    // Por nombre: Pedro y Extra sobran; Luis falta (va al final).
     expect(r.map((x) => x.resultado)).toEqual([
       'igual',
-      'otro_nombre',
+      'sobra_en_web',
       'pin_distinto',
       'sobra_en_web',
+      'falta_en_web',
     ]);
+    expect(r[4]!.panel?.nombre).toBe('Luis');
   });
 
   it('el nombre esperado es el del cliente asignado o «Perfil N» si está libre', () => {
@@ -115,8 +118,18 @@ describe('perfiles de la web frente al panel', () => {
       { nombre: 'Luis', conPin: true },
       { nombre: 'perfil 3', conPin: true },
     ]);
-    expect(r.map((x) => x.resultado)).toEqual(['igual', 'otro_nombre', 'igual']);
-    expect(r[1]!.panel?.nombre).toBe('Perfil 2');
+    expect(r.map((x) => x.resultado)).toEqual(['igual', 'sobra_en_web', 'igual', 'falta_en_web']);
+    expect(r[3]!.panel?.nombre).toBe('Perfil 2');
+  });
+
+  it('no depende del orden en que la web muestra los perfiles', () => {
+    const r = compararPerfiles(panel, [
+      { nombre: 'Ana', conPin: null },
+      { nombre: 'María', conPin: null },
+      { nombre: 'Luis', conPin: null },
+    ]);
+    expect(r.map((x) => x.resultado)).toEqual(['igual', 'igual', 'igual']);
+    expect(r.map((x) => x.panel?.numero)).toEqual([1, 3, 2]);
     expect(nombreEnPlataforma({ numero: 4, cliente: '  Ana  María ' })).toBe('Ana María');
   });
 
