@@ -308,6 +308,8 @@ export interface LecturaPlataforma {
 }
 
 export interface InformeCuentaRobot {
+  /** Lo que «Revisar» corrigió en la web (o por qué no pudo). */
+  correcciones?: string[];
   correo: string | null;
   plan: string | null;
   facturadoPor: string | null;
@@ -330,7 +332,8 @@ export interface InformeCuentaRobot {
         nombre: string;
         estado: 'coincide' | 'distinto' | 'sin_pin_en_web' | 'sin_pin_en_panel' | 'no_se_pudo';
       }[]
-    | null; /** Spotify: miembros del plan frente a los clientes del panel (enPanel null: titular o sin datos). */
+    | null;
+  /** Spotify: miembros del plan frente a los clientes del panel (enPanel null: titular o sin datos). */
   miembros?: { nombre: string; titular: boolean; enPanel: boolean | null }[];
   /** Spotify: «3/3 cuentas en uso». */
   cupos?: { usados: number; total: number } | null;
@@ -437,6 +440,11 @@ export interface TareaPc {
    * web tenga otro nombre (el del cliente).
    */
   pines: { nombre: string; pin: string; numero?: number }[];
+  /**
+   * Perfiles que la cuenta debe tener en la plataforma, en orden: el cliente asignado o
+   * «Perfil N», con su PIN del panel (null si no tiene). «Revisar» corrige la web con esto.
+   */
+  perfiles?: { numero: number; nombre: string; pin: string | null }[];
   /** Lo que pulsaron personas otras veces, por paso. */
   aprendido: Record<string, string[]>;
 }
@@ -522,6 +530,8 @@ const lecturaSchema = z.object({
         .optional(),
       /** Spotify: clientes del panel que no aparecen como miembros en la web. */
       faltanEnWeb: z.array(z.string().max(60)).max(12).optional(),
+      /** Lo que «Revisar» corrigió en la web (o por qué no pudo). */
+      correcciones: z.array(z.string().max(200)).max(30).optional(),
     })
     .optional(),
 });

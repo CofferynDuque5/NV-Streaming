@@ -844,6 +844,7 @@ export class GestionAutomaticaService implements OnModuleInit {
         sesion: s.sesion,
         datos: s.datos,
         pines: await this.pines(s.cuenta.id),
+        perfiles: await this.perfilesEsperados(s.cuenta.id),
         aprendido: await this.aprendido(plataforma),
       };
     }
@@ -875,6 +876,37 @@ export class GestionAutomaticaService implements OnModuleInit {
       }
     }
     return r;
+  }
+
+  /**
+   * Los perfiles que la cuenta debe tener en la plataforma, en orden: el nombre del
+   * cliente asignado o «Perfil N», y su PIN del panel (null si no tiene). «Revisar» los
+   * usa para corregir la web.
+   */
+  private async perfilesEsperados(cuentaId: string) {
+    const perfiles = await this.prisma.perfilCuenta.findMany({
+      where: { cuentaId },
+      select: {
+        id: true,
+        numero: true,
+        pinCifrado: true,
+        suscripcion: { select: { cliente: { select: { nombre: true } } } },
+      },
+      orderBy: { numero: 'asc' },
+    });
+    return perfiles.map((p) => {
+      let pin: string | null = null;
+      try {
+        pin = p.pinCifrado ? this.cifrador.descifrar(p.pinCifrado, contextoPin(p.id)) : null;
+      } catch {
+        pin = null;
+      }
+      return {
+        numero: p.numero,
+        nombre: nombreEnPlataforma({ numero: p.numero, cliente: p.suscripcion?.cliente.nombre }),
+        pin,
+      };
+    });
   }
 
   /** La tarea que esta PC está haciendo (o null si ya no le toca: cancelada o terminada). */

@@ -114,9 +114,11 @@ export function mismoNombre(esperado: string, web: string): boolean {
 }
 
 /**
- * Compara, posición por posición, los perfiles del panel (por número) con los de la
- * web de la plataforma (en el orden en que aparecen). Si el panel trae `nombreWeb` (el
- * cliente asignado o «Perfil N»), ese es el nombre que debe tener en la web.
+ * Compara los perfiles del panel con los de la web POR NOMBRE, no por posición: en la
+ * plataforma, salvo el primero, los perfiles no siempre salen en el mismo orden. Si el
+ * panel trae `nombreWeb` (el cliente asignado o «Perfil N»), ese es el nombre que debe
+ * tener en la web. Primero se emparejan los nombres exactos y después los que coinciden
+ * por las primeras palabras. Las filas van en el orden de la web; al final, los que faltan.
  */
 export function compararPerfiles(
   panel: {
@@ -128,27 +130,42 @@ export function compararPerfiles(
   }[],
   web: PerfilWeb[],
 ): ComparacionPerfil[] {
-  const ordenados = [...panel].sort((a, b) => a.numero - b.numero);
-  const n = Math.max(ordenados.length, web.length);
-  const r: ComparacionPerfil[] = [];
-  for (let i = 0; i < n; i++) {
-    const o = ordenados[i] ?? null;
-    const p = o
-      ? {
-          perfilId: o.perfilId,
-          numero: o.numero,
-          nombre: o.nombreWeb ?? o.nombre,
-          conPin: o.conPin,
-        }
-      : null;
-    const w = web[i] ?? null;
-    let resultado: ComparacionPerfil['resultado'];
-    if (p && !w) resultado = 'falta_en_web';
-    else if (!p && w) resultado = 'sobra_en_web';
-    else if (!mismoNombre(p!.nombre, w!.nombre)) resultado = 'otro_nombre';
-    else if (w!.conPin !== null && w!.conPin !== p!.conPin) resultado = 'pin_distinto';
-    else resultado = 'igual';
-    r.push({ posicion: i + 1, panel: p, web: w, resultado });
+  const ordenados = [...panel]
+    .sort((a, b) => a.numero - b.numero)
+    .map((o) => ({
+      perfilId: o.perfilId,
+      numero: o.numero,
+      nombre: o.nombreWeb ?? o.nombre,
+      conPin: o.conPin,
+    }));
+  const usados = new Set<string>();
+  const par: ((typeof ordenados)[number] | null)[] = web.map((w) => {
+    const p = ordenados.find(
+      (x) => !usados.has(x.perfilId) && nombreComparable(x.nombre) === nombreComparable(w.nombre),
+    );
+    if (p) usados.add(p.perfilId);
+    return p ?? null;
+  });
+  web.forEach((w, i) => {
+    if (par[i]) return;
+    const p = ordenados.find((x) => !usados.has(x.perfilId) && mismoNombre(x.nombre, w.nombre));
+    if (p) {
+      usados.add(p.perfilId);
+      par[i] = p;
+    }
+  });
+  const r: ComparacionPerfil[] = web.map((w, i) => {
+    const p = par[i] ?? null;
+    const resultado: ComparacionPerfil['resultado'] = !p
+      ? 'sobra_en_web'
+      : w.conPin !== null && w.conPin !== p.conPin
+        ? 'pin_distinto'
+        : 'igual';
+    return { posicion: i + 1, panel: p, web: w, resultado };
+  });
+  for (const p of ordenados) {
+    if (!usados.has(p.perfilId))
+      r.push({ posicion: r.length + 1, panel: p, web: null, resultado: 'falta_en_web' });
   }
   return r;
 }
