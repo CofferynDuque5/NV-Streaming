@@ -561,6 +561,8 @@ export const finTareaPcSchema = z.union([
       mensaje: z.string().max(300),
       diagnostico: diagnosticoSchema.nullable().optional(),
     }),
+    /** Si el robot ya había entrado, la sesión se guarda igual: así no vuelve a iniciar sesión. */
+    sesion: z.string().max(900_000).optional(),
   }),
 ]);
 export type FinTareaPc = z.infer<typeof finTareaPcSchema>;

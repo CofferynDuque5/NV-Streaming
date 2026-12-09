@@ -500,6 +500,23 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     // Un error que no es de la clave conserva la sesión.
     expect(await ctx.prisma.sesionRobot.count({ where: { cuentaId: e.alDia } })).toBe(1);
 
+    // Con error, pero el robot ya había entrado: guarda la sesión nueva igual.
+    await e.operador.post(url, { tipo: 'revisar' });
+    const t2b = (await pc('POST', '/tomar', llave)).cuerpo.tarea;
+    const otraSesion = JSON.stringify({ cookies: [{ name: 'otra', value: '2' }], origins: [] });
+    expect(
+      (
+        await pc('POST', `/tareas/${t2b.id}/fin`, llave, {
+          error: { motivo: 'NO_SE_PUDO', mensaje: 'Spotify no respondió.' },
+          sesion: otraSesion,
+        })
+      ).cuerpo,
+    ).toEqual({ ok: true });
+    await e.operador.post(url, { tipo: 'revisar' });
+    const t2c = (await pc('POST', '/tomar', llave)).cuerpo.tarea;
+    expect(t2c.sesion).toBe(otraSesion);
+    await pc('POST', `/tareas/${t2c.id}/fin`, llave, { error: { motivo: 'X', mensaje: 'x' } });
+
     // Cancelada desde el panel: la PC lo ve y lo que avise ya no cuenta.
     await e.operador.post(url, { tipo: 'revisar' });
     const t3 = (await pc('POST', '/tomar', llave)).cuerpo.tarea;
