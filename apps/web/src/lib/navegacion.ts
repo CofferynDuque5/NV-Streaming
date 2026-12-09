@@ -160,7 +160,8 @@ export type ModuloEquipo =
   | 'crunchyroll'
   | 'vix'
   | 'youtube'
-  | 'apple';
+  | 'apple'
+  | 'spotify-robot';
 
 export type GrupoEquipo = 'atender' | 'ventas' | 'tienda' | 'sistema';
 
@@ -324,6 +325,16 @@ export const MODULOS_EQUIPO: ModuloInfo[] = [
     descripcion: 'Revisar cuentas, cambiar contraseña, sacar dispositivos, perfiles y PIN',
     color: '#a1a1aa',
     href: '/admin/gestion-automatica/apple',
+    permiso: 'cuentas.ver',
+    dentroDe: 'spotify',
+  },
+  {
+    clave: 'spotify-robot',
+    grupo: 'atender',
+    nombre: 'Gestión automática de Spotify',
+    descripcion: 'Revisar cuentas: plan, vencimiento y miembros del plan',
+    color: '#1db954',
+    href: '/admin/gestion-automatica/spotify',
     permiso: 'cuentas.ver',
     dentroDe: 'spotify',
   },

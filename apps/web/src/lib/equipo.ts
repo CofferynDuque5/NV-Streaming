@@ -359,6 +359,7 @@ export function estadoModulo(
     case 'vix':
     case 'youtube':
     case 'apple':
+    case 'spotify-robot':
       return ok('Solo cuando pulsas un botón');
   }
 }
