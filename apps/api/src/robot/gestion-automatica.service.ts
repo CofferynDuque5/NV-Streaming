@@ -47,6 +47,7 @@ import {
   claveNueva,
   codigoDelCorreo,
   compararPerfiles,
+  nombreEnPlataforma,
   esCorreoCodigo,
   fechaAplicable,
 } from './leer-plataformas.js';
@@ -186,7 +187,14 @@ export class GestionAutomaticaService implements OnModuleInit {
           servicio: { select: { nombre: true } },
           sesionRobot: { select: { cuentaId: true } },
           perfiles: {
-            select: { id: true, numero: true, nombre: true, pinCifrado: true, estado: true },
+            select: {
+              id: true,
+              numero: true,
+              nombre: true,
+              pinCifrado: true,
+              estado: true,
+              suscripcion: { select: { cliente: { select: { nombre: true } } } },
+            },
             orderBy: { numero: 'asc' },
           },
           tareasRobot: {
@@ -213,6 +221,7 @@ export class GestionAutomaticaService implements OnModuleInit {
         perfilId: p.id,
         numero: p.numero,
         nombre: p.nombre,
+        nombreWeb: nombreEnPlataforma({ numero: p.numero, cliente: p.suscripcion?.cliente.nombre }),
         conPin: !!p.pinCifrado,
         estado: p.estado,
       }));
@@ -844,7 +853,12 @@ export class GestionAutomaticaService implements OnModuleInit {
   private async pines(cuentaId: string) {
     const perfiles = await this.prisma.perfilCuenta.findMany({
       where: { cuentaId, pinCifrado: { not: null } },
-      select: { id: true, numero: true, nombre: true, pinCifrado: true },
+      select: {
+        id: true,
+        numero: true,
+        nombre: true,
+        pinCifrado: true,
+      },
       orderBy: { numero: 'asc' },
     });
     const r: { nombre: string; pin: string; numero: number }[] = [];
@@ -974,7 +988,14 @@ export class GestionAutomaticaService implements OnModuleInit {
         servicio: { select: { nombre: true } },
         sesionRobot: { select: { cuentaId: true } },
         perfiles: {
-          select: { id: true, numero: true, nombre: true, pinCifrado: true, estado: true },
+          select: {
+            id: true,
+            numero: true,
+            nombre: true,
+            pinCifrado: true,
+            estado: true,
+            suscripcion: { select: { cliente: { select: { nombre: true } } } },
+          },
           orderBy: { numero: 'asc' },
         },
         tareasRobot: {
@@ -993,6 +1014,7 @@ export class GestionAutomaticaService implements OnModuleInit {
       perfilId: p.id,
       numero: p.numero,
       nombre: p.nombre,
+      nombreWeb: nombreEnPlataforma({ numero: p.numero, cliente: p.suscripcion?.cliente.nombre }),
       conPin: !!p.pinCifrado,
       estado: p.estado,
     }));
