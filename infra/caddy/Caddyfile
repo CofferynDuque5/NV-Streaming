@@ -78,3 +78,7 @@ www.{$DOMINIO} {
 	import tls-{$CADDY_TLS:acme}.caddy
 	redir https://{$DOMINIO}{uri} permanent
 }
+
+n8n.nvcorx.com {
+	reverse_proxy n8n:5678
+}
