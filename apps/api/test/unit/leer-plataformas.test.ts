@@ -151,6 +151,15 @@ describe('correos con códigos', () => {
         'Verificación de la cuenta de Amazon',
       ),
     ).toBe(true);
+    // Spotify (robot de NV ACCESS): el código de inicio de sesión, y no el de otra plataforma.
+    expect(
+      esCorreoCodigo(
+        'spotify',
+        'Spotify <no-reply@spotify.com>',
+        '482913 – Tu código de inicio de sesión',
+      ),
+    ).toBe(true);
+    expect(esCorreoCodigo('spotify', 'Netflix <info@netflix.com>', 'Tu código')).toBe(false);
     expect(codigoDelCorreo('Tu código', 'Hola\nTu código es:\n482913\nVence en 15 minutos')).toBe(
       '482913',
     );

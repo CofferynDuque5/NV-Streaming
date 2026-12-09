@@ -18,6 +18,7 @@ export const PLATAFORMAS_ROBOT = [
   'vix',
   'youtube',
   'apple',
+  'spotify',
 ] as const;
 export type PlataformaRobot = (typeof PLATAFORMAS_ROBOT)[number];
 export const plataformaRobotSchema = z.enum(PLATAFORMAS_ROBOT);
@@ -38,6 +39,7 @@ export const NOMBRE_PLATAFORMA_ROBOT: Record<PlataformaRobot, string> = {
   vix: 'ViX',
   youtube: 'YouTube Premium',
   apple: 'Apple TV+',
+  spotify: 'Spotify',
 };
 
 /** Programa que corre en la PC vinculada. */
@@ -328,7 +330,12 @@ export interface InformeCuentaRobot {
         nombre: string;
         estado: 'coincide' | 'distinto' | 'sin_pin_en_web' | 'sin_pin_en_panel' | 'no_se_pudo';
       }[]
-    | null;
+    | null; /** Spotify: miembros del plan frente a los clientes del panel (enPanel null: titular o sin datos). */
+  miembros?: { nombre: string; titular: boolean; enPanel: boolean | null }[];
+  /** Spotify: «3/3 cuentas en uso». */
+  cupos?: { usados: number; total: number } | null;
+  /** Spotify: clientes del panel que no aparecen como miembros en la web. */
+  faltanEnWeb?: string[];
 }
 
 export interface TareaRobotPublica {
@@ -497,6 +504,24 @@ const lecturaSchema = z.object({
         )
         .max(20)
         .nullable(),
+      /** Spotify: miembros del plan frente a los clientes del panel (por nombre). */
+      miembros: z
+        .array(
+          z.object({
+            nombre: z.string().max(60),
+            titular: z.boolean(),
+            enPanel: z.boolean().nullable(),
+          }),
+        )
+        .max(12)
+        .optional(),
+      /** Spotify: «3/3 cuentas en uso». */
+      cupos: z
+        .object({ usados: z.number().int().min(0).max(20), total: z.number().int().min(0).max(20) })
+        .nullable()
+        .optional(),
+      /** Spotify: clientes del panel que no aparecen como miembros en la web. */
+      faltanEnWeb: z.array(z.string().max(60)).max(12).optional(),
     })
     .optional(),
 });

@@ -79,6 +79,7 @@ const NOMBRES_SERVICIO: Record<PlataformaRobot, string[]> = {
   vix: ['vix'],
   youtube: ['youtube'],
   apple: ['apple'],
+  spotify: ['spotify'],
 };
 
 /** Qué servicios cuentan como cada plataforma (por el nombre del servicio). */
