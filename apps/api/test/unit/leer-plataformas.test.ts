@@ -6,6 +6,7 @@ import {
   esCorreoCodigo,
   fechaAplicable,
   leerCuenta,
+  nombreEnPlataforma,
 } from '../../src/robot/leer-plataformas.js';
 import { limpiarNombrePerfil } from '../../src/robot/navegante.js';
 
@@ -83,6 +84,40 @@ describe('perfiles de la web frente al panel', () => {
       'pin_distinto',
       'sobra_en_web',
     ]);
+  });
+
+  it('el nombre esperado es el del cliente asignado o «Perfil N» si está libre', () => {
+    const conClientes = [
+      {
+        perfilId: 'a',
+        numero: 1,
+        nombre: 'Perfil 1',
+        nombreWeb: nombreEnPlataforma({ numero: 1, cliente: 'Nacho Pérez' }),
+        conPin: true,
+      },
+      {
+        perfilId: 'b',
+        numero: 2,
+        nombre: 'Luis',
+        nombreWeb: nombreEnPlataforma({ numero: 2, cliente: null }),
+        conPin: true,
+      },
+      {
+        perfilId: 'c',
+        numero: 3,
+        nombre: 'Perfil 3',
+        nombreWeb: nombreEnPlataforma({ numero: 3 }),
+        conPin: true,
+      },
+    ];
+    const r = compararPerfiles(conClientes, [
+      { nombre: 'Nacho', conPin: true },
+      { nombre: 'Luis', conPin: true },
+      { nombre: 'perfil 3', conPin: true },
+    ]);
+    expect(r.map((x) => x.resultado)).toEqual(['igual', 'otro_nombre', 'igual']);
+    expect(r[1]!.panel?.nombre).toBe('Perfil 2');
+    expect(nombreEnPlataforma({ numero: 4, cliente: '  Ana  María ' })).toBe('Ana María');
   });
 
   it('falta en la web', () => {
