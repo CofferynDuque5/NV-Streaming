@@ -166,6 +166,62 @@ function Historial({
   );
 }
 
+/**
+ * Lo que dejó la última revisión de cada cuenta, para leerlo de una vez al terminar
+ * «Revisar todas»: activas (plan, vencimiento, miembros), caídas, y las fechas que se
+ * actualizaron en la web.
+ */
+function ResumenRevision({ cuentas }: { cuentas: CuentaRobotPublica[] }) {
+  const revisadas = cuentas
+    .filter((c) => c.ultimaRevision?.lectura)
+    .sort(
+      (a, b) =>
+        Date.parse(b.ultimaRevision!.terminadaEn ?? b.ultimaRevision!.creadaEn) -
+        Date.parse(a.ultimaRevision!.terminadaEn ?? a.ultimaRevision!.creadaEn),
+    );
+  if (!revisadas.length) return null;
+  const caidas = revisadas.filter((c) => MALAS.includes(c.ultimaRevision!.lectura!.situacion));
+  const activas = revisadas.filter((c) => c.ultimaRevision!.lectura!.situacion === 'al_dia');
+  const fechas = revisadas.filter((c) => c.ultimaRevision!.fechaAplicada);
+  return (
+    <details className="rounded-xl border border-borde bg-superficie p-3 text-sm">
+      <summary className="cursor-pointer font-medium">
+        Resultado de la última revisión: {activas.length} activa{activas.length === 1 ? '' : 's'},{' '}
+        {caidas.length} caída{caidas.length === 1 ? '' : 's'}, {fechas.length} fecha
+        {fechas.length === 1 ? '' : 's'} actualizada{fechas.length === 1 ? '' : 's'} en la web
+      </summary>
+      <ul className="mt-3 grid gap-2">
+        {revisadas.map((c) => {
+          const r = c.ultimaRevision!;
+          const l = r.lectura!;
+          const caida = MALAS.includes(l.situacion);
+          return (
+            <li key={c.cuentaId} className="grid gap-0.5 border-t border-borde pt-2">
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{c.pista}</span>
+                <Insignia tono={SITUACION[l.situacion].tono}>
+                  {caida ? 'Caída' : SITUACION[l.situacion].texto}
+                </Insignia>
+                <span className="text-xs text-tinta-tenue">
+                  {formatearFechaHora(r.terminadaEn ?? r.creadaEn)}
+                </span>
+              </span>
+              {!caida && r.mensaje && <span className="text-xs text-tinta-suave">{r.mensaje}</span>}
+              {r.fechaAplicada && l.vencimiento && (
+                <span className="text-xs text-exito">
+                  Vencimiento actualizado en la web:{' '}
+                  {r.fechaAnterior ? formatearDia(r.fechaAnterior) : 'sin fecha'} →{' '}
+                  {formatearDia(l.vencimiento)}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
 function Revision({ c }: { c: CuentaRobotPublica }) {
   const l = c.ultimaRevision?.lectura;
   if (!c.ultimaRevision || !l) return <span className="text-tinta-tenue">Sin revisar</span>;
@@ -659,7 +715,9 @@ export function GestionPlataforma({
           {cuentas.length} cuenta{cuentas.length === 1 ? '' : 's'} de {nombre}. Las tareas las hace
           el robot de tu PC (NV ACCESS) con tu Chrome y tu internet: entra con la contraseña
           guardada en la web y, si {nombre} pide un código, lo busca en tus correos o con el
-          proveedor. Si aparece un captcha, lo resuelves en esa PC y sigue.
+          proveedor. Si aparece un captcha, lo resuelves en esa PC y sigue. «Revisar todas» las hace
+          una a una, con una pausa al azar entre cuenta y cuenta para que la plataforma no la
+          bloquee; al terminar verás aquí el resultado.
         </p>
 
         {malas.length > 0 && (
@@ -710,7 +768,7 @@ export function GestionPlataforma({
                 onClick={() => void revisar(null)}
               >
                 <RefreshCw className="size-4" aria-hidden="true" />
-                Revisar todas
+                Revisar todas (una por una)
               </Boton>
             </div>
           )}
@@ -721,6 +779,7 @@ export function GestionPlataforma({
           lista={datos.aprendizajes}
           puedeGestionar={puedeGestionar}
         />
+        {!ocupado && <ResumenRevision cuentas={cuentas} />}
         {ocupado && (
           <p className="text-xs text-tinta-tenue">
             {pendientes} tarea{pendientes === 1 ? '' : 's'} pendiente{pendientes === 1 ? '' : 's'}.

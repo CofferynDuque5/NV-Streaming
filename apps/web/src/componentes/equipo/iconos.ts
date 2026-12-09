@@ -23,6 +23,7 @@ import {
   Clapperboard,
   Tv,
   Wand,
+  Music,
   HandCoins,
   Unplug,
   Trash2,
@@ -74,4 +75,5 @@ export const ICONOS_MODULO: Record<ModuloEquipo, LucideIcon> = {
   vix: Tv,
   youtube: Tv,
   apple: Tv,
+  'spotify-robot': Music,
 };
