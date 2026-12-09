@@ -195,6 +195,7 @@ const REMITENTES: Record<Exclude<PlataformaRobot, 'disney'>, RegExp> = {
   vix: /vix/,
   youtube: /youtube|google/,
   apple: /apple|itunes/,
+  spotify: /spotify/,
 };
 
 /** Código de 6 dígitos del correo (Disney y Amazon lo mandan solo en su línea). */
