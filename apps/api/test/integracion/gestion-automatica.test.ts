@@ -157,7 +157,13 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(f2.ultimaRevision.lectura.situacion).toBe('pago_fallido');
     expect(f2.ultimaRevision.fechaAplicada).toBe(false);
     // Los perfiles del panel se llaman «Perfil 1», «Perfil 2»: no coinciden con Ana y Luis.
-    expect(f1.comparacion.map((x) => x.resultado)).toEqual(['otro_nombre', 'otro_nombre']);
+    // Se compara por nombre: Ana y Luis sobran en la web y faltan los dos del panel.
+    expect(f1.comparacion.map((x) => x.resultado)).toEqual([
+      'sobra_en_web',
+      'sobra_en_web',
+      'falta_en_web',
+      'falta_en_web',
+    ]);
 
     // Revisar otra vez la misma fecha no la vuelve a «aplicar».
     await e.operador.post('/gestion-automatica/disney/revisar', { cuentaIds: [e.alDia] });
