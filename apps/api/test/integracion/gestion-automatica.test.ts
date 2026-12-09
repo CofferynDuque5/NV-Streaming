@@ -839,6 +839,34 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     ).toBe(1);
   });
 
+  it('NV Cuentas: «Crear perfiles» llega a NV ACCESS con los nombres pedidos y los perfiles del panel con su PIN', async () => {
+    const e = await escenario();
+    const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
+    const viejo = await vincular(e.admin, 'PC vieja', 'nv_robot');
+    const pedido = await pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, {
+      tipo: 'llenar_perfiles',
+      nombres: ['', 'Ana', ''],
+    });
+    expect(pedido.estado, JSON.stringify(pedido.cuerpo)).toBe(200);
+    expect(pedido.cuerpo.tarea).toMatchObject({ tipo: 'llenar_perfiles', detalle: 'Ana' });
+    // NV Robot no la sabe hacer.
+    expect((await pc('POST', '/tomar', viejo.llave)).cuerpo).toEqual({ tarea: null });
+    const t = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t.tipo).toBe('llenar_perfiles');
+    expect(t.datos.nombres).toEqual(['', 'Ana', '']);
+    expect(t.perfiles.length).toBeGreaterThan(0);
+    const fin = await pc('POST', `/tareas/${t.id}/fin`, nuevo.llave, {
+      resultado: { mensaje: 'Creé 2 perfiles (Ana, 3) con el PIN del panel.' },
+      sesion: SESION,
+    });
+    expect(fin.cuerpo).toEqual({ ok: true });
+    // Sin nombres: «hasta completar los del panel».
+    const otro = await pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, {
+      tipo: 'llenar_perfiles',
+    });
+    expect(otro.cuerpo.tarea).toMatchObject({ detalle: 'hasta completar los del panel' });
+  });
+
   it('/tomar es atómico: varias PCs a la vez nunca reciben la misma tarea', async () => {
     const e = await escenario();
     const llaves: string[] = [];

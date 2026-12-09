@@ -55,6 +55,7 @@ const NOMBRE_TAREA: Record<TareaPc['tipo'], string> = {
   quitar_pin: 'Quitar PIN',
   cortar_cliente: 'Cortar cliente',
   cerrar_dispositivos: 'Cerrar dispositivos',
+  llenar_perfiles: 'Crear perfiles',
 };
 
 interface Config {
