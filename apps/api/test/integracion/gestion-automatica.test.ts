@@ -130,7 +130,8 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(JSON.stringify(vista.cuerpo)).not.toContain('disney1@');
     expect((await e.operador.get('/gestion-automatica/prime')).cuerpo.cuentas).toHaveLength(0);
     expect((await e.operador.get('/gestion-automatica/netflix')).cuerpo.cuentas).toHaveLength(0);
-    expect((await e.operador.get('/gestion-automatica/spotify')).estado).toBe(400);
+    expect((await e.operador.get('/gestion-automatica/spotify')).cuerpo.cuentas).toHaveLength(0);
+    expect((await e.operador.get('/gestion-automatica/hulu')).estado).toBe(400);
 
     const { llave } = await vincular(e.admin, 'PC de Nathan');
     expect((await e.operador.post('/gestion-automatica/disney/revisar', {})).estado).toBe(202);
