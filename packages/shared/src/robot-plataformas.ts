@@ -63,6 +63,7 @@ export const TIPOS_TAREA_ROBOT = [
   'enviar_codigo',
   'cortar_cliente',
   'cerrar_dispositivos',
+  'llenar_perfiles',
 ] as const;
 export type TipoTareaRobot = (typeof TIPOS_TAREA_ROBOT)[number];
 
@@ -79,6 +80,7 @@ export const NOMBRE_TAREA_ROBOT: Record<TipoTareaRobot, string> = {
   enviar_codigo: 'Enviar código de inicio',
   cortar_cliente: 'Cortar cliente',
   cerrar_dispositivos: 'Cerrar dispositivos',
+  llenar_perfiles: 'Crear perfiles',
 };
 
 /** Tareas que sabe hacer NV Robot (el programa viejo); NV ACCESS las hace todas. */
@@ -168,6 +170,18 @@ export const pedirTareaRobotSchema = z.discriminatedUnion('tipo', [
   }),
   /** Cierra los dispositivos de ese perfil; sin perfil, los que no muestran ninguno. */
   z.object({ tipo: z.literal('cerrar_dispositivos'), nombreWeb: nombrePerfil.optional() }),
+  /**
+   * Crea perfiles hasta tener los mismos que la cuenta en el panel (lo hace NV ACCESS).
+   * Siguen la numeración (si hay 1, crea 2, 3…) con el PIN del perfil del panel de ese
+   * número. `nombres[i]` (opcional) es el nombre del perfil i + 1; vacío: su número.
+   */
+  z.object({
+    tipo: z.literal('llenar_perfiles'),
+    nombres: z
+      .array(z.string().trim().max(30, 'El nombre del perfil es de máximo 30 letras.'))
+      .max(10)
+      .optional(),
+  }),
 ]);
 export type PedirTareaRobotEntrada = z.infer<typeof pedirTareaRobotSchema>;
 
@@ -433,7 +447,7 @@ export interface TareaPc {
   /** Cookies guardadas (JSON de Playwright), o null para entrar de cero. */
   sesion: string | null;
   /** Clave nueva, PIN o nombres de perfil, según la tarea. */
-  datos: { clave?: string; pin?: string; nombre?: string; nombreWeb?: string };
+  datos: { clave?: string; pin?: string; nombre?: string; nombreWeb?: string; nombres?: string[] };
   /**
    * PIN guardados en el panel (para entrar a un perfil con PIN). `numero` es la posición
    * del perfil en el panel: el perfil 1 del panel es el primero de la web, aunque en la

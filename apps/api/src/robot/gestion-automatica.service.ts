@@ -112,6 +112,13 @@ function detalleDe(e: PedirTareaRobotEntrada | PedirTareaPcEntrada): string | nu
       return e.nombreWeb;
     case 'cerrar_dispositivos':
       return e.nombreWeb ?? 'sin perfil';
+    case 'llenar_perfiles':
+      return e.nombres?.some((x) => x)
+        ? e.nombres
+            .filter((x) => x)
+            .join(', ')
+            .slice(0, 120)
+        : 'hasta completar los del panel';
     default:
       return null;
   }
@@ -393,6 +400,7 @@ export class GestionAutomaticaService implements OnModuleInit {
     if ('nombre' in e) datos.nombre = e.nombre;
     if ('nombreWeb' in e && e.nombreWeb) datos.nombreWeb = e.nombreWeb;
     if (e.tipo === 'cortar_cliente') Object.assign(datos, await this.datosCorte(cuentaId, e));
+    if (e.tipo === 'llenar_perfiles' && e.nombres?.length) datos.nombres = e.nombres;
     // La tarea nace con sus datos cifrados: si la cola ya está corriendo, no la toma a medias.
     const id = randomUUID();
     await this.prisma.tareaRobot.create({
@@ -1148,6 +1156,7 @@ export class GestionAutomaticaService implements OnModuleInit {
     if ('nombre' in e) datos.nombre = e.nombre;
     if ('nombreWeb' in e && e.nombreWeb) datos.nombreWeb = e.nombreWeb;
     if (e.tipo === 'cortar_cliente') Object.assign(datos, await this.datosCorte(cuentaId, e));
+    if (e.tipo === 'llenar_perfiles' && e.nombres?.length) datos.nombres = e.nombres;
     const id = randomUUID();
     const t = await this.prisma.tareaRobot.create({
       data: {

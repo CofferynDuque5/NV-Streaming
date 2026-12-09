@@ -374,6 +374,11 @@ function FormAccion({
           : null;
       case 'borrar_perfil':
         return nombreWeb ? { tipo, nombreWeb } : null;
+      // Nombres opcionales, separados por coma (vacío: 2, 3, 4… según los que ya haya).
+      case 'llenar_perfiles': {
+        const nombres = nombre.split(',').map((x) => x.trim().slice(0, 30));
+        return nombres.some((x) => x) ? { tipo, nombres: nombres.slice(0, 10) } : { tipo };
+      }
       // Solo desde NV Cuentas (NV ACCESS).
       case 'cortar_cliente':
       case 'cerrar_dispositivos':
@@ -468,6 +473,23 @@ function FormAccion({
             value={nombre}
             onChange={(ev) => setNombre(ev.target.value)}
           />
+        </label>
+      )}
+
+      {tipo === 'llenar_perfiles' && (
+        <label className="grid gap-1 text-xs text-tinta-suave">
+          Nombres (opcional, separados por coma, en orden: perfil 1, 2, 3…)
+          <input
+            className={clasesEntrada}
+            maxLength={330}
+            placeholder="Vacío: 2, 3, 4… según los que ya haya"
+            value={nombre}
+            onChange={(ev) => setNombre(ev.target.value)}
+          />
+          <span className="text-tinta-tenue">
+            Crea perfiles hasta tener los {c.perfilesPanel.length} del panel, cada uno con el PIN
+            del perfil del panel con su número.
+          </span>
         </label>
       )}
 
