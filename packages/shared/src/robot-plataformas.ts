@@ -360,6 +360,8 @@ export interface CuentaRobotPublica {
     perfilId: string;
     numero: number;
     nombre: string;
+    /** Nombre que debe tener en la plataforma: el cliente asignado o «Perfil N». */
+    nombreWeb?: string;
     conPin: boolean;
     estado: string;
   }[];

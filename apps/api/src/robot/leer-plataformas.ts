@@ -96,23 +96,56 @@ export const nombreComparable = (s: string) =>
     .trim();
 
 /**
+ * Nombre que debe tener el perfil en la plataforma: el del cliente que lo usa o, si está
+ * libre, «Perfil N» con su número en el panel.
+ */
+export function nombreEnPlataforma(p: { numero: number; cliente?: string | null }): string {
+  const c = p.cliente?.replace(/\s+/g, ' ').trim();
+  return c ? c : `Perfil ${p.numero}`;
+}
+
+/** ¿El nombre de la web es el esperado? Vale el nombre completo o solo sus primeras palabras. */
+export function mismoNombre(esperado: string, web: string): boolean {
+  const e = nombreComparable(esperado);
+  const w = nombreComparable(web);
+  if (!w) return false;
+  if (e === w) return true;
+  return !/^perfil \d+$/.test(e) && `${e} `.startsWith(`${w} `);
+}
+
+/**
  * Compara, posición por posición, los perfiles del panel (por número) con los de la
- * web de la plataforma (en el orden en que aparecen).
+ * web de la plataforma (en el orden en que aparecen). Si el panel trae `nombreWeb` (el
+ * cliente asignado o «Perfil N»), ese es el nombre que debe tener en la web.
  */
 export function compararPerfiles(
-  panel: { perfilId: string; numero: number; nombre: string; conPin: boolean }[],
+  panel: {
+    perfilId: string;
+    numero: number;
+    nombre: string;
+    nombreWeb?: string;
+    conPin: boolean;
+  }[],
   web: PerfilWeb[],
 ): ComparacionPerfil[] {
   const ordenados = [...panel].sort((a, b) => a.numero - b.numero);
   const n = Math.max(ordenados.length, web.length);
   const r: ComparacionPerfil[] = [];
   for (let i = 0; i < n; i++) {
-    const p = ordenados[i] ?? null;
+    const o = ordenados[i] ?? null;
+    const p = o
+      ? {
+          perfilId: o.perfilId,
+          numero: o.numero,
+          nombre: o.nombreWeb ?? o.nombre,
+          conPin: o.conPin,
+        }
+      : null;
     const w = web[i] ?? null;
     let resultado: ComparacionPerfil['resultado'];
     if (p && !w) resultado = 'falta_en_web';
     else if (!p && w) resultado = 'sobra_en_web';
-    else if (nombreComparable(p!.nombre) !== nombreComparable(w!.nombre)) resultado = 'otro_nombre';
+    else if (!mismoNombre(p!.nombre, w!.nombre)) resultado = 'otro_nombre';
     else if (w!.conPin !== null && w!.conPin !== p!.conPin) resultado = 'pin_distinto';
     else resultado = 'igual';
     r.push({ posicion: i + 1, panel: p, web: w, resultado });
