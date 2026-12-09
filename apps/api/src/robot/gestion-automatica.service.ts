@@ -971,7 +971,10 @@ export class GestionAutomaticaService implements OnModuleInit {
     const t = await this.tareaDePc(pc, id);
     if (!t) return { ok: false };
     if ('error' in fin) {
-      if (fin.sesion) await this.guardarSesion(t.cuentaId, t.plataforma as PlataformaRobot, fin.sesion).catch(() => undefined);
+      if (fin.sesion)
+        await this.guardarSesion(t.cuentaId, t.plataforma as PlataformaRobot, fin.sesion).catch(
+          () => undefined,
+        );
       await this.fallo(t.id, t.cuentaId, {
         motivo: fin.error.motivo,
         mensaje: fin.error.mensaje,
