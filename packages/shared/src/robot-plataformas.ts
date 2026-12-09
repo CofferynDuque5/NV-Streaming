@@ -306,6 +306,8 @@ export interface LecturaPlataforma {
 }
 
 export interface InformeCuentaRobot {
+  /** Lo que «Revisar» corrigió en la web (o por qué no pudo). */
+  correcciones?: string[];
   correo: string | null;
   plan: string | null;
   facturadoPor: string | null;
@@ -430,6 +432,11 @@ export interface TareaPc {
    * web tenga otro nombre (el del cliente).
    */
   pines: { nombre: string; pin: string; numero?: number }[];
+  /**
+   * Perfiles que la cuenta debe tener en la plataforma, en orden: el cliente asignado o
+   * «Perfil N», con su PIN del panel (null si no tiene). «Revisar» corrige la web con esto.
+   */
+  perfiles?: { numero: number; nombre: string; pin: string | null }[];
   /** Lo que pulsaron personas otras veces, por paso. */
   aprendido: Record<string, string[]>;
 }
@@ -497,6 +504,8 @@ const lecturaSchema = z.object({
         )
         .max(20)
         .nullable(),
+      /** Lo que «Revisar» corrigió en la web (o por qué no pudo). */
+      correcciones: z.array(z.string().max(200)).max(30).optional(),
     })
     .optional(),
 });
