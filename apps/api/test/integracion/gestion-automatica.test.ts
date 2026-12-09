@@ -130,7 +130,8 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(JSON.stringify(vista.cuerpo)).not.toContain('disney1@');
     expect((await e.operador.get('/gestion-automatica/prime')).cuerpo.cuentas).toHaveLength(0);
     expect((await e.operador.get('/gestion-automatica/netflix')).cuerpo.cuentas).toHaveLength(0);
-    expect((await e.operador.get('/gestion-automatica/spotify')).estado).toBe(400);
+    expect((await e.operador.get('/gestion-automatica/spotify')).cuerpo.cuentas).toHaveLength(0);
+    expect((await e.operador.get('/gestion-automatica/hulu')).estado).toBe(400);
 
     const { llave } = await vincular(e.admin, 'PC de Nathan');
     expect((await e.operador.post('/gestion-automatica/disney/revisar', {})).estado).toBe(202);
@@ -157,7 +158,13 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(f2.ultimaRevision.lectura.situacion).toBe('pago_fallido');
     expect(f2.ultimaRevision.fechaAplicada).toBe(false);
     // Los perfiles del panel se llaman «Perfil 1», «Perfil 2»: no coinciden con Ana y Luis.
-    expect(f1.comparacion.map((x) => x.resultado)).toEqual(['otro_nombre', 'otro_nombre']);
+    // Se compara por nombre: Ana y Luis sobran en la web y faltan los dos del panel.
+    expect(f1.comparacion.map((x) => x.resultado)).toEqual([
+      'sobra_en_web',
+      'sobra_en_web',
+      'falta_en_web',
+      'falta_en_web',
+    ]);
 
     // Revisar otra vez la misma fecha no la vuelve a «aplicar».
     await e.operador.post('/gestion-automatica/disney/revisar', { cuentaIds: [e.alDia] });
@@ -218,7 +225,7 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     for (const cuerpo of pedidos) expect((await e.operador.post(url, cuerpo)).estado).toBe(202);
 
     // La PC recibe cada pedido en orden, con lo que tiene que poner en la plataforma.
-    const recibidas: { tipo: string; datos: object; pines: object[] }[] = [];
+    const recibidas: { tipo: string; datos: object; pines: object[]; perfiles: object[] }[] = [];
     for (let i = 0; i < pedidos.length; i++) {
       recibidas.push(
         (await hacer(llave, () => ({ perfiles: [{ nombre: 'Ana TV', conPin: true }] }))) as never,
@@ -228,6 +235,15 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(recibidas[0]!.datos).toEqual({ clave: 'Nueva-Disney-77' });
     expect(recibidas[3]!.datos).toMatchObject({ pin: '4321', nombreWeb: 'Ana TV' });
     // Ya con el PIN guardado, la PC lo recibe para entrar a ese perfil.
+    // Y los perfiles que debe tener la web: el asignado lleva el nombre del cliente.
+    expect(recibidas[4]!.perfiles).toContainEqual({
+      numero: perfiles[0]!.numero,
+      nombre: expect.not.stringMatching(/^Perfil \d+$/),
+      pin: '4321',
+    });
+    expect(recibidas[4]!.perfiles).toContainEqual(
+      expect.objectContaining({ nombre: `Perfil ${perfiles[1]!.numero}` }),
+    );
     expect(recibidas[4]!.pines).toEqual([
       { nombre: 'Ana TV', pin: '4321', numero: perfiles[0]!.numero },
     ]);
@@ -395,6 +411,7 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
         'correo',
         'datos',
         'id',
+        'perfiles',
         'pines',
         'plataforma',
         'sesion',
