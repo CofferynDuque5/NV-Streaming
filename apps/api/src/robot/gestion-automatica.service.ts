@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Prisma, PrismaClient, RobotPc, TareaRobot } from '@nv/db';
 import {
+  type CancelarPcEntrada,
   type CuentaListaPc,
   type CuentaPcPublica,
   type CuentaRobotPublica,
@@ -1146,8 +1147,66 @@ export class GestionAutomaticaService implements OnModuleInit {
         situacion: lectura?.situacion ?? null,
         revisadaEn: r ? iso(r.terminadaEn ?? r.creadoEn) : null,
         enCola: f.tareasRobot.length > 0,
+        tareaId: f.tareasRobot[0]?.id ?? null,
       };
     });
+  }
+
+  /**
+   * NV ACCESS cancela una tarea (en cola, o en curso: la PC lo ve y se detiene), o todas
+   * las que esperan en la cola (de esas cuentas o de esa plataforma, si se dicen).
+   */
+  async cancelarPc(pc: RobotPc, e: CancelarPcEntrada): Promise<{ canceladas: number }> {
+    if ('tareaId' in e) {
+      const t = await this.prisma.tareaRobot.findUnique({ where: { id: e.tareaId } });
+      if (!t) throw Errores.noEncontrado('La tarea');
+      const enCola = t.estado === 'en_cola';
+      if (!enCola && !EN_CURSO.includes(t.estado as EstadoTareaRobot)) return { canceladas: 0 };
+      const r = await this.prisma.tareaRobot.updateMany({
+        where: { id: t.id, estado: t.estado },
+        data: {
+          estado: 'cancelada',
+          mensaje: enCola ? 'Cancelada antes de empezar.' : 'Cancelada desde NV ACCESS.',
+          terminadaEn: new Date(),
+          ...(enCola ? {} : { datosCifrados: null }),
+        },
+      });
+      if (r.count) {
+        await this.auditoria.registrar({
+          actorId: null,
+          accion: 'robot.tarea_cancelada',
+          entidad: 'tarea_robot',
+          entidadId: t.id,
+          despues: { desde: `NV ACCESS («${pc.nombre}»)` },
+        });
+      }
+      return { canceladas: r.count };
+    }
+    const r = await this.prisma.tareaRobot.updateMany({
+      where: {
+        estado: 'en_cola',
+        ...(e.cuentaIds ? { cuentaId: { in: e.cuentaIds } } : {}),
+        ...(e.plataforma ? { plataforma: e.plataforma } : {}),
+      },
+      data: {
+        estado: 'cancelada',
+        mensaje: 'Cancelada antes de empezar.',
+        terminadaEn: new Date(),
+      },
+    });
+    if (r.count) {
+      await this.auditoria.registrar({
+        actorId: null,
+        accion: 'robot.tarea_cancelada',
+        entidad: 'tarea_robot',
+        despues: {
+          canceladas: r.count,
+          ...(e.plataforma ? { plataforma: e.plataforma } : {}),
+          desde: `NV ACCESS («${pc.nombre}»)`,
+        },
+      });
+    }
+    return { canceladas: r.count };
   }
 
   /**

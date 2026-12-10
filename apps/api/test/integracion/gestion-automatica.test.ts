@@ -750,6 +750,40 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(t.correo).toMatch(/@serviciosnat\.com$/);
   });
 
+  it('NV Cuentas: cancela una tarea o todas las que esperan en la cola', async () => {
+    const e = await escenario();
+    const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
+    expect((await pc('POST', '/cancelar', null, { todas: true })).estado).toBe(401);
+    expect((await pc('POST', '/cancelar', nuevo.llave, {})).estado).toBe(400);
+    await pc('POST', '/revisar', nuevo.llave, { cuentaIds: [e.alDia, e.fallida] });
+    const l = await pc('GET', '/lista?plataforma=disney', nuevo.llave);
+    const uno = l.cuerpo.cuentas.find((c: { cuentaId: string }) => c.cuentaId === e.alDia);
+    expect(uno.tareaId).toEqual(expect.any(String));
+    // Una sola.
+    const c1 = await pc('POST', '/cancelar', nuevo.llave, { tareaId: uno.tareaId });
+    expect(c1.estado, JSON.stringify(c1.cuerpo)).toBe(200);
+    expect(c1.cuerpo).toEqual({ canceladas: 1 });
+    expect((await pc('POST', '/cancelar', nuevo.llave, { tareaId: uno.tareaId })).cuerpo).toEqual({
+      canceladas: 0,
+    });
+    const visto = await pc('GET', `/tareas/${uno.tareaId}`, nuevo.llave);
+    expect(visto.cuerpo.tarea.estado).toBe('cancelada');
+    // Todas las de la cola (de otra plataforma no toca nada).
+    expect(
+      (await pc('POST', '/cancelar', nuevo.llave, { todas: true, plataforma: 'spotify' })).cuerpo,
+    ).toEqual({ canceladas: 0 });
+    expect((await pc('POST', '/cancelar', nuevo.llave, { todas: true })).cuerpo).toEqual({
+      canceladas: 1,
+    });
+    expect((await pc('POST', '/tomar', nuevo.llave)).cuerpo).toEqual({ tarea: null });
+    const despues = await pc('GET', '/lista?plataforma=disney', nuevo.llave);
+    expect(
+      despues.cuerpo.cuentas.every(
+        (c: { enCola: boolean; tareaId: null }) => !c.enCola && !c.tareaId,
+      ),
+    ).toBe(true);
+  });
+
   it('NV Cuentas: cortar cliente pone PIN nuevo y «Perfil N» en el panel; la revisión trae el análisis y pone fecha, pago, plan y país', async () => {
     const e = await escenario();
     const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
