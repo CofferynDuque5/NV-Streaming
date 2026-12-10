@@ -332,6 +332,35 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect((await pc('POST', '/tomar', llave)).cuerpo).toEqual({ tarea: null });
   });
 
+  it('cancela de una vez todas las tareas en cola de la plataforma', async () => {
+    const e = await escenario();
+    const { llave } = await vincular(e.admin, 'PC de Nathan');
+    const url = `/gestion-automatica/disney/cuentas/${e.alDia}/tareas`;
+    await e.operador.post(url, { tipo: 'cerrar_sesiones' });
+    // Esta ya la está haciendo la PC: no se toca.
+    const enPc = (await pc('POST', '/tomar', llave)).cuerpo.tarea;
+    await e.operador.post(url, { tipo: 'cambiar_clave', clave: 'Nueva-Disney-77' });
+    await e.operador.post('/gestion-automatica/disney/revisar', {});
+    const enCola = await ctx.prisma.tareaRobot.count({ where: { estado: 'en_cola' } });
+    expect(enCola).toBeGreaterThanOrEqual(2);
+
+    const ruta = '/gestion-automatica/disney/cancelar-cola';
+    expect((await e.ventas.post(ruta)).estado).toBe(403);
+    // Otra plataforma no toca las de Disney+.
+    expect(
+      (await e.operador.post('/gestion-automatica/prime/cancelar-cola')).cuerpo.canceladas,
+    ).toBe(0);
+    const r = await e.operador.post(ruta);
+    expect(r.estado).toBe(200);
+    expect(r.cuerpo.canceladas).toBe(enCola);
+    expect(await ctx.prisma.tareaRobot.count({ where: { estado: 'en_cola' } })).toBe(0);
+    const canceladas = await ctx.prisma.tareaRobot.findMany({ where: { estado: 'cancelada' } });
+    expect(canceladas).toHaveLength(enCola);
+    expect(canceladas.every((t) => t.datosCifrados === null)).toBe(true);
+    expect((await pc('GET', `/tareas/${enPc.id}/estado`, llave)).cuerpo).toEqual({ sigue: true });
+    expect(await ctx.prisma.auditoria.count({ where: { accion: 'robot.cola_cancelada' } })).toBe(1);
+  });
+
   it('muestra lo aprendido y deja olvidarlo (solo con permiso)', async () => {
     const e = await escenario();
     const a = await ctx.prisma.aprendizajeRobot.create({

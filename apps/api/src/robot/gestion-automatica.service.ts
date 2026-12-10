@@ -428,6 +428,32 @@ export class GestionAutomaticaService implements OnModuleInit {
     return this.listar(plataforma);
   }
 
+  /**
+   * Cancela de una vez todas las tareas en cola de la plataforma (las que ninguna PC tomó).
+   * Las que ya está haciendo una PC siguen; se cancelan una por una.
+   */
+  async cancelarCola(auth: ContextoAuth, plataforma: PlataformaRobot, cliente: InfoCliente) {
+    const r = await this.prisma.tareaRobot.updateMany({
+      where: { plataforma, estado: 'en_cola' },
+      data: {
+        estado: 'cancelada',
+        mensaje: 'Cancelada antes de empezar.',
+        terminadaEn: new Date(),
+        datosCifrados: null,
+      },
+    });
+    if (r.count > 0) {
+      await this.auditoria.registrar({
+        actorId: auth.usuario.id,
+        accion: 'robot.cola_cancelada',
+        entidad: 'tarea_robot',
+        despues: { plataforma, canceladas: r.count },
+        cliente,
+      });
+    }
+    return { canceladas: r.count, lista: await this.listar(plataforma) };
+  }
+
   /** Cancela una tarea en espera, o la que está esperando ayuda. */
   async cancelar(auth: ContextoAuth, tareaId: string, cliente: InfoCliente) {
     const t = await this.prisma.tareaRobot.findUnique({ where: { id: tareaId } });
