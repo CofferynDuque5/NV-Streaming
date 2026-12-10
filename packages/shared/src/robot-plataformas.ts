@@ -240,7 +240,25 @@ export interface CuentaListaPc {
   revisadaEn: string | null;
   /** Ya tiene una revisión en espera o en curso. */
   enCola: boolean;
+  /** Esa revisión pendiente (para cancelarla), o null. */
+  tareaId: string | null;
 }
+
+/**
+ * NV ACCESS cancela: una tarea (en cola o en curso), o todas las que están en cola
+ * (de esas cuentas, o de esa plataforma, o todas).
+ */
+export const cancelarPcSchema = z.union([
+  z.object({ tareaId: uuidSchema }).strict(),
+  z
+    .object({
+      todas: z.literal(true),
+      cuentaIds: z.array(uuidSchema).max(500).optional(),
+      plataforma: plataformaRobotSchema.optional(),
+    })
+    .strict(),
+]);
+export type CancelarPcEntrada = z.infer<typeof cancelarPcSchema>;
 
 /** NV ACCESS pone a revisar varias cuentas (las hace la PC una por una). */
 export const revisarCuentasPcSchema = z.object({

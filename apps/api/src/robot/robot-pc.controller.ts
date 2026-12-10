@@ -15,6 +15,7 @@ import {
 import { ApiExcludeController } from '@nestjs/swagger';
 import {
   aprenderPcSchema,
+  cancelarPcSchema,
   ayudaPcSchema,
   buscarCuentaPcSchema,
   pedirTareaPcSchema,
@@ -181,6 +182,17 @@ export class RobotPcController {
     @Body(validar(revisarCuentasPcSchema)) cuerpo: z.output<typeof revisarCuentasPcSchema>,
   ) {
     return this.gestion.revisarPc(await this.pc(h[LLAVE_PC]), cuerpo.cuentaIds);
+  }
+
+  /** Cancela una tarea, o todas las que esperan en la cola. */
+  @Post('cancelar')
+  @HttpCode(200)
+  @Header('Cache-Control', SIN_CACHE)
+  async cancelar(
+    @Headers_() h: Record<string, string | string[] | undefined>,
+    @Body(validar(cancelarPcSchema)) cuerpo: z.output<typeof cancelarPcSchema>,
+  ) {
+    return this.gestion.cancelarPc(await this.pc(h[LLAVE_PC]), cuerpo);
   }
 
   /** Pone la fecha de renovación de la cuenta (la persona lo pidió con un botón). */
