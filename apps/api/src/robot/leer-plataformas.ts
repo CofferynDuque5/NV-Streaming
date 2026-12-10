@@ -209,6 +209,37 @@ export function codigoDelCorreo(asunto: string, texto: string): string | null {
   return solo ?? null;
 }
 
+const PALABRAS_CLAVE = [
+  'Faster',
+  'Rocket',
+  'Planeta',
+  'Cometa',
+  'Halcon',
+  'Jaguar',
+  'Trueno',
+  'Volcan',
+  'Galaxia',
+  'Bosque',
+  'Sonido',
+  'Estrella',
+  'Cobalto',
+  'Pirata',
+  'Delfin',
+  'Condor',
+  'Tornado',
+  'Ritmo',
+];
+
+/**
+ * Clave para el corte de Spotify, como la pide Nathan: una palabra, 5 números y @ o $
+ * (p. ej. «Faster20932@»). Cumple lo de Spotify: 10+ caracteres, una letra y un número o símbolo.
+ */
+export function claveCorte(azar: (n: number) => number): string {
+  const palabra = PALABRAS_CLAVE[azar(PALABRAS_CLAVE.length)]!;
+  const numeros = String(10_000 + azar(90_000));
+  return `${palabra}${numeros}${azar(2) ? '@' : '$'}`;
+}
+
 /** Clave segura para cambiar la de la plataforma: letras, números y un símbolo, sin confusas. */
 export function claveNueva(azar: (n: number) => number): string {
   const letras = 'abcdefghjkmnpqrstuvwxyz';

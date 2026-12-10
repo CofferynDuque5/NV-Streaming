@@ -191,3 +191,39 @@ describe('clave nueva', () => {
     }
   });
 });
+
+describe('corte de Spotify', () => {
+  it('la clave es una palabra, 5 números y @ o $', async () => {
+    const { claveCorte } = await import('../../src/robot/leer-plataformas.js');
+    for (let i = 0; i < 50; i++) {
+      const c = claveCorte((n) => Math.floor(Math.random() * n));
+      expect(c).toMatch(/^[A-Z][a-z]+\d{5}[@$]$/);
+      expect(c.length).toBeGreaterThanOrEqual(10);
+    }
+  });
+  it('solo da el enlace password-reset/complete de un correo de Spotify', async () => {
+    const { enlaceRestablecerSpotify } =
+      await import('../../src/robot/gestion-automatica.service.js');
+    const html =
+      '<a href="https://www.spotify.com/es/legal/privacy-policy/">Privacidad</a>' +
+      '<a href="https://accounts.spotify.com/es-419/password-reset/complete?flow_ctx=abc&amp;utm=x">RESTABLECER CONTRASEÑA</a>';
+    expect(enlaceRestablecerSpotify('Spotify <no-reply@spotify.com>', html, null)).toBe(
+      'https://accounts.spotify.com/es-419/password-reset/complete?flow_ctx=abc&utm=x',
+    );
+    expect(enlaceRestablecerSpotify('Netflix <info@netflix.com>', html, null)).toBeNull();
+    expect(
+      enlaceRestablecerSpotify(
+        'Spotify',
+        null,
+        'Pega https://accounts.spotify.com/password-reset/complete?x=1 en tu navegador',
+      ),
+    ).toBe('https://accounts.spotify.com/password-reset/complete?x=1');
+    expect(
+      enlaceRestablecerSpotify(
+        'Spotify',
+        '<a href="https://evil.com/password-reset/complete">x</a>',
+        null,
+      ),
+    ).toBeNull();
+  });
+});

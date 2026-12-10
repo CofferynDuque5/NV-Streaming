@@ -161,6 +161,8 @@ export const pedirTareaRobotSchema = z.discriminatedUnion('tipo', [
   /**
    * Cliente que no renovó (lo hace NV ACCESS): PIN nuevo (sin PIN, el servidor inventa
    * uno), se cierran sus dispositivos y el perfil pasa a llamarse «Perfil N».
+   * En Spotify: el robot restablece la contraseña con el enlace del correo (clave nueva
+   * inventada por el servidor) y, si sale bien, el panel corta al cliente con esa clave.
    */
   z.object({
     tipo: z.literal('cortar_cliente'),
