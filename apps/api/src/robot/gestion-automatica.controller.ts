@@ -77,22 +77,6 @@ export class GestionAutomaticaController {
     return this.gestion.quitarPc(auth, id, cliente);
   }
 
-  /** Cuántas tareas quedan pendientes, por plataforma. */
-  @Get('pendientes')
-  @Header('Cache-Control', SIN_CACHE)
-  @RequierePermiso('cuentas.gestionar')
-  pendientes() {
-    return this.gestion.pendientes();
-  }
-
-  /** Cancela todas las tareas pendientes (en cola o en curso) de todas las plataformas. */
-  @Post('pendientes/cancelar')
-  @HttpCode(200)
-  @RequierePermiso('cuentas.gestionar')
-  cancelarPendientes(@Auth() auth: ContextoAuth, @Cliente() cliente: InfoCliente) {
-    return this.gestion.cancelarPendientes(auth, cliente);
-  }
-
   @Post('tareas/:id/cancelar')
   @HttpCode(200)
   @RequierePermiso('cuentas.gestionar')

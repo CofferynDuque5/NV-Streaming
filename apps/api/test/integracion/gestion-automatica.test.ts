@@ -361,21 +361,12 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(await ctx.prisma.auditoria.count({ where: { accion: 'robot.cola_cancelada' } })).toBe(1);
   });
 
-  it('Automatizaciones: cuenta y cancela todo lo pendiente; apagada, NV ACCESS no recibe tareas', async () => {
+  it('Automatizaciones: apagada, NV ACCESS no recibe tareas ni se pueden pedir nuevas', async () => {
     const e = await escenario();
     const { llave } = await vincular(e.admin, 'PC de Nathan');
     const url = `/gestion-automatica/disney/cuentas/${e.alDia}/tareas`;
     await e.operador.post(url, { tipo: 'cerrar_sesiones' });
-    const enPc = (await pc('POST', '/tomar', llave)).cuerpo.tarea;
-    await e.operador.post('/gestion-automatica/disney/revisar', {});
-    const total = await ctx.prisma.tareaRobot.count();
-    expect(total).toBeGreaterThanOrEqual(2);
 
-    expect((await e.ventas.get('/gestion-automatica/pendientes')).estado).toBe(403);
-    const p = await e.operador.get('/gestion-automatica/pendientes');
-    expect(p.cuerpo).toEqual({ total, porPlataforma: { disney: total } });
-
-    // Apagada: /tomar no da nada y no se pueden pedir tareas nuevas.
     await ctx.prisma.automatizacion.upsert({
       where: { tipo: 'gestion_automatica' },
       create: { tipo: 'gestion_automatica', activa: false },
@@ -385,26 +376,16 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     const r = await e.operador.post(url, { tipo: 'revisar' });
     expect(r.estado).toBe(409);
     expect(r.cuerpo.error.codigo).toBe('GESTION_APAGADA');
+    // La llave sigue sirviendo (la PC se ve conectada).
+    expect((await pc('GET', '/yo', llave)).cuerpo).toEqual({ nombre: 'PC de Nathan' });
 
-    // Cancelar todo: lo en cola y lo que hacía la PC.
-    expect((await e.ventas.post('/gestion-automatica/pendientes/cancelar')).estado).toBe(403);
-    const c = await e.operador.post('/gestion-automatica/pendientes/cancelar');
-    expect(c.estado).toBe(200);
-    expect(c.cuerpo).toEqual({ canceladas: total, total: 0, porPlataforma: {} });
-    expect((await pc('GET', `/tareas/${enPc.id}/estado`, llave)).cuerpo).toEqual({ sigue: false });
-    const filas = await ctx.prisma.tareaRobot.findMany();
-    expect(filas.every((t) => t.estado === 'cancelada' && t.datosCifrados === null)).toBe(true);
-    expect(
-      await ctx.prisma.auditoria.count({ where: { accion: 'robot.pendientes_cancelados' } }),
-    ).toBe(1);
-
-    // Encendida otra vez, todo vuelve a funcionar.
+    // Encendida otra vez, la PC recibe lo que esperaba en cola.
     await ctx.prisma.automatizacion.update({
       where: { tipo: 'gestion_automatica' },
       data: { activa: true },
     });
+    expect((await pc('POST', '/tomar', llave)).cuerpo.tarea.tipo).toBe('cerrar_sesiones');
     expect((await e.operador.post(url, { tipo: 'revisar' })).estado).toBe(202);
-    expect((await pc('POST', '/tomar', llave)).cuerpo.tarea).not.toBeNull();
   });
 
   it('muestra lo aprendido y deja olvidarlo (solo con permiso)', async () => {

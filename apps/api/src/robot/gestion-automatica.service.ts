@@ -475,44 +475,6 @@ export class GestionAutomaticaService implements OnModuleInit {
     return { canceladas: r.count, lista: await this.listar(plataforma) };
   }
 
-  /** Tareas pendientes (en cola o en curso) por plataforma, para «Conexión con NV ACCESS». */
-  async pendientes(): Promise<{ total: number; porPlataforma: Record<string, number> }> {
-    const filas = await this.prisma.tareaRobot.groupBy({
-      by: ['plataforma'],
-      where: { estado: { in: ['en_cola', ...EN_CURSO] } },
-      _count: { _all: true },
-    });
-    const porPlataforma: Record<string, number> = {};
-    for (const f of filas) porPlataforma[f.plataforma] = f._count._all;
-    return { total: filas.reduce((n, f) => n + f._count._all, 0), porPlataforma };
-  }
-
-  /**
-   * Cancela todas las tareas pendientes de todas las plataformas: las en cola y las que
-   * una PC estaba haciendo (la PC lo ve en /estado y lo que avise después ya no cuenta).
-   */
-  async cancelarPendientes(auth: ContextoAuth, cliente: InfoCliente) {
-    const r = await this.prisma.tareaRobot.updateMany({
-      where: { estado: { in: ['en_cola', ...EN_CURSO] } },
-      data: {
-        estado: 'cancelada',
-        mensaje: 'Cancelada desde el panel.',
-        terminadaEn: new Date(),
-        datosCifrados: null,
-      },
-    });
-    if (r.count > 0) {
-      await this.auditoria.registrar({
-        actorId: auth.usuario.id,
-        accion: 'robot.pendientes_cancelados',
-        entidad: 'tarea_robot',
-        despues: { canceladas: r.count },
-        cliente,
-      });
-    }
-    return { canceladas: r.count, ...(await this.pendientes()) };
-  }
-
   /** Cancela una tarea en espera, o la que está esperando ayuda. */
   async cancelar(auth: ContextoAuth, tareaId: string, cliente: InfoCliente) {
     const t = await this.prisma.tareaRobot.findUnique({ where: { id: tareaId } });
