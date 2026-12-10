@@ -421,12 +421,13 @@ export class GestionAutomaticaService implements OnModuleInit {
     if (e.tipo === 'crear_perfil' && e.pin) datos.pin = e.pin;
     if ('nombre' in e) datos.nombre = e.nombre;
     if ('nombreWeb' in e && e.nombreWeb) datos.nombreWeb = e.nombreWeb;
-    if (e.tipo === 'cortar_cliente')
-      Object.assign(datos, await this.datosCorte(cuentaId, e, plataforma));
     if (e.tipo === 'activar_tv')
       Object.assign(datos, { codigo: e.codigo, ...(e.cliente ? { cliente: e.cliente } : {}) });
     // La tarea nace con sus datos cifrados: si la cola ya está corriendo, no la toma a medias.
     const id = randomUUID();
+    // Va al final: en Spotify, el corte del panel se hace aquí mismo.
+    if (e.tipo === 'cortar_cliente')
+      Object.assign(datos, await this.datosCorte(cuentaId, e, plataforma, id));
     await this.prisma.tareaRobot.create({
       data: {
         id,
@@ -575,11 +576,20 @@ export class GestionAutomaticaService implements OnModuleInit {
     cuentaId: string,
     e: { motivo: string; mensaje: string; diagnostico: DiagnosticoRobot | null },
   ) {
+    const t = await this.prisma.tareaRobot.findUnique({
+      where: { id: tareaId },
+      select: { tipo: true, plataforma: true },
+    });
+    // Corte de Spotify: el panel ya cortó y guardó la clave; Spotify todavía no la tiene.
+    const mensaje =
+      t?.tipo === 'cortar_cliente' && t.plataforma === 'spotify'
+        ? `Spotify aún no tiene la clave nueva (el cliente ya está cortado en NV Streaming y la clave quedó guardada). Pide otra vez «Cortar cliente» en ese cupo para reintentar con la misma. ${e.mensaje}`
+        : e.mensaje;
     await this.prisma.tareaRobot.update({
       where: { id: tareaId },
       data: {
         estado: e.motivo === 'CANCELADA' ? 'cancelada' : 'error',
-        mensaje: e.mensaje.slice(0, 300),
+        mensaje: mensaje.slice(0, 300),
         diagnostico: (e.diagnostico ?? undefined) as Prisma.InputJsonValue | undefined,
         terminadaEn: new Date(),
         // La clave o el PIN pedidos ya no hacen falta.
@@ -1103,16 +1113,9 @@ export class GestionAutomaticaService implements OnModuleInit {
     }
     const corteSpotify = tipo === 'cortar_cliente' && t.plataforma === 'spotify';
     if (corteSpotify) {
-      if (!s.datos.clave) return { ok: false };
-      const porque = await this.cortarEnPanel(t, s.datos.clave);
-      if (porque) {
-        // Spotify ya tiene la clave nueva: el panel la guarda igual aunque no haya corte.
-        resultado.claveNueva = s.datos.clave;
-        resultado.mensaje = `Spotify ya tiene la contraseña nueva y el panel la guardó, pero no cortó al cliente: ${porque}`;
-      } else {
-        resultado.mensaje =
-          'Spotify tiene la contraseña nueva y el cliente quedó cortado en NV Streaming (cupo libre, clave nueva guardada).';
-      }
+      // El panel ya cortó al pedirlo y guardó la clave: aquí solo se confirma.
+      resultado.mensaje =
+        'Spotify ya tiene la contraseña nueva, la misma que guardó NV Streaming al cortar al cliente.';
     }
     if (
       tipo === 'crear_perfil' ||
@@ -1396,8 +1399,9 @@ export class GestionAutomaticaService implements OnModuleInit {
     cuentaId: string,
     e: { perfilId: string; pin?: string },
     plataforma: PlataformaRobot,
+    tareaId: string,
   ): Promise<{ pin: string; nombre: string } | { clave: string }> {
-    if (plataforma === 'spotify') return this.datosCorteSpotify(cuentaId, e.perfilId);
+    if (plataforma === 'spotify') return this.datosCorteSpotify(cuentaId, e.perfilId, tareaId);
     const p = await this.prisma.perfilCuenta.findFirst({
       where: { id: e.perfilId, cuentaId },
       select: { id: true, numero: true, pinCifrado: true },
@@ -1410,19 +1414,23 @@ export class GestionAutomaticaService implements OnModuleInit {
   }
 
   /**
-   * Corte de Spotify (lo hace NV ACCESS): Spotify manda el enlace para restablecer la
-   * contraseña, el robot lo abre desde el buzón y pone una clave nueva; cuando lo confirma,
-   * el servidor corta al cliente en el panel con esa clave («Nueva contraseña»).
-   * Se comprueba antes de pedirlo que el cupo tiene un cliente vencido, para no cambiar la
-   * clave de Spotify y luego no poder cortarlo.
+   * Corte de Spotify (como pide Nathan): PRIMERO el panel corta al cliente con «Nueva
+   * contraseña» (cupo libre, suscripción suspendida, la clave queda cifrada en la cuenta) y
+   * DESPUÉS NV ACCESS pone esa misma clave en Spotify con el enlace de restablecer.
+   * Así la clave nunca se pierde: si el robot falla, está en la cuenta y, al pedir otra vez
+   * «Cortar cliente» en ese cupo, el robot vuelve a intentar con la misma.
    */
-  private async datosCorteSpotify(cuentaId: string, perfilId: string): Promise<{ clave: string }> {
+  private async datosCorteSpotify(
+    cuentaId: string,
+    perfilId: string,
+    tareaId: string,
+  ): Promise<{ clave: string }> {
     const p = await this.prisma.perfilCuenta.findFirst({
       where: { id: perfilId, cuentaId },
       select: {
         numero: true,
         usuarioMiembroCifrado: true,
-        cuenta: { select: { modo: true } },
+        cuenta: { select: { modo: true, claveCifrada: true } },
         suscripcion: { select: { venceEn: true, estado: true } },
       },
     });
@@ -1436,6 +1444,17 @@ export class GestionAutomaticaService implements OnModuleInit {
       );
     }
     if (!p.suscripcion) {
+      // ¿Reintento? El panel ya cortó y el robot no llegó a ponerla en Spotify.
+      const ultimo = await this.prisma.tareaRobot.findFirst({
+        where: { cuentaId, perfilId, plataforma: 'spotify', tipo: 'cortar_cliente' },
+        orderBy: { creadoEn: 'desc' },
+        select: { estado: true },
+      });
+      if (ultimo && (ultimo.estado === 'error' || ultimo.estado === 'cancelada')) {
+        return {
+          clave: this.cifrador.descifrar(p.cuenta.claveCifrada, contextoClave(cuentaId)),
+        };
+      }
       throw new ErrorApp(409, 'SIN_CLIENTE', 'Ese cupo no tiene ningún cliente para cortar.');
     }
     if (!p.suscripcion.venceEn || p.suscripcion.venceEn >= inicioDiaCaracas(new Date(), 1)) {
@@ -1445,15 +1464,20 @@ export class GestionAutomaticaService implements OnModuleInit {
         'Ese cliente todavía no vence. Si lo quieres cortar antes, hazlo desde Cobros con el motivo.',
       );
     }
-    return { clave: claveCorte((n) => randomInt(n)) };
+    const clave = claveCorte((n) => randomInt(n));
+    const porque = await this.cortarEnPanel({ id: tareaId, cuentaId, perfilId }, clave);
+    if (porque) throw new ErrorApp(409, 'CORTE_PANEL', `No se pudo cortar en el panel: ${porque}`);
+    return { clave };
   }
 
   /**
-   * Después de que Spotify aceptó la clave nueva: el corte del panel con «Nueva contraseña»
-   * (cupo libre, suscripción suspendida, la cuenta guarda la clave y avisa a los demás).
-   * Devuelve null si se cortó, o por qué no (entonces solo se guarda la clave en la cuenta).
+   * El corte del panel con «Nueva contraseña» (cupo libre, suscripción suspendida, la cuenta
+   * guarda la clave y avisa a los demás). Devuelve null si se cortó, o por qué no.
    */
-  private async cortarEnPanel(t: TareaRobot, clave: string): Promise<string | null> {
+  private async cortarEnPanel(
+    t: Pick<TareaRobot, 'id' | 'cuentaId' | 'perfilId'>,
+    clave: string,
+  ): Promise<string | null> {
     const p = t.perfilId
       ? await this.prisma.perfilCuenta.findFirst({
           where: { id: t.perfilId, cuentaId: t.cuentaId },
@@ -1537,11 +1561,12 @@ export class GestionAutomaticaService implements OnModuleInit {
     if (e.tipo === 'crear_perfil' && (e.pin || pinPanel)) datos.pin = e.pin ?? pinPanel!;
     if ('nombre' in e) datos.nombre = e.nombre;
     if ('nombreWeb' in e && e.nombreWeb) datos.nombreWeb = e.nombreWeb;
-    if (e.tipo === 'cortar_cliente')
-      Object.assign(datos, await this.datosCorte(cuentaId, e, plataforma));
     if (e.tipo === 'activar_tv')
       Object.assign(datos, { codigo: e.codigo, ...(e.cliente ? { cliente: e.cliente } : {}) });
     const id = randomUUID();
+    // Va al final: en Spotify, el corte del panel se hace aquí mismo.
+    if (e.tipo === 'cortar_cliente')
+      Object.assign(datos, await this.datosCorte(cuentaId, e, plataforma, id));
     const t = await this.prisma.tareaRobot.create({
       data: {
         id,
