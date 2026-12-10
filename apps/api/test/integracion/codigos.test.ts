@@ -507,7 +507,11 @@ describe('conector con el panel de ikercuentas', () => {
       where: { accion: { startsWith: 'codigo_proveedor' } },
     });
     expect(auditoria.length).toBeGreaterThan(0);
-    expect(JSON.stringify(auditoria)).not.toContain('5090');
+    // Sin identificadores al azar ni fechas (un UUID puede traer «5090» por casualidad).
+    const sinAzar = JSON.stringify(
+      auditoria.map((a) => ({ accion: a.accion, antes: a.antes, despues: a.despues })),
+    ).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '');
+    expect(sinAzar).not.toContain('5090');
 
     // Si se desactiva el conector, el cliente deja de ver los botones.
     await e.admin.put('/codigos/conector', { ...datos, usuario: '', clave: '', activo: false });
