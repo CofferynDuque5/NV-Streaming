@@ -142,6 +142,25 @@ export class GestionAutomaticaService implements OnModuleInit {
     @Inject(CuentasService) private readonly cuentas: CuentasService,
   ) {}
 
+  /** «Gestión automática» apagada en Automatizaciones: NV ACCESS no recibe ni pide tareas. */
+  private async apagada(): Promise<boolean> {
+    const fila = await this.prisma.automatizacion.findUnique({
+      where: { tipo: 'gestion_automatica' },
+      select: { activa: true },
+    });
+    return fila ? !fila.activa : false;
+  }
+
+  private async exigirEncendida() {
+    if (await this.apagada()) {
+      throw new ErrorApp(
+        409,
+        'GESTION_APAGADA',
+        'La Gestión automática está apagada. Enciéndela en Automatizaciones.',
+      );
+    }
+  }
+
   /**
    * Las tareas que el robot del servidor (que ya no existe) dejó a medias quedan con
    * aviso. Las de una PC siguen: la PC no se reinició. Las en cola esperan a una PC.
@@ -326,6 +345,7 @@ export class GestionAutomaticaService implements OnModuleInit {
     e: RevisarPlataformaEntrada,
     cliente: InfoCliente,
   ) {
+    await this.exigirEncendida();
     const todas = await this.prisma.cuentaServicio.findMany({
       where: {
         servicio: filtroServicio(plataforma),
@@ -369,6 +389,7 @@ export class GestionAutomaticaService implements OnModuleInit {
     e: PedirTareaRobotEntrada,
     cliente: InfoCliente,
   ) {
+    await this.exigirEncendida();
     await this.cuentaDe(plataforma, cuentaId);
     const perfilId = 'perfilId' in e && e.perfilId ? e.perfilId : null;
     if (perfilId) {
@@ -452,6 +473,44 @@ export class GestionAutomaticaService implements OnModuleInit {
       });
     }
     return { canceladas: r.count, lista: await this.listar(plataforma) };
+  }
+
+  /** Tareas pendientes (en cola o en curso) por plataforma, para «Conexión con NV ACCESS». */
+  async pendientes(): Promise<{ total: number; porPlataforma: Record<string, number> }> {
+    const filas = await this.prisma.tareaRobot.groupBy({
+      by: ['plataforma'],
+      where: { estado: { in: ['en_cola', ...EN_CURSO] } },
+      _count: { _all: true },
+    });
+    const porPlataforma: Record<string, number> = {};
+    for (const f of filas) porPlataforma[f.plataforma] = f._count._all;
+    return { total: filas.reduce((n, f) => n + f._count._all, 0), porPlataforma };
+  }
+
+  /**
+   * Cancela todas las tareas pendientes de todas las plataformas: las en cola y las que
+   * una PC estaba haciendo (la PC lo ve en /estado y lo que avise después ya no cuenta).
+   */
+  async cancelarPendientes(auth: ContextoAuth, cliente: InfoCliente) {
+    const r = await this.prisma.tareaRobot.updateMany({
+      where: { estado: { in: ['en_cola', ...EN_CURSO] } },
+      data: {
+        estado: 'cancelada',
+        mensaje: 'Cancelada desde el panel.',
+        terminadaEn: new Date(),
+        datosCifrados: null,
+      },
+    });
+    if (r.count > 0) {
+      await this.auditoria.registrar({
+        actorId: auth.usuario.id,
+        accion: 'robot.pendientes_cancelados',
+        entidad: 'tarea_robot',
+        despues: { canceladas: r.count },
+        cliente,
+      });
+    }
+    return { canceladas: r.count, ...(await this.pendientes()) };
   }
 
   /** Cancela una tarea en espera, o la que está esperando ayuda. */
@@ -822,6 +881,8 @@ export class GestionAutomaticaService implements OnModuleInit {
    * Si esta PC tenía una a medias, es que se cerró: esa queda con aviso.
    */
   async tomarPc(pc: RobotPc): Promise<TareaPc | null> {
+    // Apagada: la PC no recibe nada (lo que esté en cola espera).
+    if (await this.apagada()) return null;
     const viejas = await this.prisma.tareaRobot.findMany({
       where: { robotPcId: pc.id, estado: { in: EN_CURSO } },
       select: { id: true, cuentaId: true },
@@ -1243,6 +1304,7 @@ export class GestionAutomaticaService implements OnModuleInit {
     pc: RobotPc,
     cuentaIds: string[],
   ): Promise<{ pedidas: number; yaEnCola: number }> {
+    await this.exigirEncendida();
     const unicas = [...new Set(cuentaIds)];
     const filas = await this.prisma.cuentaServicio.findMany({
       where: { id: { in: unicas }, estado: { not: 'retirada' } },
@@ -1313,6 +1375,7 @@ export class GestionAutomaticaService implements OnModuleInit {
 
   /** NV ACCESS pide una tarea para una cuenta del panel. Queda en la cola como las del panel. */
   async pedirPc(pc: RobotPc, cuentaId: string, e: PedirTareaPcEntrada): Promise<TareaRobotPublica> {
+    await this.exigirEncendida();
     const c = await this.prisma.cuentaServicio.findFirst({
       where: { id: cuentaId, estado: { not: 'retirada' } },
       select: { id: true, servicio: { select: { nombre: true } } },

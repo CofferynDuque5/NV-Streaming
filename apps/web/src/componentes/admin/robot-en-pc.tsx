@@ -3,8 +3,6 @@
 import {
   NOMBRE_PROGRAMA_PC,
   type PcVinculada,
-  PLATAFORMAS_NV_ROBOT,
-  type PlataformaRobot,
   PROGRAMAS_PC,
   type ProgramaPc,
   type RobotPcPublico,
@@ -79,8 +77,6 @@ const hace = (iso: string | null) => {
   return h < 48 ? `vista hace ${h} h` : `vista hace ${Math.round(h / 24)} días`;
 };
 
-const nvRobotSabe = (p: PlataformaRobot) => (PLATAFORMAS_NV_ROBOT as readonly string[]).includes(p);
-
 /**
  * «Robot en tu PC»: el programa de una PC vinculada (NV ACCESS, o el NV Robot de antes)
  * hace las tareas en el Chrome de esa PC, con su internet. Aquí se crea y se quita su llave.
@@ -88,12 +84,10 @@ const nvRobotSabe = (p: PlataformaRobot) => (PLATAFORMAS_NV_ROBOT as readonly st
 export function RobotEnPc({
   pcs,
   puedeVincular,
-  plataforma,
 }: {
   pcs: RobotPcPublico[];
   /** Vincular pide permiso para ver claves (la PC recibe las claves de las cuentas). */
   puedeVincular: boolean;
-  plataforma: PlataformaRobot;
 }) {
   const { ejecutar, cargando, error, campos } = useAccion();
   const [nombre, setNombre] = useState('');
@@ -126,15 +120,13 @@ export function RobotEnPc({
     await ejecutar('DELETE', `/gestion-automatica/pcs/${pc.id}`);
   }
 
-  // Las PCs que pueden hacer esta plataforma (NV Robot solo sabe Disney+ y Prime Video).
-  const sirven = pcs.filter((p) => p.programa === 'nv_access' || nvRobotSabe(plataforma));
-  const conectada = sirven.some((p) => p.conectada);
+  const conectada = pcs.some((p) => p.conectada);
   const hayNvRobot = pcs.some((p) => p.programa === 'nv_robot');
 
   return (
     <div className="grid gap-3 rounded-xl border border-borde p-4">
       <p className="flex items-center gap-2 text-sm font-semibold text-tinta">
-        <Laptop className="size-4 text-cian" aria-hidden="true" /> Robot en tu PC
+        <Laptop className="size-4 text-cian" aria-hidden="true" /> Tu PC con NV ACCESS
       </p>
       <p className="text-xs text-tinta-suave">
         Las tareas las hace NV ACCESS en tu PC, con tu Chrome y tu internet. En NV ACCESS pon la
@@ -151,9 +143,7 @@ export function RobotEnPc({
 
       {!conectada && (
         <Alerta tono="aviso">
-          {sirven.length === 0 && pcs.length > 0
-            ? 'NV Robot no sabe hacer esta plataforma: crea una llave para NV ACCESS.'
-            : 'Ninguna PC está conectada: las tareas esperarán en cola hasta que abras NV ACCESS.'}
+          Ninguna PC está conectada: las tareas esperarán en cola hasta que abras NV ACCESS.
         </Alerta>
       )}
 
