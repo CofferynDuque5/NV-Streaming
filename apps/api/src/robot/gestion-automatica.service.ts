@@ -607,7 +607,7 @@ export class GestionAutomaticaService implements OnModuleInit {
           where: { id: cuenta.id },
           select: { plan: true, pais: true, metodoPago: true },
         });
-        const plan = tipoPlanWeb(informe.plan ?? r.lectura?.plan ?? null);
+        const plan = tipoPlanWeb(informe.plan ?? r.lectura?.plan ?? null, t.plataforma);
         const data: { metodoPago?: string; plan?: string; pais?: string } = {};
         if (informe.metodoPago && informe.metodoPago !== c?.metodoPago)
           data.metodoPago = informe.metodoPago.slice(0, 60);
@@ -1397,9 +1397,23 @@ export class GestionAutomaticaService implements OnModuleInit {
   }
 }
 
-/** «Disney+ Premium (mensual)» → «Premium» (lo que se guarda como plan de la cuenta). */
-export function tipoPlanWeb(plan: string | null): string | null {
+/**
+ * «Disney+ Premium (mensual)» → «Premium» (lo que se guarda como plan de la cuenta).
+ * En Spotify el nombre del plan los diferencia: «Premium Platinum» → «Platinum» (en el
+ * panel sale como «Otro: Platinum»); solo «Premium» queda «Premium». Free no es un plan.
+ */
+export function tipoPlanWeb(plan: string | null, plataforma?: string | null): string | null {
   if (!plan) return null;
+  if (plataforma === 'spotify') {
+    const p = plan.replace(/\s+/g, ' ').trim();
+    if (/\b(free|gratis)\b/i.test(p)) return null;
+    const resto = p
+      .replace(/^(spotify\s+)?premium\b\s*/i, '')
+      .replace(/^plan\s+/i, '')
+      .trim();
+    if (!resto) return /premium/i.test(p) ? 'Premium' : null;
+    return (resto.charAt(0).toUpperCase() + resto.slice(1)).slice(0, 60);
+  }
   if (/premium/i.test(plan)) return 'Premium';
   if (/est[aá]ndar|standard/i.test(plan))
     return /anuncio|ads/i.test(plan) ? 'Estándar con anuncios' : 'Estándar';
