@@ -21,6 +21,8 @@ import {
   codigoPcSchema,
   fechaCuentaPcSchema,
   finTareaPcSchema,
+  listaCuentasPcSchema,
+  revisarCuentasPcSchema,
   uuidSchema,
 } from '@nv/shared';
 import type { FastifyReply } from 'fastify';
@@ -156,6 +158,29 @@ export class RobotPcController {
     @Body(validar(pedirTareaPcSchema)) cuerpo: z.output<typeof pedirTareaPcSchema>,
   ) {
     return { tarea: await this.gestion.pedirPc(await this.pc(h[LLAVE_PC]), id, cuerpo) };
+  }
+
+  /** Las cuentas de una plataforma (con dominio, solo las de ese correo). */
+  @Get('lista')
+  @Header('Cache-Control', SIN_CACHE)
+  async lista(
+    @Headers_() h: Record<string, string | string[] | undefined>,
+    @Query(validar(listaCuentasPcSchema)) q: z.output<typeof listaCuentasPcSchema>,
+  ) {
+    return {
+      cuentas: await this.gestion.listaPc(await this.pc(h[LLAVE_PC]), q.plataforma, q.dominio),
+    };
+  }
+
+  /** Pone a revisar varias cuentas; la PC las hace una por una. */
+  @Post('revisar')
+  @HttpCode(200)
+  @Header('Cache-Control', SIN_CACHE)
+  async revisarVarias(
+    @Headers_() h: Record<string, string | string[] | undefined>,
+    @Body(validar(revisarCuentasPcSchema)) cuerpo: z.output<typeof revisarCuentasPcSchema>,
+  ) {
+    return this.gestion.revisarPc(await this.pc(h[LLAVE_PC]), cuerpo.cuentaIds);
   }
 
   /** Pone la fecha de renovación de la cuenta (la persona lo pidió con un botón). */

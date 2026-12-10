@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Prisma, PrismaClient, RobotPc, TareaRobot } from '@nv/db';
 import {
+  type CuentaListaPc,
   type CuentaPcPublica,
   type CuentaRobotPublica,
   type DiagnosticoRobot,
@@ -1074,6 +1075,136 @@ export class GestionAutomaticaService implements OnModuleInit {
       comparacion: lectura?.perfiles ? compararPerfiles(perfilesPanel, lectura.perfiles) : null,
       tareas: f.tareasRobot.map((t) => this.publicaTarea(t)),
     };
+  }
+
+  /**
+   * NV ACCESS: las cuentas de una plataforma (con dominio, solo las de ese correo), para
+   * revisarlas todas desde la PC. Nunca el correo completo, la clave ni los PIN.
+   */
+  async listaPc(
+    pc: RobotPc,
+    plataforma: PlataformaRobot,
+    dominio?: string,
+  ): Promise<CuentaListaPc[]> {
+    if (!plataformasDe(esProgramaPc(pc.programa)).includes(plataforma)) {
+      throw new ErrorApp(
+        409,
+        'PLATAFORMA_SIN_ROBOT',
+        `El robot todavía no sabe trabajar con ${NOMBRE_PLATAFORMA_ROBOT[plataforma]}.`,
+      );
+    }
+    const filas = await this.prisma.cuentaServicio.findMany({
+      where: {
+        servicio: filtroServicio(plataforma),
+        estado: { not: 'retirada' },
+        // La pista guarda el dominio entero («ma•••@serviciosnat.com»).
+        ...(dominio ? { pista: { endsWith: `@${dominio}`, mode: 'insensitive' as const } } : {}),
+      },
+      select: {
+        id: true,
+        pista: true,
+        modo: true,
+        estado: true,
+        plan: true,
+        facturaEn: true,
+        servicio: { select: { nombre: true } },
+        tareasRobot: {
+          where: { tipo: 'revisar', estado: { in: PENDIENTES } },
+          select: { id: true },
+          take: 1,
+        },
+      },
+      orderBy: [
+        { modo: 'asc' },
+        { facturaEn: { sort: 'asc', nulls: 'last' } },
+        { creadoEn: 'asc' },
+      ],
+    });
+    // El servicio debe ser de esta plataforma (no otro que comparta una palabra).
+    const propias = filas.filter((f) => plataformaDeServicio(f.servicio.nombre) === plataforma);
+    const ids = propias.map((f) => f.id);
+    const revisiones = ids.length
+      ? await this.prisma.tareaRobot.findMany({
+          where: { cuentaId: { in: ids }, tipo: 'revisar', estado: 'lista' },
+          orderBy: { creadoEn: 'desc' },
+          distinct: ['cuentaId'],
+          select: { cuentaId: true, lectura: true, terminadaEn: true, creadoEn: true },
+        })
+      : [];
+    const ultima = new Map(revisiones.map((r) => [r.cuentaId, r]));
+    return propias.map((f) => {
+      const r = ultima.get(f.id);
+      const lectura = (r?.lectura as LecturaPlataforma | null) ?? null;
+      return {
+        cuentaId: f.id,
+        pista: f.pista,
+        servicio: f.servicio.nombre,
+        modo: f.modo,
+        estadoCuenta: f.estado,
+        plan: f.plan,
+        facturaEn: dia(f.facturaEn),
+        situacion: lectura?.situacion ?? null,
+        revisadaEn: r ? iso(r.terminadaEn ?? r.creadoEn) : null,
+        enCola: f.tareasRobot.length > 0,
+      };
+    });
+  }
+
+  /**
+   * NV ACCESS pone a revisar varias cuentas. Las que ya tienen una revisión pendiente no se
+   * repiten. La PC las toma una por una.
+   */
+  async revisarPc(
+    pc: RobotPc,
+    cuentaIds: string[],
+  ): Promise<{ pedidas: number; yaEnCola: number }> {
+    const unicas = [...new Set(cuentaIds)];
+    const filas = await this.prisma.cuentaServicio.findMany({
+      where: { id: { in: unicas }, estado: { not: 'retirada' } },
+      select: {
+        id: true,
+        servicio: { select: { nombre: true } },
+        tareasRobot: {
+          where: { tipo: 'revisar', estado: { in: PENDIENTES } },
+          select: { id: true },
+          take: 1,
+        },
+      },
+    });
+    if (filas.length !== unicas.length) throw Errores.noEncontrado('Alguna de esas cuentas');
+    const puede = plataformasDe(esProgramaPc(pc.programa));
+    const nuevas: { cuentaId: string; plataforma: PlataformaRobot }[] = [];
+    let yaEnCola = 0;
+    for (const f of filas) {
+      const plataforma = plataformaDeServicio(f.servicio.nombre);
+      if (!plataforma || !puede.includes(plataforma)) {
+        throw new ErrorApp(
+          409,
+          'PLATAFORMA_SIN_ROBOT',
+          `El robot todavía no sabe trabajar con ${f.servicio.nombre}.`,
+        );
+      }
+      if (f.tareasRobot.length) yaEnCola++;
+      else nuevas.push({ cuentaId: f.id, plataforma });
+    }
+    if (nuevas.length) {
+      await this.prisma.tareaRobot.createMany({
+        data: nuevas.map((n) => ({
+          id: randomUUID(),
+          cuentaId: n.cuentaId,
+          plataforma: n.plataforma,
+          tipo: 'revisar',
+          pedidaPorId: null,
+        })),
+      });
+      await this.auditoria.registrar({
+        actorId: null,
+        accion: 'robot.revision_pedida',
+        entidad: 'cuenta_servicio',
+        despues: { cuentas: nuevas.length, desde: `NV ACCESS («${pc.nombre}»)` },
+      });
+    }
+    return { pedidas: nuevas.length, yaEnCola };
   }
 
   /**
