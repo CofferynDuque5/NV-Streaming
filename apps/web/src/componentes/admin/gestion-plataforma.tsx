@@ -12,7 +12,7 @@ import {
   type TareaRobotPublica,
   type TipoTareaRobot,
 } from '@nv/shared';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, XCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Alerta } from '@/componentes/ui/alerta';
@@ -681,6 +681,16 @@ export function GestionPlataforma({
     [cuentas],
   );
   const ocupado = pendientes > 0;
+  const enCola = useMemo(
+    () => cuentas.reduce((n, c) => n + c.tareas.filter((t) => t.estado === 'en_cola').length, 0),
+    [cuentas],
+  );
+
+  async function cancelarCola() {
+    const texto = `¿Cancelar todas las tareas en cola de ${nombre}? Las que ya está haciendo una PC siguen.`;
+    if (!window.confirm(texto)) return;
+    await ejecutar('POST', `/gestion-automatica/${datos.plataforma}/cancelar-cola`);
+  }
   const malas = cuentas.filter(
     (c) => c.ultimaRevision?.lectura && MALAS.includes(c.ultimaRevision.lectura.situacion),
   );
@@ -751,6 +761,17 @@ export function GestionPlataforma({
           <span />
           {puedeGestionar && (
             <div className="flex flex-wrap gap-2">
+              {enCola > 0 && (
+                <Boton
+                  tamano="sm"
+                  variante="fantasma"
+                  cargando={cargando}
+                  onClick={() => void cancelarCola()}
+                >
+                  <XCircle className="size-4" aria-hidden="true" />
+                  Cancelar las en cola
+                </Boton>
+              )}
               {elegidas.size > 0 && (
                 <Boton
                   tamano="sm"

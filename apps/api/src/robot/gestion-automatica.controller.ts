@@ -110,6 +110,18 @@ export class GestionAutomaticaController {
     return this.gestion.revisar(auth, plataforma, cuerpo, cliente);
   }
 
+  /** Cancela todas las tareas en cola de la plataforma (las que ninguna PC tomó aún). */
+  @Post(':plataforma/cancelar-cola')
+  @HttpCode(200)
+  @RequierePermiso('cuentas.gestionar')
+  cancelarCola(
+    @Auth() auth: ContextoAuth,
+    @Param('plataforma', plataformaValida) plataforma: Plataforma,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.gestion.cancelarCola(auth, plataforma, cliente);
+  }
+
   /** Pide un cambio en una cuenta (contraseña, dispositivos, perfiles o PIN). */
   @Post(':plataforma/cuentas/:cuentaId/tareas')
   @HttpCode(202)
