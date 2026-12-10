@@ -14,6 +14,8 @@ export interface DatosTarea {
   pin?: string;
   nombre?: string;
   nombreWeb?: string;
+  codigo?: string;
+  cliente?: string;
 }
 
 export interface Resultado {
@@ -78,6 +80,7 @@ export async function hacerTarea(
     case 'enviar_codigo':
     case 'cortar_cliente':
     case 'cerrar_dispositivos':
+    case 'activar_tv':
       throw new ErrorCuenta(
         'NO_SE_PUDO',
         'Esta tarea la hace NV ACCESS. Actualiza el programa de la PC.',
