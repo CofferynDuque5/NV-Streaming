@@ -689,6 +689,67 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     );
   });
 
+  it('NV Cuentas: lista de una plataforma (filtro por dominio) y «Revisar todas» sin repetir', async () => {
+    const e = await escenario();
+    const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
+    const viejo = await vincular(e.admin, 'PC vieja', 'nv_robot');
+    const { servicioId } = await ctx.prisma.cuentaServicio.findUniqueOrThrow({
+      where: { id: e.alDia },
+      select: { servicioId: true },
+    });
+    const otra = await e.operador.post('/cuentas', {
+      servicioId,
+      usuario: 'alguien@gmail.com',
+      clave: 'Clave-Gmail-1',
+      perfiles: 1,
+      facturaEn: FACTURA_AL_DIA,
+    });
+    expect(otra.estado).toBe(201);
+
+    expect((await pc('GET', '/lista?plataforma=disney', null)).estado).toBe(401);
+    expect((await pc('GET', '/lista?plataforma=nada', nuevo.llave)).estado).toBe(400);
+    const todas = await pc('GET', '/lista?plataforma=disney', nuevo.llave);
+    expect(todas.estado, JSON.stringify(todas.cuerpo)).toBe(200);
+    expect(todas.cuerpo.cuentas).toHaveLength(3);
+    expect(JSON.stringify(todas.cuerpo)).not.toMatch(/Clave-|disney1@|alguien@/);
+    // Solo las @serviciosnat.com (con o sin «@», en mayúsculas da igual).
+    const propias = await pc(
+      'GET',
+      '/lista?plataforma=disney&dominio=@ServiciosNat.com',
+      nuevo.llave,
+    );
+    expect(propias.cuerpo.cuentas.map((c: { cuentaId: string }) => c.cuentaId).sort()).toEqual(
+      [e.alDia, e.fallida].sort(),
+    );
+    expect(propias.cuerpo.cuentas[0]).toMatchObject({
+      servicio: 'Disney+ Premium',
+      modo: 'perfiles',
+      situacion: null,
+      enCola: false,
+    });
+    expect((await pc('GET', '/lista?plataforma=spotify', nuevo.llave)).cuerpo.cuentas).toEqual([]);
+    // NV Robot (la vieja) no sabe Spotify.
+    expect((await pc('GET', '/lista?plataforma=spotify', viejo.llave)).estado).toBe(409);
+
+    const ids = propias.cuerpo.cuentas.map((c: { cuentaId: string }) => c.cuentaId);
+    const r1 = await pc('POST', '/revisar', nuevo.llave, { cuentaIds: ids });
+    expect(r1.estado, JSON.stringify(r1.cuerpo)).toBe(200);
+    expect(r1.cuerpo).toEqual({ pedidas: 2, yaEnCola: 0 });
+    const r2 = await pc('POST', '/revisar', nuevo.llave, { cuentaIds: ids });
+    expect(r2.cuerpo).toEqual({ pedidas: 0, yaEnCola: 2 });
+    expect((await pc('POST', '/revisar', nuevo.llave, { cuentaIds: [] })).estado).toBe(400);
+    const despues = await pc(
+      'GET',
+      '/lista?plataforma=disney&dominio=serviciosnat.com',
+      nuevo.llave,
+    );
+    expect(despues.cuerpo.cuentas.every((c: { enCola: boolean }) => c.enCola)).toBe(true);
+    // La PC las toma una por una.
+    const t = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t).toMatchObject({ tipo: 'revisar' });
+    expect(t.correo).toMatch(/@serviciosnat\.com$/);
+  });
+
   it('NV Cuentas: cortar cliente pone PIN nuevo y «Perfil N» en el panel; la revisión trae el análisis y pone fecha, pago, plan y país', async () => {
     const e = await escenario();
     const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');

@@ -205,6 +205,48 @@ export interface CuentaPcPublica extends CuentaRobotPublica {
   plan: string | null;
 }
 
+/**
+ * NV ACCESS pide la lista de cuentas de una plataforma (para revisarlas todas desde la PC).
+ * Con dominio, solo las de ese correo (p. ej. «serviciosnat.com»).
+ */
+export const listaCuentasPcSchema = z.object({
+  plataforma: plataformaRobotSchema,
+  dominio: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .transform((d) => d.replace(/^@/, ''))
+    .pipe(
+      z
+        .string()
+        .regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/, 'Escribe el dominio, p. ej. serviciosnat.com.'),
+    )
+    .optional(),
+});
+export type ListaCuentasPcEntrada = z.infer<typeof listaCuentasPcSchema>;
+
+/** Una fila de esa lista: nunca el correo completo, la clave ni los PIN. */
+export interface CuentaListaPc {
+  cuentaId: string;
+  pista: string;
+  servicio: string;
+  /** «perfiles» (plan con perfiles o miembros) o «completa» (individual). */
+  modo: 'perfiles' | 'completa';
+  estadoCuenta: string;
+  plan: string | null;
+  facturaEn: string | null;
+  /** De la última revisión que terminó: al_dia, caida, pausa… (null: nunca revisada). */
+  situacion: string | null;
+  revisadaEn: string | null;
+  /** Ya tiene una revisión en espera o en curso. */
+  enCola: boolean;
+}
+
+/** NV ACCESS pone a revisar varias cuentas (las hace la PC una por una). */
+export const revisarCuentasPcSchema = z.object({
+  cuentaIds: z.array(uuidSchema).min(1, 'Elige al menos una cuenta.').max(500),
+});
+
 /** Varias cuentas a revisar de una vez (vacío: todas las de la plataforma). */
 export const revisarPlataformaSchema = z.object({
   cuentaIds: z.array(uuidSchema).max(500).optional(),
