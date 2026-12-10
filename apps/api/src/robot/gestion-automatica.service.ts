@@ -30,7 +30,7 @@ import {
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { contextoClaveBuzon, contextoUsuarioBuzon } from '../codigos/codigos.service.js';
 import { ConectorCodigosService } from '../codigos/conector.service.js';
-import { textoDeHtml } from '../codigos/extraer.js';
+import { enlacesDe, textoDeHtml } from '../codigos/extraer.js';
 import { LectorImap } from '../codigos/lector-imap.js';
 import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
 import { Cifrador } from '../comun/cripto.js';
@@ -38,6 +38,8 @@ import { ErrorApp, Errores } from '../comun/errores.js';
 import { iso } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
 import { encolarAvisoDatos } from '../cuentas/aviso-datos.js';
+import { inicioDiaCaracas } from '../automatizaciones/horario.js';
+import { SuscripcionesService } from '../suscripciones/suscripciones.service.js';
 import {
   contextoClave,
   contextoPin,
@@ -46,6 +48,7 @@ import {
   dia,
 } from '../cuentas/cuentas.service.js';
 import {
+  claveCorte,
   claveNueva,
   codigoDelCorreo,
   compararPerfiles,
@@ -142,6 +145,7 @@ export class GestionAutomaticaService implements OnModuleInit {
     @Inject(LectorImap) private readonly lector: LectorImap,
     @Inject(ConectorCodigosService) private readonly conector: ConectorCodigosService,
     @Inject(CuentasService) private readonly cuentas: CuentasService,
+    @Inject(SuscripcionesService) private readonly suscripciones: SuscripcionesService,
   ) {}
 
   /** «Gestión automática» apagada en Automatizaciones: NV ACCESS no recibe ni pide tareas. */
@@ -417,7 +421,8 @@ export class GestionAutomaticaService implements OnModuleInit {
     if (e.tipo === 'crear_perfil' && e.pin) datos.pin = e.pin;
     if ('nombre' in e) datos.nombre = e.nombre;
     if ('nombreWeb' in e && e.nombreWeb) datos.nombreWeb = e.nombreWeb;
-    if (e.tipo === 'cortar_cliente') Object.assign(datos, await this.datosCorte(cuentaId, e));
+    if (e.tipo === 'cortar_cliente')
+      Object.assign(datos, await this.datosCorte(cuentaId, e, plataforma));
     if (e.tipo === 'activar_tv')
       Object.assign(datos, { codigo: e.codigo, ...(e.cliente ? { cliente: e.cliente } : {}) });
     // La tarea nace con sus datos cifrados: si la cola ya está corriendo, no la toma a medias.
@@ -1012,6 +1017,51 @@ export class GestionAutomaticaService implements OnModuleInit {
     return { codigo };
   }
 
+  /**
+   * El enlace «Restablecer contraseña» de Spotify para un corte: solo para esa tarea, solo
+   * correos de Spotify dirigidos al correo de la cuenta y solo enlaces password-reset/complete.
+   * (El lector de códigos nunca muestra enlaces de contraseña: este es el único camino.)
+   */
+  async enlacePc(pc: RobotPc, id: string, desde: Date): Promise<{ enlace: string | null }> {
+    const t = await this.tareaDePc(pc, id);
+    if (!t || t.tipo !== 'cortar_cliente' || t.plataforma !== 'spotify') return { enlace: null };
+    const cuenta = await this.prisma.cuentaServicio.findUnique({
+      where: { id: t.cuentaId },
+      select: { usuarioCifrado: true },
+    });
+    if (!cuenta) return { enlace: null };
+    const correo = this.cifrador
+      .descifrar(cuenta.usuarioCifrado, contextoUsuario(t.cuentaId))
+      .trim()
+      .toLowerCase();
+    const buzones = await this.prisma.buzonCodigos.findMany({ where: { activo: true } });
+    const hallados: { fecha: Date; enlace: string }[] = [];
+    await Promise.all(
+      buzones.map(async (b) => {
+        const correos = await this.lector
+          .buscar(
+            {
+              host: b.host,
+              puerto: b.puerto,
+              seguro: b.seguro,
+              usuario: this.cifrador.descifrar(b.usuarioCifrado, contextoUsuarioBuzon(b.id)),
+              clave: this.cifrador.descifrar(b.claveCifrada, contextoClaveBuzon(b.id)),
+              carpeta: b.carpeta,
+            },
+            correo,
+            desde,
+          )
+          .catch(() => []);
+        for (const c of correos) {
+          const enlace = enlaceRestablecerSpotify(c.de, c.html, c.texto);
+          if (enlace) hallados.push({ fecha: c.fecha, enlace });
+        }
+      }),
+    );
+    hallados.sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
+    return { enlace: hallados[0]?.enlace ?? null };
+  }
+
   async aprenderPc(pc: RobotPc, id: string, paso: string, texto: string) {
     const t = await this.tareaDePc(pc, id);
     if (t) await this.aprender(t.plataforma as PlataformaRobot, paso, texto);
@@ -1051,10 +1101,28 @@ export class GestionAutomaticaService implements OnModuleInit {
       if (!s.datos.clave) return { ok: false };
       resultado.claveNueva = s.datos.clave;
     }
-    if (tipo === 'crear_perfil' || tipo === 'editar_perfil' || tipo === 'cortar_cliente') {
+    const corteSpotify = tipo === 'cortar_cliente' && t.plataforma === 'spotify';
+    if (corteSpotify) {
+      if (!s.datos.clave) return { ok: false };
+      const porque = await this.cortarEnPanel(t, s.datos.clave);
+      if (porque) {
+        // Spotify ya tiene la clave nueva: el panel la guarda igual aunque no haya corte.
+        resultado.claveNueva = s.datos.clave;
+        resultado.mensaje = `Spotify ya tiene la contraseña nueva y el panel la guardó, pero no cortó al cliente: ${porque}`;
+      } else {
+        resultado.mensaje =
+          'Spotify tiene la contraseña nueva y el cliente quedó cortado en NV Streaming (cupo libre, clave nueva guardada).';
+      }
+    }
+    if (
+      tipo === 'crear_perfil' ||
+      tipo === 'editar_perfil' ||
+      (tipo === 'cortar_cliente' && !corteSpotify)
+    ) {
       resultado.nombrePanel = s.datos.nombre;
     }
-    if (tipo === 'poner_pin' || tipo === 'cortar_cliente') resultado.pin = s.datos.pin;
+    if (tipo === 'poner_pin' || (tipo === 'cortar_cliente' && !corteSpotify))
+      resultado.pin = s.datos.pin;
     if (tipo === 'crear_perfil' && s.datos.pin) resultado.pin = s.datos.pin;
     if (tipo === 'quitar_pin') resultado.pin = null;
     await this.guardarSesion(t.cuentaId, t.plataforma as PlataformaRobot, fin.sesion);
@@ -1327,7 +1395,9 @@ export class GestionAutomaticaService implements OnModuleInit {
   private async datosCorte(
     cuentaId: string,
     e: { perfilId: string; pin?: string },
-  ): Promise<{ pin: string; nombre: string }> {
+    plataforma: PlataformaRobot,
+  ): Promise<{ pin: string; nombre: string } | { clave: string }> {
+    if (plataforma === 'spotify') return this.datosCorteSpotify(cuentaId, e.perfilId);
     const p = await this.prisma.perfilCuenta.findFirst({
       where: { id: e.perfilId, cuentaId },
       select: { id: true, numero: true, pinCifrado: true },
@@ -1337,6 +1407,81 @@ export class GestionAutomaticaService implements OnModuleInit {
     let pin = e.pin ?? '';
     while (!/^\d{4}$/.test(pin) || pin === viejo) pin = String(randomInt(10_000)).padStart(4, '0');
     return { pin, nombre: `Perfil ${p.numero}` };
+  }
+
+  /**
+   * Corte de Spotify (lo hace NV ACCESS): Spotify manda el enlace para restablecer la
+   * contraseña, el robot lo abre desde el buzón y pone una clave nueva; cuando lo confirma,
+   * el servidor corta al cliente en el panel con esa clave («Nueva contraseña»).
+   * Se comprueba antes de pedirlo que el cupo tiene un cliente vencido, para no cambiar la
+   * clave de Spotify y luego no poder cortarlo.
+   */
+  private async datosCorteSpotify(cuentaId: string, perfilId: string): Promise<{ clave: string }> {
+    const p = await this.prisma.perfilCuenta.findFirst({
+      where: { id: perfilId, cuentaId },
+      select: {
+        numero: true,
+        usuarioMiembroCifrado: true,
+        cuenta: { select: { modo: true } },
+        suscripcion: { select: { venceEn: true, estado: true } },
+      },
+    });
+    if (!p) throw Errores.noEncontrado('El cupo');
+    // Un miembro con su propio correo se corta cambiando SU clave, no la de esta cuenta.
+    if (p.numero !== 1 && p.cuenta.modo !== 'completa' && p.usuarioMiembroCifrado) {
+      throw new ErrorApp(
+        409,
+        'MIEMBRO_CON_CORREO',
+        'Ese cupo es de un miembro con su propio correo. Por ahora el robot solo corta cupos que usan el correo de esta cuenta.',
+      );
+    }
+    if (!p.suscripcion) {
+      throw new ErrorApp(409, 'SIN_CLIENTE', 'Ese cupo no tiene ningún cliente para cortar.');
+    }
+    if (!p.suscripcion.venceEn || p.suscripcion.venceEn >= inicioDiaCaracas(new Date(), 1)) {
+      throw new ErrorApp(
+        409,
+        'NO_VENCE',
+        'Ese cliente todavía no vence. Si lo quieres cortar antes, hazlo desde Cobros con el motivo.',
+      );
+    }
+    return { clave: claveCorte((n) => randomInt(n)) };
+  }
+
+  /**
+   * Después de que Spotify aceptó la clave nueva: el corte del panel con «Nueva contraseña»
+   * (cupo libre, suscripción suspendida, la cuenta guarda la clave y avisa a los demás).
+   * Devuelve null si se cortó, o por qué no (entonces solo se guarda la clave en la cuenta).
+   */
+  private async cortarEnPanel(t: TareaRobot, clave: string): Promise<string | null> {
+    const p = t.perfilId
+      ? await this.prisma.perfilCuenta.findFirst({
+          where: { id: t.perfilId, cuentaId: t.cuentaId },
+          select: { suscripcion: { select: { id: true } } },
+        })
+      : null;
+    if (!p?.suscripcion) return 'El cupo ya no tenía cliente en el panel.';
+    // El robot actúa como el equipo (sin usuario): la auditoría queda sin actor.
+    const auth = {
+      usuario: { id: null, rol: 'admin' },
+      sesion: null,
+      pendiente: null,
+    } as unknown as ContextoAuth;
+    try {
+      await this.suscripciones.cortar(
+        auth,
+        p.suscripcion.id,
+        { nuevaClave: clave },
+        {
+          ip: null,
+          agenteUsuario: 'NV ACCESS (robot)',
+          idPeticion: t.id,
+        },
+      );
+      return null;
+    } catch (err) {
+      return err instanceof ErrorApp ? err.message : 'No se pudo cortar en el panel.';
+    }
   }
 
   /** NV ACCESS pide una tarea para una cuenta del panel. Queda en la cola como las del panel. */
@@ -1392,7 +1537,8 @@ export class GestionAutomaticaService implements OnModuleInit {
     if (e.tipo === 'crear_perfil' && (e.pin || pinPanel)) datos.pin = e.pin ?? pinPanel!;
     if ('nombre' in e) datos.nombre = e.nombre;
     if ('nombreWeb' in e && e.nombreWeb) datos.nombreWeb = e.nombreWeb;
-    if (e.tipo === 'cortar_cliente') Object.assign(datos, await this.datosCorte(cuentaId, e));
+    if (e.tipo === 'cortar_cliente')
+      Object.assign(datos, await this.datosCorte(cuentaId, e, plataforma));
     if (e.tipo === 'activar_tv')
       Object.assign(datos, { codigo: e.codigo, ...(e.cliente ? { cliente: e.cliente } : {}) });
     const id = randomUUID();
@@ -1540,4 +1686,19 @@ export function siguienteMes(desde: Date, hoy: string): string {
     if (f >= hoy) break;
   }
   return f;
+}
+
+/** El enlace de un correo de Spotify para crear la contraseña nueva, o null. */
+export function enlaceRestablecerSpotify(
+  de: string | null | undefined,
+  html: string | null | undefined,
+  texto: string | null | undefined,
+): string | null {
+  if (!/spotify/i.test(de ?? '')) return null;
+  const enlaces = enlacesDe(html ?? null, texto ?? '');
+  return (
+    enlaces.find((u) =>
+      /^https:\/\/accounts\.spotify\.com\/(?:[a-z0-9-]+\/)?password-reset\/complete\b/i.test(u),
+    ) ?? null
+  );
 }

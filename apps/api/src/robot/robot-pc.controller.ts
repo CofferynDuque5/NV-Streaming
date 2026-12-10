@@ -128,6 +128,18 @@ export class RobotPcController {
     return this.gestion.codigoPc(await this.pc(h[LLAVE_PC]), id, new Date(cuerpo.desde));
   }
 
+  /** Corte de Spotify: el enlace para crear la contraseña nueva (de tus buzones). */
+  @Post('tareas/:id/enlace')
+  @HttpCode(200)
+  @Header('Cache-Control', SIN_CACHE)
+  async enlace(
+    @Headers_() h: Record<string, string | string[] | undefined>,
+    @Param('id', idValido) id: string,
+    @Body(validar(codigoPcSchema)) cuerpo: z.output<typeof codigoPcSchema>,
+  ) {
+    return this.gestion.enlacePc(await this.pc(h[LLAVE_PC]), id, new Date(cuerpo.desde));
+  }
+
   @Post('tareas/:id/aprender')
   @HttpCode(200)
   async aprender(
