@@ -63,6 +63,7 @@ export const TIPOS_TAREA_ROBOT = [
   'enviar_codigo',
   'cortar_cliente',
   'cerrar_dispositivos',
+  'activar_tv',
 ] as const;
 export type TipoTareaRobot = (typeof TIPOS_TAREA_ROBOT)[number];
 
@@ -79,6 +80,7 @@ export const NOMBRE_TAREA_ROBOT: Record<TipoTareaRobot, string> = {
   enviar_codigo: 'Enviar código de inicio',
   cortar_cliente: 'Cortar cliente',
   cerrar_dispositivos: 'Cerrar dispositivos',
+  activar_tv: 'Código QR (TV)',
 };
 
 /** Tareas que sabe hacer NV Robot (el programa viejo); NV ACCESS las hace todas. */
@@ -168,6 +170,16 @@ export const pedirTareaRobotSchema = z.discriminatedUnion('tipo', [
   }),
   /** Cierra los dispositivos de ese perfil; sin perfil, los que no muestran ninguno. */
   z.object({ tipo: z.literal('cerrar_dispositivos'), nombreWeb: nombrePerfil.optional() }),
+  /**
+   * Activa la TV de un cliente con el «Código de la TV» de 8 números (el del QR de
+   * disneyplus.com/begin). Lo hace NV ACCESS: entra a la cuenta, escribe el código y la
+   * contraseña. `cliente` es solo para el historial.
+   */
+  z.object({
+    tipo: z.literal('activar_tv'),
+    codigo: z.string().regex(/^\d{8}$/, 'El código de la TV son 8 números.'),
+    cliente: z.string().trim().max(60, 'El nombre del cliente es de máximo 60 letras.').optional(),
+  }),
 ]);
 export type PedirTareaRobotEntrada = z.infer<typeof pedirTareaRobotSchema>;
 
@@ -493,7 +505,14 @@ export interface TareaPc {
   /** Cookies guardadas (JSON de Playwright), o null para entrar de cero. */
   sesion: string | null;
   /** Clave nueva, PIN o nombres de perfil, según la tarea. */
-  datos: { clave?: string; pin?: string; nombre?: string; nombreWeb?: string };
+  datos: {
+    clave?: string;
+    pin?: string;
+    nombre?: string;
+    nombreWeb?: string;
+    codigo?: string;
+    cliente?: string;
+  };
   /**
    * PIN guardados en el panel (para entrar a un perfil con PIN). `numero` es la posición
    * del perfil en el panel: el perfil 1 del panel es el primero de la web, aunque en la

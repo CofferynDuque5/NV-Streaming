@@ -377,6 +377,7 @@ function FormAccion({
       // Solo desde NV Cuentas (NV ACCESS).
       case 'cortar_cliente':
       case 'cerrar_dispositivos':
+      case 'activar_tv':
         return null;
       case 'poner_pin':
         return nombreWeb && /^\d{4}$/.test(pin) ? { tipo, nombreWeb, pin, perfilId: id } : null;

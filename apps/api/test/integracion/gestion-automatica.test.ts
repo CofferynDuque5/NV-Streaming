@@ -963,6 +963,36 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     ).toBe(1);
   });
 
+  it('NV Cuentas: «Código QR» lleva el código de la TV y el cliente solo a NV ACCESS', async () => {
+    const e = await escenario();
+    const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
+    const viejo = await vincular(e.admin, 'PC vieja', 'nv_robot');
+    const malo = await pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, {
+      tipo: 'activar_tv',
+      codigo: '0705-144',
+    });
+    expect(malo.estado).toBe(400);
+    const pedido = await pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, {
+      tipo: 'activar_tv',
+      codigo: '07051449',
+      cliente: 'Ana Pérez',
+    });
+    expect(pedido.estado, JSON.stringify(pedido.cuerpo)).toBe(200);
+    expect(pedido.cuerpo.tarea).toMatchObject({
+      tipo: 'activar_tv',
+      detalle: '0705-1449 · Ana Pérez',
+    });
+    expect((await pc('POST', '/tomar', viejo.llave)).cuerpo).toEqual({ tarea: null });
+    const t = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t.tipo).toBe('activar_tv');
+    expect(t.datos).toMatchObject({ codigo: '07051449', cliente: 'Ana Pérez' });
+    const fin = await pc('POST', `/tareas/${t.id}/fin`, nuevo.llave, {
+      resultado: { mensaje: 'TV activada.' },
+      sesion: SESION,
+    });
+    expect(fin.cuerpo).toEqual({ ok: true });
+  });
+
   it('/tomar es atómico: varias PCs a la vez nunca reciben la misma tarea', async () => {
     const e = await escenario();
     const llaves: string[] = [];
