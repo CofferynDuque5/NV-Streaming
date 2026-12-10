@@ -1412,6 +1412,17 @@ export function tipoPlanWeb(plan: string | null, plataforma?: string | null): st
       .replace(/^plan\s+/i, '')
       .trim();
     if (!resto) return /premium/i.test(p) ? 'Premium' : null;
+    // El tipo de plan en español (Estándar es una de las opciones del panel).
+    const tipo: [RegExp, string][] = [
+      [/^(est[aá]ndar|standard)$/i, 'Estándar'],
+      [/^(familiar|family)$/i, 'Familiar'],
+      [/^duo$/i, 'Duo'],
+      [/^individual$/i, 'Individual'],
+      [/^(estudiantes?|student)$/i, 'Estudiantes'],
+      [/^platinum$/i, 'Platinum'],
+    ];
+    const conocido = tipo.find(([re]) => re.test(resto));
+    if (conocido) return conocido[1];
     return (resto.charAt(0).toUpperCase() + resto.slice(1)).slice(0, 60);
   }
   if (/premium/i.test(plan)) return 'Premium';
