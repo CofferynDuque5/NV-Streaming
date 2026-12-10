@@ -27,6 +27,7 @@ export const TIPOS_AUTOMATIZACION = [
   'stock_bajo_codigos',
   'aviso_datos_acceso',
   'resumen_vencimientos',
+  'gestion_automatica',
 ] as const;
 export type TipoAutomatizacion = (typeof TIPOS_AUTOMATIZACION)[number];
 
@@ -102,6 +103,7 @@ export const PARAMETROS_AUTOMATIZACION = {
     diasAntes: entero(1, 15, 'días'),
     hora,
   }),
+  gestion_automatica: z.object({}),
 } as const satisfies Record<TipoAutomatizacion, z.ZodType>;
 
 export type ParametrosAutomatizacion<T extends TipoAutomatizacion> = z.output<
@@ -113,7 +115,7 @@ export interface DefinicionAutomatizacion<T extends TipoAutomatizacion = TipoAut
   nombre: string;
   descripcion: string;
   /** A quién va dirigida. */
-  grupo: 'clientes' | 'revendedores' | 'equipo' | 'finanzas';
+  grupo: 'clientes' | 'revendedores' | 'equipo' | 'finanzas' | 'cuentas';
   /** "programada": corre a sus horas. "evento": la dispara un cambio (p. ej. una suspensión). */
   disparo: 'programada' | 'evento';
   /** Canales que admite. Los avisos al equipo solo van por correo. */
@@ -271,6 +273,17 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
     canales: ['correo'],
     activaPorDefecto: true,
     parametrosPorDefecto: { diasAntes: 3, hora: 8 },
+  },
+  gestion_automatica: {
+    tipo: 'gestion_automatica',
+    nombre: 'Gestión automática',
+    descripcion:
+      'NV ACCESS, en tu PC, revisa y cambia tus cuentas: vencimiento, contraseña, dispositivos, perfiles y PIN. Apagada, NV ACCESS no recibe tareas ni puede pedir nuevas; la llave de la PC sigue guardada.',
+    grupo: 'cuentas',
+    disparo: 'evento',
+    canales: [],
+    activaPorDefecto: true,
+    parametrosPorDefecto: {},
   },
 };
 

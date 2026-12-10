@@ -45,6 +45,11 @@ export const GRUPOS_AUTOMATIZACION: {
     titulo: 'Finanzas',
     descripcion: 'Tareas automáticas sobre la tasa del bolívar.',
   },
+  {
+    id: 'cuentas',
+    titulo: 'Cuentas de plataformas',
+    descripcion: 'NV ACCESS revisa y cambia tus cuentas desde tu PC.',
+  },
 ];
 
 export const CANAL_AVISO: Record<CanalAviso, string> = {

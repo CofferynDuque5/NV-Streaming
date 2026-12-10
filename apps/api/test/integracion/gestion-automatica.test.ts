@@ -361,6 +361,33 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(await ctx.prisma.auditoria.count({ where: { accion: 'robot.cola_cancelada' } })).toBe(1);
   });
 
+  it('Automatizaciones: apagada, NV ACCESS no recibe tareas ni se pueden pedir nuevas', async () => {
+    const e = await escenario();
+    const { llave } = await vincular(e.admin, 'PC de Nathan');
+    const url = `/gestion-automatica/disney/cuentas/${e.alDia}/tareas`;
+    await e.operador.post(url, { tipo: 'cerrar_sesiones' });
+
+    await ctx.prisma.automatizacion.upsert({
+      where: { tipo: 'gestion_automatica' },
+      create: { tipo: 'gestion_automatica', activa: false },
+      update: { activa: false },
+    });
+    expect((await pc('POST', '/tomar', llave)).cuerpo).toEqual({ tarea: null });
+    const r = await e.operador.post(url, { tipo: 'revisar' });
+    expect(r.estado).toBe(409);
+    expect(r.cuerpo.error.codigo).toBe('GESTION_APAGADA');
+    // La llave sigue sirviendo (la PC se ve conectada).
+    expect((await pc('GET', '/yo', llave)).cuerpo).toEqual({ nombre: 'PC de Nathan' });
+
+    // Encendida otra vez, la PC recibe lo que esperaba en cola.
+    await ctx.prisma.automatizacion.update({
+      where: { tipo: 'gestion_automatica' },
+      data: { activa: true },
+    });
+    expect((await pc('POST', '/tomar', llave)).cuerpo.tarea.tipo).toBe('cerrar_sesiones');
+    expect((await e.operador.post(url, { tipo: 'revisar' })).estado).toBe(202);
+  });
+
   it('muestra lo aprendido y deja olvidarlo (solo con permiso)', async () => {
     const e = await escenario();
     const a = await ctx.prisma.aprendizajeRobot.create({
