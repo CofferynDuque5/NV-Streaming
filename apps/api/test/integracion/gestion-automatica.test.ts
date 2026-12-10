@@ -1020,7 +1020,7 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(fin.cuerpo).toEqual({ ok: true });
   });
 
-  it('NV Cuentas: corte de Spotify, el robot pone la clave nueva del enlace y el panel corta al cliente', async () => {
+  it('NV Cuentas: corte de Spotify, primero el panel corta y guarda la clave, luego el robot la pone; si falla se reintenta con la misma', async () => {
     const e = await escenario();
     const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
     const c = (await pc('GET', '/cuentas?correo=disney1@serviciosnat.com', nuevo.llave)).cuerpo
@@ -1064,30 +1064,53 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     });
     const corte = await pedir();
     expect(corte.estado, JSON.stringify(corte.cuerpo)).toBe(200);
-    const t = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
-    expect(t.tipo).toBe('cortar_cliente');
-    expect(t.datos.clave).toMatch(/^[A-Z][a-z]+\d{5}[@$]$/);
-    expect(t.datos.pin).toBeUndefined();
-    // Sin buzones no hay enlace (no falla).
-    const enlace = await pc('POST', `/tareas/${t.id}/enlace`, nuevo.llave, {
-      desde: new Date().toISOString(),
-    });
-    expect(enlace.cuerpo).toEqual({ enlace: null });
-    const fin = await pc('POST', `/tareas/${t.id}/fin`, nuevo.llave, {
-      resultado: { mensaje: 'Spotify aceptó la contraseña nueva.' },
-      sesion: SESION,
-    });
-    expect(fin.cuerpo, JSON.stringify(fin.cuerpo)).toEqual({ ok: true });
+    // El panel cortó al pedirlo: cupo libre, suscripción suspendida, clave nueva guardada.
     expect((await ctx.prisma.suscripcion.findUniqueOrThrow({ where: { id: sus.id } })).estado).toBe(
       'suspendida',
     );
     const p = await ctx.prisma.perfilCuenta.findUniqueOrThrow({ where: { id: cupo.perfilId } });
     expect(p.estado).toBe('libre');
-    const cuenta = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } });
-    expect(cifrador.descifrar(cuenta.claveCifrada, contextoClave(e.alDia))).toBe(t.datos.clave);
-    const tarea = await ctx.prisma.tareaRobot.findUniqueOrThrow({ where: { id: t.id } });
+    const claveCuenta = async () =>
+      cifrador.descifrar(
+        (await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } }))
+          .claveCifrada,
+        contextoClave(e.alDia),
+      );
+    const t = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t.tipo).toBe('cortar_cliente');
+    expect(t.datos.clave).toMatch(/^[A-Z][a-z]+\d{5}[@$]$/);
+    expect(t.datos.pin).toBeUndefined();
+    expect(await claveCuenta()).toBe(t.datos.clave);
+    // Sin buzones no hay enlace (no falla).
+    const enlace = await pc('POST', `/tareas/${t.id}/enlace`, nuevo.llave, {
+      desde: new Date().toISOString(),
+    });
+    expect(enlace.cuerpo).toEqual({ enlace: null });
+    // El robot se queda colgado después de «Crear contraseña»: la clave no se pierde.
+    const falla = await pc('POST', `/tareas/${t.id}/fin`, nuevo.llave, {
+      error: { motivo: 'NO_SE_PUDO', mensaje: 'Spotify no mostró «Todo listo».' },
+    });
+    expect(falla.cuerpo, JSON.stringify(falla.cuerpo)).toEqual({ ok: true });
+    const fallida = await ctx.prisma.tareaRobot.findUniqueOrThrow({ where: { id: t.id } });
+    expect(fallida.estado).toBe('error');
+    expect(fallida.mensaje).toMatch(/Spotify aún no tiene la clave nueva/);
+    expect(await claveCuenta()).toBe(t.datos.clave);
+    // Reintento en el mismo cupo (ya libre): el robot recibe la MISMA clave.
+    const otra = await pedir();
+    expect(otra.estado, JSON.stringify(otra.cuerpo)).toBe(200);
+    const t2 = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t2.datos.clave).toBe(t.datos.clave);
+    const fin = await pc('POST', `/tareas/${t2.id}/fin`, nuevo.llave, {
+      resultado: { mensaje: 'Spotify aceptó la contraseña nueva.' },
+      sesion: SESION,
+    });
+    expect(fin.cuerpo, JSON.stringify(fin.cuerpo)).toEqual({ ok: true });
+    expect(await claveCuenta()).toBe(t.datos.clave);
+    const tarea = await ctx.prisma.tareaRobot.findUniqueOrThrow({ where: { id: t2.id } });
     expect(tarea.estado).toBe('lista');
-    expect(tarea.mensaje).toMatch(/quedó cortado/);
+    expect(tarea.mensaje).toMatch(/Spotify ya tiene la contraseña nueva/);
+    // Ya salió bien: un cupo libre sin corte pendiente no tiene nada que cortar.
+    expect((await pedir()).cuerpo.error.codigo).toBe('SIN_CLIENTE');
   });
 
   it('/tomar es atómico: varias PCs a la vez nunca reciben la misma tarea', async () => {
