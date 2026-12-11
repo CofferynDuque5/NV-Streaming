@@ -179,7 +179,15 @@ export const pedirTareaRobotSchema = z.discriminatedUnion('tipo', [
    */
   z.object({
     tipo: z.literal('activar_tv'),
-    codigo: z.string().regex(/^\d{8}$/, 'El código de la TV son 8 números.'),
+    // Disney+ y Netflix: 8 números. Prime Video: 6 letras y números («A72SGL»).
+    codigo: z
+      .string()
+      .trim()
+      .regex(
+        /^(\d{8}|[A-Za-z0-9]{6})$/,
+        'El código de la TV son 8 números (6 letras y números en Prime Video).',
+      )
+      .transform((c) => c.toUpperCase()),
     cliente: z.string().trim().max(60, 'El nombre del cliente es de máximo 60 letras.').optional(),
   }),
 ]);
