@@ -118,7 +118,7 @@ function detalleDe(e: PedirTareaRobotEntrada | PedirTareaPcEntrada): string | nu
     case 'cerrar_dispositivos':
       return e.nombreWeb ?? 'sin perfil';
     case 'activar_tv':
-      return `${e.codigo.slice(0, 4)}-${e.codigo.slice(4)}${e.cliente ? ` · ${e.cliente}` : ''}`;
+      return `${/^\d{8}$/.test(e.codigo) ? `${e.codigo.slice(0, 4)}-${e.codigo.slice(4)}` : e.codigo}${e.cliente ? ` · ${e.cliente}` : ''}`;
     default:
       return null;
   }
