@@ -1128,6 +1128,21 @@ export class GestionAutomaticaService implements OnModuleInit {
       resultado.pin = s.datos.pin;
     if (tipo === 'crear_perfil' && s.datos.pin) resultado.pin = s.datos.pin;
     if (tipo === 'quitar_pin') resultado.pin = null;
+    // Disney+ y los demás con PIN: con la web ya lista (dispositivos fuera, PIN nuevo,
+    // perfil renombrado), el panel corta al cliente con «Misma contraseña» y «Nuevo PIN».
+    if (tipo === 'cortar_cliente' && !corteSpotify && s.datos.pin) {
+      const porque = await this.cortarEnPanel(t, { nuevoPin: s.datos.pin });
+      const base = (r.mensaje ?? '').trim();
+      resultado.mensaje = (
+        porque === null
+          ? `${base} El cliente quedó cortado en NV Streaming (misma contraseña, PIN nuevo).`
+          : porque.startsWith('El cupo ya no tenía cliente')
+            ? base
+            : `${base} No se pudo cortar en el panel: ${porque}`
+      )
+        .trim()
+        .slice(0, 300);
+    }
     await this.guardarSesion(t.cuentaId, t.plataforma as PlataformaRobot, fin.sesion);
     await this.terminar(t, s.cuenta, resultado);
     return { ok: true };
@@ -1404,9 +1419,25 @@ export class GestionAutomaticaService implements OnModuleInit {
     if (plataforma === 'spotify') return this.datosCorteSpotify(cuentaId, e.perfilId, tareaId);
     const p = await this.prisma.perfilCuenta.findFirst({
       where: { id: e.perfilId, cuentaId },
-      select: { id: true, numero: true, pinCifrado: true },
+      select: {
+        id: true,
+        numero: true,
+        pinCifrado: true,
+        suscripcion: { select: { venceEn: true } },
+      },
     });
     if (!p) throw Errores.noEncontrado('El perfil');
+    // El robot corta por vencimiento: a un cliente al día no se le toca (desde Cobros, con motivo).
+    if (
+      p.suscripcion &&
+      (!p.suscripcion.venceEn || p.suscripcion.venceEn >= inicioDiaCaracas(new Date(), 1))
+    ) {
+      throw new ErrorApp(
+        409,
+        'NO_VENCE',
+        'Ese cliente todavía no vence. Si lo quieres cortar antes, hazlo desde Cobros con el motivo.',
+      );
+    }
     const viejo = p.pinCifrado ? this.cifrador.descifrar(p.pinCifrado, contextoPin(p.id)) : null;
     let pin = e.pin ?? '';
     while (!/^\d{4}$/.test(pin) || pin === viejo) pin = String(randomInt(10_000)).padStart(4, '0');
@@ -1465,7 +1496,10 @@ export class GestionAutomaticaService implements OnModuleInit {
       );
     }
     const clave = claveCorte((n) => randomInt(n));
-    const porque = await this.cortarEnPanel({ id: tareaId, cuentaId, perfilId }, clave);
+    const porque = await this.cortarEnPanel(
+      { id: tareaId, cuentaId, perfilId },
+      { nuevaClave: clave },
+    );
     if (porque) throw new ErrorApp(409, 'CORTE_PANEL', `No se pudo cortar en el panel: ${porque}`);
     return { clave };
   }
@@ -1476,7 +1510,7 @@ export class GestionAutomaticaService implements OnModuleInit {
    */
   private async cortarEnPanel(
     t: Pick<TareaRobot, 'id' | 'cuentaId' | 'perfilId'>,
-    clave: string,
+    datos: { nuevaClave?: string; nuevoPin?: string },
   ): Promise<string | null> {
     const p = t.perfilId
       ? await this.prisma.perfilCuenta.findFirst({
@@ -1492,16 +1526,11 @@ export class GestionAutomaticaService implements OnModuleInit {
       pendiente: null,
     } as unknown as ContextoAuth;
     try {
-      await this.suscripciones.cortar(
-        auth,
-        p.suscripcion.id,
-        { nuevaClave: clave },
-        {
-          ip: null,
-          agenteUsuario: 'NV ACCESS (robot)',
-          idPeticion: t.id,
-        },
-      );
+      await this.suscripciones.cortar(auth, p.suscripcion.id, datos, {
+        ip: null,
+        agenteUsuario: 'NV ACCESS (robot)',
+        idPeticion: t.id,
+      });
       return null;
     } catch (err) {
       return err instanceof ErrorApp ? err.message : 'No se pudo cortar en el panel.';
