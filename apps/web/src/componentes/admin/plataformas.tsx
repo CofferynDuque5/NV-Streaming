@@ -715,6 +715,7 @@ function Lugar({
             tipo={tipo}
             otrosActivos={Math.max(0, vigentes - (activa ? 1 : 0))}
             servicioId={cuenta.servicio.id}
+            servicio={cuenta.servicio.nombre}
             correoCuenta={correo}
           />
         </Dialogo>
@@ -1457,6 +1458,7 @@ function FilaCliente({
             tipo={tipo}
             otrosActivos={Math.max(0, vigentesDe(cuenta) - 1)}
             servicioId={cuenta.servicio.id}
+            servicio={cuenta.servicio.nombre}
             correoCuenta={correo}
           />
         </Dialogo>

@@ -211,6 +211,7 @@ export default async function FichaCuenta({ params }: { params: Promise<{ id: st
                         puedeRevelar={puedeRevelar}
                         tipo={tipo}
                         servicioId={c.servicio.id}
+                        servicio={c.servicio.nombre}
                         alta={
                           puedeAlta
                             ? {

@@ -138,12 +138,13 @@ const NIVELES = ['Muy débil', 'Débil', 'Aceptable', 'Buena', 'Fuerte'] as cons
 const COLORES = ['bg-peligro', 'bg-peligro', 'bg-aviso', 'bg-marca', 'bg-exito'] as const;
 
 /** PIN de 4 cifras distinto para cada perfil. */
-export function pinsUnicos(cantidad: number): string[] {
+export function pinsUnicos(cantidad: number, largo = 4): string[] {
   const usados = new Set<string>();
   const b = new Uint32Array(1);
+  const desde = 10 ** (largo - 1);
   while (usados.size < cantidad) {
     crypto.getRandomValues(b);
-    usados.add(String(1000 + (b[0]! % 9000)));
+    usados.add(String(desde + (b[0]! % (9 * desde))));
   }
   return [...usados];
 }

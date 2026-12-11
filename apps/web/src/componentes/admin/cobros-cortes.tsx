@@ -4,6 +4,7 @@ import {
   type CredencialesCuenta,
   generarClave,
   generarPin,
+  largoPin,
   MESES_RENOVACION_RAPIDA,
   type MetodoCobroPublico,
   type SuscripcionConLugar,
@@ -789,7 +790,7 @@ function useClavePin(s: SuscripcionConLugar, obligatorio: boolean) {
                 actual={modoPin}
                 onElegir={(v) => {
                   setModoPin(v);
-                  if (!pin) setPin(generarPin());
+                  if (!pin) setPin(generarPin(largoPin(s.plan.servicio)));
                 }}
               >
                 Nuevo PIN
@@ -800,7 +801,7 @@ function useClavePin(s: SuscripcionConLugar, obligatorio: boolean) {
                 etiqueta="PIN nuevo"
                 valor={pin}
                 onCambiar={setPin}
-                generar={generarPin}
+                generar={() => generarPin(largoPin(s.plan.servicio))}
                 pin
                 error={c.nuevoPin ?? c.pin}
               />

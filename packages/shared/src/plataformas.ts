@@ -104,9 +104,14 @@ export function generarClave(largo = 12): string {
   return Array.from(aleatorios(largo), (x) => letras[x % letras.length]).join('');
 }
 
-/** PIN de 4 cifras. */
-export function generarPin(): string {
-  return Array.from(aleatorios(4), (x) => String(x % 10)).join('');
+/** Cifras del PIN de perfil: Prime Video usa 5; las demás plataformas, 4. */
+export function largoPin(servicio?: string | null): number {
+  return servicio && /prime|amazon/.test(normalizar(servicio)) ? 5 : 4;
+}
+
+/** PIN al azar (4 cifras, o las que diga `largo`: 5 en Prime Video). */
+export function generarPin(largo = 4): string {
+  return Array.from(aleatorios(largo), (x) => String(x % 10)).join('');
 }
 
 /* ─────────────────────── Contrato (igual que el Gestor) ─────────────────────── */

@@ -13,6 +13,7 @@ import {
   TEXTOS_PLATAFORMA,
   type TipoPlataforma,
   esTitular,
+  largoPin,
 } from '@nv/shared';
 import {
   ChevronDown,
@@ -477,7 +478,7 @@ export function EditarCuenta({
   }
 
   function pinsParaTodos() {
-    const pins = pinsUnicos(filas.length);
+    const pins = pinsUnicos(filas.length, largoPin(cuenta.servicio.nombre));
     setFilas((lista) => lista.map((f, i) => ({ ...f, pin: pins[i]! })));
   }
 
@@ -1320,9 +1321,12 @@ export function AccionesPerfil({
   otrosActivos = 0,
   alta,
   servicioId,
+  servicio,
   correoCuenta,
 }: {
   cuentaId: string;
+  /** Nombre del servicio (Prime Video usa PIN de 5 cifras). */
+  servicio?: string | undefined;
   perfil: PerfilCuentaPublico;
   cuentaActiva: boolean;
   /** Para «Mover» al correo del cliente (crea su cuenta individual). */
@@ -1473,6 +1477,7 @@ export function AccionesPerfil({
             cuentaId={cuentaId}
             perfil={perfil}
             tipo={tipo}
+            servicio={servicio}
             otrosActivos={otrosActivos}
           />
         )}
