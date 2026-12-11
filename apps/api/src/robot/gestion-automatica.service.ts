@@ -1440,7 +1440,11 @@ export class GestionAutomaticaService implements OnModuleInit {
     }
     const viejo = p.pinCifrado ? this.cifrador.descifrar(p.pinCifrado, contextoPin(p.id)) : null;
     let pin = e.pin ?? '';
-    while (!/^\d{4}$/.test(pin) || pin === viejo) pin = String(randomInt(10_000)).padStart(4, '0');
+    // Prime Video usa PIN de 5 cifras; las demás, de 4.
+    const largo = plataforma === 'prime' ? 5 : 4;
+    const valido = new RegExp(`^\\d{${largo}}$`);
+    while (!valido.test(pin) || pin === viejo)
+      pin = String(randomInt(10 ** largo)).padStart(largo, '0');
     return { pin, nombre: `Perfil ${p.numero}` };
   }
 

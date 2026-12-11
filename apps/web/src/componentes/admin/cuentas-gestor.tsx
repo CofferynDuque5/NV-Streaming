@@ -9,6 +9,7 @@ import {
   formatearMonto,
   generarClave,
   generarPin,
+  largoPin,
   MESES_ALTA,
   type MetodoCobroPublico,
   type Moneda,
@@ -154,8 +155,11 @@ export function CortarPerfil({
   perfil,
   tipo,
   otrosActivos,
+  servicio,
 }: {
   cuentaId: string;
+  /** Nombre del servicio (Prime Video usa PIN de 5 cifras). */
+  servicio?: string | undefined;
   perfil: PerfilCuentaPublico;
   tipo: TipoPlataforma;
   /** Clientes vigentes que seguirían en la cuenta. */
@@ -356,7 +360,7 @@ export function CortarPerfil({
                       actual={modoPin}
                       onElegir={(v) => {
                         setModoPin(v);
-                        if (!pin) setPin(generarPin());
+                        if (!pin) setPin(generarPin(largoPin(servicio)));
                       }}
                     >
                       Nuevo PIN
@@ -376,7 +380,7 @@ export function CortarPerfil({
                         tamano="sm"
                         variante="secundario"
                         icono={<Wand2 className="size-3.5" />}
-                        onClick={() => setPin(generarPin())}
+                        onClick={() => setPin(generarPin(largoPin(servicio)))}
                       >
                         Generar
                       </Boton>

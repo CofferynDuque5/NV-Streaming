@@ -1085,6 +1085,52 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(hecha.mensaje).toMatch(/quedó cortado en NV Streaming/);
   });
 
+  it('NV Cuentas: corte de Prime Video, el PIN nuevo es de 5 cifras', async () => {
+    const e = await escenario();
+    const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
+    const c = (await pc('GET', '/cuentas?correo=disney1@serviciosnat.com', nuevo.llave)).cuerpo
+      .cuenta;
+    const perfil = c.perfilesPanel[0];
+    const servicio = await ctx.prisma.cuentaServicio.findUniqueOrThrow({
+      where: { id: e.alDia },
+      select: { servicioId: true },
+    });
+    await ctx.prisma.servicio.update({
+      where: { id: servicio.servicioId },
+      data: { nombre: 'Prime Video' },
+    });
+    const ficha = await ctx.prisma.cliente.create({ data: { nombre: 'Ricardo Lamus' } });
+    const sus = await ctx.prisma.suscripcion.create({
+      data: {
+        clienteId: ficha.id,
+        planId: e.planId,
+        moneda: 'USD',
+        estado: 'en_gracia',
+        venceEn: new Date(Date.now() - 2 * DIA_MS),
+      },
+    });
+    const asignar = await e.operador.post(
+      `/cuentas/${e.alDia}/perfiles/${perfil.perfilId}/asignar`,
+      { suscripcionId: sus.id },
+    );
+    expect(asignar.estado, JSON.stringify(asignar.cuerpo)).toBe(201);
+    const corte = await pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, {
+      tipo: 'cortar_cliente',
+      nombreWeb: 'Ricardo Lamus',
+      perfilId: perfil.perfilId,
+    });
+    expect(corte.estado, JSON.stringify(corte.cuerpo)).toBe(200);
+    const t = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t.datos.pin).toMatch(/^\d{5}$/);
+    const fin = await pc('POST', `/tareas/${t.id}/fin`, nuevo.llave, {
+      resultado: { mensaje: 'Prime Video listo.', pin: t.datos.pin },
+      sesion: SESION,
+    });
+    expect(fin.cuerpo, JSON.stringify(fin.cuerpo)).toEqual({ ok: true });
+    const p = await ctx.prisma.perfilCuenta.findUniqueOrThrow({ where: { id: perfil.perfilId } });
+    expect(cifrador.descifrar(p.pinCifrado!, contextoPin(p.id))).toBe(t.datos.pin);
+  });
+
   it('NV Cuentas: corte de Spotify, primero el panel corta y guarda la clave, luego el robot la pone; si falla se reintenta con la misma', async () => {
     const e = await escenario();
     const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');

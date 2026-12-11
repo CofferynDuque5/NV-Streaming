@@ -109,7 +109,7 @@ const nombrePerfil = z
 const pin = z
   .string()
   .trim()
-  .regex(/^\d{4}$/, 'El PIN son 4 números.');
+  .regex(/^\d{4,5}$/, 'El PIN son 4 números (5 en Prime Video).');
 
 /**
  * Lo que se le pide al robot. `perfilId` une el perfil de la web de la plataforma
@@ -629,7 +629,7 @@ export const finTareaPcSchema = z.union([
       nombrePanel: z.string().max(40).optional(),
       pin: z
         .string()
-        .regex(/^\d{4}$/)
+        .regex(/^\d{4,5}$/)
         .nullable()
         .optional(),
     }),

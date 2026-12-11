@@ -6,6 +6,7 @@ import {
   fechaContrato,
   generarClave,
   generarPin,
+  largoPin,
   recomendarLugar,
   sirveVentaWeb,
   tipoPlataforma,
@@ -44,6 +45,14 @@ describe('tipo de plataforma (como en el Gestor)', () => {
   it('genera claves y PIN legibles', () => {
     expect(generarClave()).toMatch(/^[a-km-zA-HJ-NP-Z2-9]{12}$/);
     expect(generarPin()).toMatch(/^\d{4}$/);
+  });
+
+  it('Prime Video usa PIN de 5 cifras; las demás, de 4', () => {
+    expect(largoPin('Prime Video')).toBe(5);
+    expect(largoPin('Amazon Prime')).toBe(5);
+    expect(largoPin('Disney+ Premium')).toBe(4);
+    expect(largoPin(undefined)).toBe(4);
+    expect(generarPin(largoPin('Prime Video'))).toMatch(/^\d{5}$/);
   });
 });
 
