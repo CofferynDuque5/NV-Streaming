@@ -21,6 +21,7 @@ import {
   pedirTareaPcSchema,
   codigoPcSchema,
   tomarPcSchema,
+  MAX_TAREAS_PC,
   fechaCuentaPcSchema,
   finTareaPcSchema,
   listaCuentasPcSchema,
@@ -88,7 +89,8 @@ export class RobotPcController {
     @Body(validar(tomarPcSchema)) cuerpo: z.output<typeof tomarPcSchema>,
   ) {
     const pc = await this.pc(h[LLAVE_PC]);
-    return { tarea: await this.gestion.tomarPc(pc, cuerpo?.enCurso) };
+    // `max`: NV ACCESS sabe cuántas puede hacer a la vez (los paneles viejos no lo dicen: una).
+    return { tarea: await this.gestion.tomarPc(pc, cuerpo.enCurso), max: MAX_TAREAS_PC };
   }
 
   @Get('tareas/:id/estado')
