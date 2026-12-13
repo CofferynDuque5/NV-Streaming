@@ -23,6 +23,7 @@ import {
   type RobotPcPublico,
   type TareaPc,
   type TareaRobotPublica,
+  MAX_TAREAS_PC,
   TIPOS_NV_ROBOT,
   TIPOS_TAREA_ROBOT,
   type TipoTareaRobot,
@@ -123,6 +124,9 @@ function detalleDe(e: PedirTareaRobotEntrada | PedirTareaPcEntrada): string | nu
       return null;
   }
 }
+
+/** Candado de Postgres para repartir tareas de a una (número fijo cualquiera). */
+const CANDADO_TOMAR = 7_313_001;
 
 /**
  * Gestión automática: el equipo pide tareas y las hace el programa de una PC vinculada
@@ -859,15 +863,22 @@ export class GestionAutomaticaService implements OnModuleInit {
    * La PC pide trabajo: le toca la tarea más vieja en cola de las plataformas que sabe
    * hacer su programa. Se aparta con un solo UPDATE … RETURNING sobre la fila bloqueada
    * (FOR UPDATE SKIP LOCKED): dos PCs a la vez nunca reciben la misma tarea.
-   * Si esta PC tenía una a medias, es que se cerró: esa queda con aviso.
+   * Si esta PC tenía una a medias que ya no está haciendo, es que se cerró: esa queda con aviso.
+   *
+   * `enCurso`: las tareas que la PC sigue haciendo (NV ACCESS hace hasta MAX_TAREAS_PC a la
+   * vez, cada una en su ventana). Sin él (programas viejos), una sola a la vez. Nunca se dan
+   * dos tareas de la misma cuenta al mismo tiempo: se pisarían la sesión, el PIN o el código.
    */
-  async tomarPc(pc: RobotPc): Promise<TareaPc | null> {
+  async tomarPc(pc: RobotPc, enCurso?: string[]): Promise<TareaPc | null> {
     // Apagada: la PC no recibe nada (lo que esté en cola espera).
     if (await this.apagada()) return null;
-    const viejas = await this.prisma.tareaRobot.findMany({
+    const siguen = new Set(enCurso ?? []);
+    const abiertas = await this.prisma.tareaRobot.findMany({
       where: { robotPcId: pc.id, estado: { in: EN_CURSO } },
       select: { id: true, cuentaId: true },
     });
+    const viejas = abiertas.filter((v) => !siguen.has(v.id));
+    if (abiertas.length - viejas.length >= (enCurso ? MAX_TAREAS_PC : 1)) return null;
     for (const v of viejas) {
       await this.fallo(v.id, v.cuentaId, {
         motivo: 'NO_SE_PUDO',
@@ -880,17 +891,26 @@ export class GestionAutomaticaService implements OnModuleInit {
     // NV Robot (el programa viejo) no sabe recuperar la clave ni pedir códigos.
     const tipos = [...(programa === 'nv_access' ? TIPOS_TAREA_ROBOT : TIPOS_NV_ROBOT)];
     for (let intento = 0; intento < 5; intento++) {
-      const filas = await this.prisma.$queryRaw<{ id: string }[]>`
+      // El candado hace que las PCs tomen de a una: así el «nunca dos de la misma cuenta»
+      // también vale cuando varias piden en el mismo instante.
+      const filas = await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CANDADO_TOMAR})`;
+        return tx.$queryRaw<{ id: string }[]>`
         UPDATE "tareas_robot" SET "estado" = 'trabajando', "mensaje" = NULL, "robot_pc_id" = ${pc.id}::uuid
         WHERE "id" = (
           SELECT "id" FROM "tareas_robot"
           WHERE "estado" = 'en_cola' AND "plataforma" = ANY(${plataformas}::text[])
             AND "tipo" = ANY(${tipos}::text[])
+            AND "cuenta_id" NOT IN (
+              SELECT "cuenta_id" FROM "tareas_robot"
+              WHERE "estado" IN ('trabajando', 'esperando_ayuda')
+            )
           ORDER BY "creado_en" ASC, "id" ASC
           LIMIT 1
           FOR UPDATE SKIP LOCKED
         )
         RETURNING "id"`;
+      });
       const id = filas[0]?.id;
       if (!id) return null;
       const sig = await this.prisma.tareaRobot.findUnique({ where: { id } });

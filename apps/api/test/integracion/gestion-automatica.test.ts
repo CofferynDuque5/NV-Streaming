@@ -141,7 +141,7 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
         : { lectura: lectura('pago_fallido', enDias(21)) };
     await hacer(llave, segun);
     await hacer(llave, segun);
-    expect((await pc('POST', '/tomar', llave)).cuerpo).toEqual({ tarea: null });
+    expect((await pc('POST', '/tomar', llave)).cuerpo.tarea).toBeNull();
 
     const c1 = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } });
     expect(c1.facturaEn?.toISOString().slice(0, 10)).toBe(FACTURA_NUEVA);
@@ -329,7 +329,7 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     ).toBe('cancelada');
     const t = await hacer(llave, () => ({}));
     expect(t.tipo).toBe('cerrar_sesiones');
-    expect((await pc('POST', '/tomar', llave)).cuerpo).toEqual({ tarea: null });
+    expect((await pc('POST', '/tomar', llave)).cuerpo.tarea).toBeNull();
   });
 
   it('cancela de una vez todas las tareas en cola de la plataforma', async () => {
@@ -372,7 +372,7 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
       create: { tipo: 'gestion_automatica', activa: false },
       update: { activa: false },
     });
-    expect((await pc('POST', '/tomar', llave)).cuerpo).toEqual({ tarea: null });
+    expect((await pc('POST', '/tomar', llave)).cuerpo.tarea).toBeNull();
     const r = await e.operador.post(url, { tipo: 'revisar' });
     expect(r.estado).toBe(409);
     expect(r.cuerpo.error.codigo).toBe('GESTION_APAGADA');
@@ -448,7 +448,7 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(JSON.stringify(pcs)).not.toContain(llave);
 
     // /tomar sin trabajo.
-    expect((await pc('POST', '/tomar', llave)).cuerpo).toEqual({ tarea: null });
+    expect((await pc('POST', '/tomar', llave)).cuerpo.tarea).toBeNull();
 
     // ── Con éxito ──
     const url = `/gestion-automatica/disney/cuentas/${e.alDia}/tareas`;
@@ -660,7 +660,7 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     const viejo = await vincular(e.admin, 'PC vieja', 'nv_robot');
     const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
     expect((await e.operador.post('/gestion-automatica/netflix/revisar', {})).estado).toBe(202);
-    expect((await pc('POST', '/tomar', viejo.llave)).cuerpo).toEqual({ tarea: null });
+    expect((await pc('POST', '/tomar', viejo.llave)).cuerpo.tarea).toBeNull();
     const t = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
     expect(t).toMatchObject({
       plataforma: 'netflix',
@@ -726,7 +726,7 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(rec.estado).toBe(200);
     const t1 = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
     expect(t1).toMatchObject({ tipo: 'poner_pin', datos: { pin: '4321' } });
-    expect((await pc('POST', '/tomar', viejo.llave)).cuerpo).toEqual({ tarea: null });
+    expect((await pc('POST', '/tomar', viejo.llave)).cuerpo.tarea).toBeNull();
     const t2 = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
     expect(t2).toMatchObject({ tipo: 'recuperar_clave', correo: 'disney1@serviciosnat.com' });
     await pc('POST', `/tareas/${t2.id}/fin`, nuevo.llave, {
@@ -831,7 +831,7 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect((await pc('POST', '/cancelar', nuevo.llave, { todas: true })).cuerpo).toEqual({
       canceladas: 1,
     });
-    expect((await pc('POST', '/tomar', nuevo.llave)).cuerpo).toEqual({ tarea: null });
+    expect((await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea).toBeNull();
     const despues = await pc('GET', '/lista?plataforma=disney', nuevo.llave);
     expect(
       despues.cuerpo.cuentas.every(
@@ -863,7 +863,7 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     });
     expect(sinPerfil.cuerpo.tarea).toMatchObject({ detalle: 'sin perfil' });
     // NV Robot no las sabe hacer: solo NV ACCESS las recibe.
-    expect((await pc('POST', '/tomar', viejo.llave)).cuerpo).toEqual({ tarea: null });
+    expect((await pc('POST', '/tomar', viejo.llave)).cuerpo.tarea).toBeNull();
     const t = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
     expect(t.tipo).toBe('cortar_cliente');
     expect(t.datos.nombre).toBe(`Perfil ${perfil.numero}`);
@@ -1009,7 +1009,7 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
       tipo: 'activar_tv',
       detalle: '0705-1449 · Ana Pérez',
     });
-    expect((await pc('POST', '/tomar', viejo.llave)).cuerpo).toEqual({ tarea: null });
+    expect((await pc('POST', '/tomar', viejo.llave)).cuerpo.tarea).toBeNull();
     const t = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
     expect(t.tipo).toBe('activar_tv');
     expect(t.datos).toMatchObject({ codigo: '07051449', cliente: 'Ana Pérez' });
@@ -1224,6 +1224,78 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect((await pedir()).cuerpo.error.codigo).toBe('SIN_CLIENTE');
   });
 
+  it('/tomar con enCurso: hasta 3 a la vez, nunca dos de la misma cuenta', async () => {
+    const e = await escenario();
+    const { llave } = await vincular(e.admin, 'PC de Nathan');
+    const { servicioId } = await ctx.prisma.cuentaServicio.findUniqueOrThrow({
+      where: { id: e.alDia },
+    });
+    const otra = async (usuario: string) =>
+      (
+        await e.operador.post('/cuentas', {
+          servicioId,
+          usuario,
+          clave: 'Clave-Disney-1',
+          perfiles: 2,
+          facturaEn: FACTURA_AL_DIA,
+        })
+      ).cuerpo.id as string;
+    const c3 = await otra('disney3@serviciosnat.com');
+    const c4 = await otra('disney4@serviciosnat.com');
+    const pedir = async (cuenta: string, tipo: string) =>
+      expect(
+        (await e.operador.post(`/gestion-automatica/disney/cuentas/${cuenta}/tareas`, { tipo }))
+          .estado,
+      ).toBe(202);
+    await pedir(e.alDia, 'cerrar_sesiones');
+    await pedir(e.alDia, 'revisar');
+    await pedir(e.fallida, 'revisar');
+    await pedir(c3, 'revisar');
+    await pedir(c4, 'revisar');
+    const tomar = async (enCurso: string[]) =>
+      (await pc('POST', '/tomar', llave, { enCurso })).cuerpo.tarea as {
+        id: string;
+        correo: string;
+        tipo: string;
+      } | null;
+
+    const t1 = await tomar([]);
+    expect(t1?.correo).toBe('disney1@serviciosnat.com');
+    // La segunda de disney1 espera: se salta a la siguiente cuenta.
+    const t2 = await tomar([t1!.id]);
+    expect(t2?.correo).toBe('disney2@serviciosnat.com');
+    const t3 = await tomar([t1!.id, t2!.id]);
+    expect(t3?.correo).toBe('disney3@serviciosnat.com');
+    // Ya hace 3: no recibe más aunque haya cola.
+    expect(await tomar([t1!.id, t2!.id, t3!.id])).toBeNull();
+    expect(await ctx.prisma.tareaRobot.count({ where: { estado: 'trabajando' } })).toBe(3);
+
+    // Termina la de disney1: ahora sí le toca su segunda tarea (es la más vieja libre).
+    const fin = await pc('POST', `/tareas/${t1!.id}/fin`, llave, {
+      resultado: { mensaje: 'Listo.' },
+      sesion: SESION,
+    });
+    expect(fin.cuerpo, JSON.stringify(fin.cuerpo)).toEqual({ ok: true });
+    const t4 = await tomar([t2!.id, t3!.id]);
+    expect(t4?.correo).toBe('disney1@serviciosnat.com');
+    expect(t4?.tipo).toBe('revisar');
+
+    // La PC se reinició y ya no hace t2 ni t3: esas quedan con aviso y sigue con disney4.
+    const t5 = await tomar([t4!.id]);
+    expect(t5?.correo).toBe('disney4@serviciosnat.com');
+    const cortadas = await ctx.prisma.tareaRobot.findMany({
+      where: { id: { in: [t2!.id, t3!.id] } },
+    });
+    expect(cortadas.map((t) => t.estado)).toEqual(['error', 'error']);
+
+    // Un programa viejo (sin cuerpo) sigue con una sola a la vez.
+    expect((await pc('POST', '/tomar', llave)).cuerpo.tarea).toBeNull();
+    expect(await ctx.prisma.tareaRobot.count({ where: { estado: 'trabajando' } })).toBe(0);
+    // Más de 3 en curso no es un pedido válido.
+    const ids = [t1!.id, t2!.id, t3!.id, t4!.id];
+    expect((await pc('POST', '/tomar', llave, { enCurso: ids })).estado).toBe(400);
+  });
+
   it('/tomar es atómico: varias PCs a la vez nunca reciben la misma tarea', async () => {
     const e = await escenario();
     const llaves: string[] = [];
@@ -1236,11 +1308,11 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
 
     const r = await Promise.all(llaves.map((l) => pc('POST', '/tomar', l)));
     const ids = r.map((x) => x.cuerpo.tarea?.id).filter(Boolean);
-    expect(ids).toHaveLength(4);
-    expect(new Set(ids).size).toBe(4);
-    const tareas = await ctx.prisma.tareaRobot.findMany();
-    expect(tareas.every((t) => t.estado === 'trabajando' && t.robotPcId)).toBe(true);
-    expect(new Set(tareas.map((t) => t.robotPcId)).size).toBe(4);
+    // Una por cuenta: las otras dos esperan a que termine la de su cuenta.
+    expect(ids).toHaveLength(2);
+    const tareas = await ctx.prisma.tareaRobot.findMany({ where: { estado: 'trabajando' } });
+    expect(new Set(tareas.map((t) => t.cuentaId)).size).toBe(2);
+    expect(new Set(tareas.map((t) => t.robotPcId)).size).toBe(2);
   });
 
   it('ya no existen la salida, el proxy, el país ni la pantalla en vivo del servidor', async () => {
