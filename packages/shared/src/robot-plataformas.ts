@@ -658,6 +658,17 @@ export type FinTareaPc = z.infer<typeof finTareaPcSchema>;
 
 export const ayudaPcSchema = z.object({ mensaje: z.string().min(1).max(300) });
 export const codigoPcSchema = z.object({ desde: z.string().datetime() });
+
+/** Cuántas tareas a la vez hace una PC con NV ACCESS (cada una en su ventana). */
+export const MAX_TAREAS_PC = 3;
+
+/**
+ * La PC pide trabajo diciendo qué tareas sigue haciendo. Sin cuerpo (programas viejos):
+ * una sola tarea a la vez, como antes.
+ */
+export const tomarPcSchema = z.object({
+  enCurso: z.array(z.string().uuid()).max(MAX_TAREAS_PC).optional(),
+});
 export const aprenderPcSchema = z.object({
   paso: z.string().min(1).max(80),
   texto: z.string().min(1).max(80),

@@ -20,6 +20,7 @@ import {
   buscarCuentaPcSchema,
   pedirTareaPcSchema,
   codigoPcSchema,
+  tomarPcSchema,
   fechaCuentaPcSchema,
   finTareaPcSchema,
   listaCuentasPcSchema,
@@ -82,9 +83,12 @@ export class RobotPcController {
   @Post('tomar')
   @HttpCode(200)
   @Header('Cache-Control', SIN_CACHE)
-  async tomar(@Headers_() h: Record<string, string | string[] | undefined>) {
+  async tomar(
+    @Headers_() h: Record<string, string | string[] | undefined>,
+    @Body(validar(tomarPcSchema)) cuerpo: z.output<typeof tomarPcSchema>,
+  ) {
     const pc = await this.pc(h[LLAVE_PC]);
-    return { tarea: await this.gestion.tomarPc(pc) };
+    return { tarea: await this.gestion.tomarPc(pc, cuerpo?.enCurso) };
   }
 
   @Get('tareas/:id/estado')
