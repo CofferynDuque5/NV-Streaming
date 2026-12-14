@@ -19,6 +19,7 @@ export const PLATAFORMAS_ROBOT = [
   'youtube',
   'apple',
   'spotify',
+  'chatgpt',
 ] as const;
 export type PlataformaRobot = (typeof PLATAFORMAS_ROBOT)[number];
 export const plataformaRobotSchema = z.enum(PLATAFORMAS_ROBOT);
@@ -40,6 +41,7 @@ export const NOMBRE_PLATAFORMA_ROBOT: Record<PlataformaRobot, string> = {
   youtube: 'YouTube Premium',
   apple: 'Apple TV+',
   spotify: 'Spotify',
+  chatgpt: 'ChatGPT',
 };
 
 /** Programa que corre en la PC vinculada. */

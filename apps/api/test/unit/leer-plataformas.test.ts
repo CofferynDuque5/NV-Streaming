@@ -241,3 +241,18 @@ describe('Apple TV: correos del corte', () => {
     );
   });
 });
+
+describe('ChatGPT: correos del corte', () => {
+  it('reconoce los códigos de OpenAI (entrar, verificar y restablecer la clave)', () => {
+    expect(
+      esCorreoCodigo('chatgpt', 'OpenAI <noreply@tm.openai.com>', 'Tu código de ChatGPT es 482913'),
+    ).toBe(true);
+    expect(
+      esCorreoCodigo('chatgpt', 'ChatGPT <noreply@tm.openai.com>', 'Your ChatGPT code is 482913'),
+    ).toBe(true);
+    expect(esCorreoCodigo('chatgpt', 'Apple <no_reply@email.apple.com>', 'Your sign-in code')).toBe(
+      false,
+    );
+    expect(codigoDelCorreo('Tu código de ChatGPT es 482913', 'Ingresa este código')).toBe('482913');
+  });
+});
