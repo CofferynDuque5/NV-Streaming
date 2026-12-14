@@ -1442,7 +1442,7 @@ export class GestionAutomaticaService implements OnModuleInit {
     e: { perfilId: string; pin?: string },
     plataforma: PlataformaRobot,
     tareaId: string,
-  ): Promise<{ pin: string; nombre: string } | { clave: string }> {
+  ): Promise<{ pin: string; nombre: string } | { clave: string; claveAnterior?: string }> {
     if (corteConClave(plataforma))
       return this.datosCorteSpotify(cuentaId, e.perfilId, tareaId, plataforma);
     const p = await this.prisma.perfilCuenta.findFirst({
@@ -1488,7 +1488,7 @@ export class GestionAutomaticaService implements OnModuleInit {
     perfilId: string,
     tareaId: string,
     plataforma: PlataformaRobot = 'spotify',
-  ): Promise<{ clave: string }> {
+  ): Promise<{ clave: string; claveAnterior?: string }> {
     const p = await this.prisma.perfilCuenta.findFirst({
       where: { id: perfilId, cuentaId },
       select: {
@@ -1529,12 +1529,18 @@ export class GestionAutomaticaService implements OnModuleInit {
       );
     }
     const clave = claveCorte((n) => randomInt(n));
+    // Apple TV entra a la web antes de cambiarla: si el código no llega, usa la clave de
+    // antes (el panel guarda la nueva al cortar, antes de que el robot entre).
+    const claveAnterior =
+      plataforma === 'apple'
+        ? this.cifrador.descifrar(p.cuenta.claveCifrada, contextoClave(cuentaId))
+        : undefined;
     const porque = await this.cortarEnPanel(
       { id: tareaId, cuentaId, perfilId },
       { nuevaClave: clave },
     );
     if (porque) throw new ErrorApp(409, 'CORTE_PANEL', `No se pudo cortar en el panel: ${porque}`);
-    return { clave };
+    return claveAnterior ? { clave, claveAnterior } : { clave };
   }
 
   /**

@@ -11,6 +11,8 @@ import { ErrorCuenta, type Navegante } from './navegante.js';
 /** Lo que hace falta para el cambio (se guarda cifrado en la tarea). */
 export interface DatosTarea {
   clave?: string;
+  /** Corte de Apple TV: la clave que tenía la cuenta antes del corte (para entrar si no llega el código). */
+  claveAnterior?: string;
   pin?: string;
   nombre?: string;
   nombreWeb?: string;
