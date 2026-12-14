@@ -180,7 +180,7 @@ export function esCorreoCodigo(plataforma: PlataformaRobot, de: string, asunto: 
   }
   const remitente = REMITENTES[plataforma];
   if (!remitente.test(d)) return false;
-  return /verific|codigo|code|otp|inicio de sesion|iniciar sesion|sign-?in|intento|contrasena unica|one time password|acceso temporal|passcode/.test(
+  return /verific|verify|codigo|code|otp|inicio de sesion|iniciar sesion|sign-?in|intento|contrasena unica|one time password|acceso temporal|passcode/.test(
     a,
   );
 }
