@@ -227,3 +227,17 @@ describe('corte de Spotify', () => {
     ).toBeNull();
   });
 });
+
+describe('Apple TV: correos del corte', () => {
+  it('reconoce el código de inicio de sesión y el de verificar el correo (restablecer clave)', () => {
+    expect(
+      esCorreoCodigo('apple', 'Apple <no_reply@email.apple.com>', 'Your sign-in code for Apple TV'),
+    ).toBe(true);
+    expect(
+      esCorreoCodigo('apple', 'Apple <appleid@id.apple.com>', 'Verify your email address'),
+    ).toBe(true);
+    expect(esCorreoCodigo('apple', 'Spotify <no-reply@spotify.com>', 'Your sign-in code')).toBe(
+      false,
+    );
+  });
+});

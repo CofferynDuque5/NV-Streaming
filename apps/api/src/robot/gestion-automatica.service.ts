@@ -88,6 +88,14 @@ const NOMBRES_SERVICIO: Record<PlataformaRobot, string[]> = {
   spotify: ['spotify'],
 };
 
+/**
+ * Plataformas donde «Cortar cliente» cambia la contraseña de toda la cuenta (no hay PIN por
+ * perfil): el panel corta primero con «Nueva contraseña» y el robot la pone en la web.
+ */
+const CORTE_CON_CLAVE: readonly PlataformaRobot[] = ['spotify', 'apple'];
+export const corteConClave = (p: string): boolean =>
+  (CORTE_CON_CLAVE as readonly string[]).includes(p);
+
 /** Qué servicios cuentan como cada plataforma (por el nombre del servicio). */
 export function filtroServicio(plataforma: PlataformaRobot): Prisma.ServicioWhereInput {
   return {
@@ -584,10 +592,10 @@ export class GestionAutomaticaService implements OnModuleInit {
       where: { id: tareaId },
       select: { tipo: true, plataforma: true },
     });
-    // Corte de Spotify: el panel ya cortó y guardó la clave; Spotify todavía no la tiene.
+    // Corte con clave (Spotify, Apple TV): el panel ya cortó y guardó la clave; la web todavía no la tiene.
     const mensaje =
-      t?.tipo === 'cortar_cliente' && t.plataforma === 'spotify'
-        ? `Spotify aún no tiene la clave nueva (el cliente ya está cortado en NV Streaming y la clave quedó guardada). Pide otra vez «Cortar cliente» en ese cupo para reintentar con la misma. ${e.mensaje}`
+      t?.tipo === 'cortar_cliente' && corteConClave(t.plataforma)
+        ? `${NOMBRE_PLATAFORMA_ROBOT[t.plataforma as PlataformaRobot]} aún no tiene la clave nueva (el cliente ya está cortado en NV Streaming y la clave quedó guardada). Pide otra vez «Cortar cliente» en ese cupo para reintentar con la misma. ${e.mensaje}`
         : e.mensaje;
     await this.prisma.tareaRobot.update({
       where: { id: tareaId },
@@ -1131,11 +1139,10 @@ export class GestionAutomaticaService implements OnModuleInit {
       if (!s.datos.clave) return { ok: false };
       resultado.claveNueva = s.datos.clave;
     }
-    const corteSpotify = tipo === 'cortar_cliente' && t.plataforma === 'spotify';
+    const corteSpotify = tipo === 'cortar_cliente' && corteConClave(t.plataforma);
     if (corteSpotify) {
       // El panel ya cortó al pedirlo y guardó la clave: aquí solo se confirma.
-      resultado.mensaje =
-        'Spotify ya tiene la contraseña nueva, la misma que guardó NV Streaming al cortar al cliente.';
+      resultado.mensaje = `${NOMBRE_PLATAFORMA_ROBOT[t.plataforma as PlataformaRobot]} ya tiene la contraseña nueva, la misma que guardó NV Streaming al cortar al cliente.`;
     }
     if (
       tipo === 'crear_perfil' ||
@@ -1435,8 +1442,9 @@ export class GestionAutomaticaService implements OnModuleInit {
     e: { perfilId: string; pin?: string },
     plataforma: PlataformaRobot,
     tareaId: string,
-  ): Promise<{ pin: string; nombre: string } | { clave: string }> {
-    if (plataforma === 'spotify') return this.datosCorteSpotify(cuentaId, e.perfilId, tareaId);
+  ): Promise<{ pin: string; nombre: string } | { clave: string; claveAnterior?: string }> {
+    if (corteConClave(plataforma))
+      return this.datosCorteSpotify(cuentaId, e.perfilId, tareaId, plataforma);
     const p = await this.prisma.perfilCuenta.findFirst({
       where: { id: e.perfilId, cuentaId },
       select: {
@@ -1479,7 +1487,8 @@ export class GestionAutomaticaService implements OnModuleInit {
     cuentaId: string,
     perfilId: string,
     tareaId: string,
-  ): Promise<{ clave: string }> {
+    plataforma: PlataformaRobot = 'spotify',
+  ): Promise<{ clave: string; claveAnterior?: string }> {
     const p = await this.prisma.perfilCuenta.findFirst({
       where: { id: perfilId, cuentaId },
       select: {
@@ -1501,7 +1510,7 @@ export class GestionAutomaticaService implements OnModuleInit {
     if (!p.suscripcion) {
       // ¿Reintento? El panel ya cortó y el robot no llegó a ponerla en Spotify.
       const ultimo = await this.prisma.tareaRobot.findFirst({
-        where: { cuentaId, perfilId, plataforma: 'spotify', tipo: 'cortar_cliente' },
+        where: { cuentaId, perfilId, plataforma, tipo: 'cortar_cliente' },
         orderBy: { creadoEn: 'desc' },
         select: { estado: true },
       });
@@ -1520,12 +1529,18 @@ export class GestionAutomaticaService implements OnModuleInit {
       );
     }
     const clave = claveCorte((n) => randomInt(n));
+    // Apple TV entra a la web antes de cambiarla: si el código no llega, usa la clave de
+    // antes (el panel guarda la nueva al cortar, antes de que el robot entre).
+    const claveAnterior =
+      plataforma === 'apple'
+        ? this.cifrador.descifrar(p.cuenta.claveCifrada, contextoClave(cuentaId))
+        : undefined;
     const porque = await this.cortarEnPanel(
       { id: tareaId, cuentaId, perfilId },
       { nuevaClave: clave },
     );
     if (porque) throw new ErrorApp(409, 'CORTE_PANEL', `No se pudo cortar en el panel: ${porque}`);
-    return { clave };
+    return claveAnterior ? { clave, claveAnterior } : { clave };
   }
 
   /**
