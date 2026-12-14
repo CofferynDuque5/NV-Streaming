@@ -196,12 +196,16 @@ const REMITENTES: Record<Exclude<PlataformaRobot, 'disney'>, RegExp> = {
   youtube: /youtube|google/,
   apple: /apple|itunes/,
   spotify: /spotify/,
+  chatgpt: /openai|chatgpt/,
 };
 
-/** Código de 6 dígitos del correo (Disney y Amazon lo mandan solo en su línea). */
+/** Código de 6 dígitos del correo (Disney y Amazon lo mandan solo en su línea; OpenAI, al final del asunto). */
 export function codigoDelCorreo(asunto: string, texto: string): string | null {
   const c = codigoDe(asunto, texto);
   if (c && /^\d{6}$/.test(c)) return c;
+  // OpenAI lo pone al final del asunto: «Tu código de ChatGPT es 482913».
+  const alFinal = /(?:c[oó]digo|code)\b.*?\b(\d{6})\s*$/i.exec(asunto)?.[1];
+  if (alFinal) return alFinal;
   const solo = texto
     .split(/\n/)
     .map((l) => l.replace(/\s/g, ''))

@@ -86,13 +86,14 @@ const NOMBRES_SERVICIO: Record<PlataformaRobot, string[]> = {
   youtube: ['youtube'],
   apple: ['apple'],
   spotify: ['spotify'],
+  chatgpt: ['chatgpt', 'openai'],
 };
 
 /**
  * Plataformas donde «Cortar cliente» cambia la contraseña de toda la cuenta (no hay PIN por
  * perfil): el panel corta primero con «Nueva contraseña» y el robot la pone en la web.
  */
-const CORTE_CON_CLAVE: readonly PlataformaRobot[] = ['spotify', 'apple'];
+const CORTE_CON_CLAVE: readonly PlataformaRobot[] = ['spotify', 'apple', 'chatgpt'];
 export const corteConClave = (p: string): boolean =>
   (CORTE_CON_CLAVE as readonly string[]).includes(p);
 
@@ -1529,10 +1530,10 @@ export class GestionAutomaticaService implements OnModuleInit {
       );
     }
     const clave = claveCorte((n) => randomInt(n));
-    // Apple TV entra a la web antes de cambiarla: si el código no llega, usa la clave de
-    // antes (el panel guarda la nueva al cortar, antes de que el robot entre).
+    // Apple TV y ChatGPT entran a la web antes de cambiarla: si el código no llega, usan la
+    // clave de antes (el panel guarda la nueva al cortar, antes de que el robot entre).
     const claveAnterior =
-      plataforma === 'apple'
+      plataforma === 'apple' || plataforma === 'chatgpt'
         ? this.cifrador.descifrar(p.cuenta.claveCifrada, contextoClave(cuentaId))
         : undefined;
     const porque = await this.cortarEnPanel(
