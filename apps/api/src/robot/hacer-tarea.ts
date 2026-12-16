@@ -18,6 +18,9 @@ export interface DatosTarea {
   nombreWeb?: string;
   codigo?: string;
   cliente?: string;
+  /** Unir al plan (Spotify): la cuenta del cliente (correo y clave de miembro del cupo). */
+  miembroCorreo?: string;
+  miembroClave?: string;
 }
 
 export interface Resultado {
@@ -83,6 +86,7 @@ export async function hacerTarea(
     case 'cortar_cliente':
     case 'cerrar_dispositivos':
     case 'activar_tv':
+    case 'unir_plan':
       throw new ErrorCuenta(
         'NO_SE_PUDO',
         'Esta tarea la hace NV ACCESS. Actualiza el programa de la PC.',

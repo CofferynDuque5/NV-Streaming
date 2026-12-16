@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Cifrador } from '../../src/comun/cripto.js';
-import { contextoClave, contextoPin } from '../../src/cuentas/cuentas.service.js';
+import {
+  contextoClave,
+  contextoClaveMiembro,
+  contextoMiembro,
+  contextoPin,
+} from '../../src/cuentas/cuentas.service.js';
 import { conectar, type Contexto, crearContexto, limpiar, prepararCatalogo } from './ayudas.js';
 
 let ctx: Contexto;
@@ -1222,6 +1227,75 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(tarea.mensaje).toMatch(/Spotify ya tiene la contraseña nueva/);
     // Ya salió bien: un cupo libre sin corte pendiente no tiene nada que cortar.
     expect((await pedir()).cuerpo.error.codigo).toBe('SIN_CLIENTE');
+  });
+
+  it('NV Cuentas: «Unir al plan» de Spotify lleva a NV ACCESS el correo y la clave del miembro (solo NV ACCESS)', async () => {
+    const e = await escenario();
+    const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
+    const c = (await pc('GET', '/cuentas?correo=disney1@serviciosnat.com', nuevo.llave)).cuerpo
+      .cuenta;
+    const [titular, miembro] = c.perfilesPanel;
+    const pedir = (perfilId: string) =>
+      pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, {
+        tipo: 'unir_plan',
+        perfilId,
+        nombreWeb: 'Fran Ruiz',
+      });
+    // Disney+ no tiene planes que unir.
+    expect((await pedir(miembro.perfilId)).cuerpo.error.codigo).toBe('SOLO_SPOTIFY');
+    const servicio = await ctx.prisma.cuentaServicio.findUniqueOrThrow({
+      where: { id: e.alDia },
+      select: { servicioId: true },
+    });
+    await ctx.prisma.servicio.update({
+      where: { id: servicio.servicioId },
+      data: { nombre: 'Spotify Premium' },
+    });
+    await ctx.prisma.cuentaServicio.update({ where: { id: e.alDia }, data: { modo: 'perfiles' } });
+    // El cupo 1 es la principal, no un miembro.
+    expect((await pedir(titular.perfilId)).cuerpo.error.codigo).toBe('NO_ES_MIEMBRO');
+    // Sin el correo y la clave de Spotify del cliente no se puede.
+    expect((await pedir(miembro.perfilId)).cuerpo.error.codigo).toBe('SIN_DATOS_MIEMBRO');
+    await ctx.prisma.perfilCuenta.update({
+      where: { id: miembro.perfilId },
+      data: {
+        usuarioMiembroCifrado: cifrador.cifrar(
+          'fran.druiz10+1@gmail.com',
+          contextoMiembro(miembro.perfilId),
+        ),
+        claveMiembroCifrada: cifrador.cifrar(
+          'Clave-Del-Cliente-1',
+          contextoClaveMiembro(miembro.perfilId),
+        ),
+      },
+    });
+    const pedido = await pedir(miembro.perfilId);
+    expect(pedido.estado, JSON.stringify(pedido.cuerpo)).toBe(200);
+    expect(pedido.cuerpo.tarea).toMatchObject({ tipo: 'unir_plan', detalle: 'Fran Ruiz' });
+    // La clave del cliente nunca sale en la respuesta de NV Cuentas.
+    expect(JSON.stringify(pedido.cuerpo)).not.toContain('Clave-Del-Cliente-1');
+    // El panel (NV Streaming) no la pide: es solo de NV ACCESS.
+    const panel = await e.operador.post(`/gestion-automatica/spotify/cuentas/${e.alDia}/tareas`, {
+      tipo: 'unir_plan',
+      perfilId: miembro.perfilId,
+    });
+    expect(panel.estado).toBe(400);
+    const t = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t.tipo).toBe('unir_plan');
+    expect(t.datos).toMatchObject({
+      miembroCorreo: 'fran.druiz10+1@gmail.com',
+      miembroClave: 'Clave-Del-Cliente-1',
+    });
+    const fin = await pc('POST', `/tareas/${t.id}/fin`, nuevo.llave, {
+      resultado: {
+        mensaje: '«Fran Ruiz» quedó unido al plan (India): la principal ahora tiene 3/3 en uso.',
+      },
+      sesion: SESION,
+    });
+    expect(fin.cuerpo, JSON.stringify(fin.cuerpo)).toEqual({ ok: true });
+    const lista = await ctx.prisma.tareaRobot.findUniqueOrThrow({ where: { id: t.id } });
+    expect(lista.estado).toBe('lista');
+    expect(lista.datosCifrados).toBeNull();
   });
 
   it('/tomar con enCurso: hasta 3 a la vez, nunca dos de la misma cuenta', async () => {

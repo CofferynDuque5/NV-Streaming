@@ -66,6 +66,7 @@ export const TIPOS_TAREA_ROBOT = [
   'cortar_cliente',
   'cerrar_dispositivos',
   'activar_tv',
+  'unir_plan',
 ] as const;
 export type TipoTareaRobot = (typeof TIPOS_TAREA_ROBOT)[number];
 
@@ -83,6 +84,7 @@ export const NOMBRE_TAREA_ROBOT: Record<TipoTareaRobot, string> = {
   cortar_cliente: 'Cortar cliente',
   cerrar_dispositivos: 'Cerrar dispositivos',
   activar_tv: 'Código QR (TV)',
+  unir_plan: 'Unir al plan',
 };
 
 /** Tareas que sabe hacer NV Robot (el programa viejo); NV ACCESS las hace todas. */
@@ -205,6 +207,15 @@ export const pedirTareaPcSchema = z.union([
     tipo: z.literal('poner_pin'),
     nombreWeb: nombrePerfil,
     perfilId: uuidSchema,
+  }),
+  /**
+   * Spotify (solo NV ACCESS): activar o reactivar a un cliente. El robot une la cuenta del
+   * cliente (correo y clave de miembro guardados en ese cupo) al plan de esta principal.
+   */
+  z.object({
+    tipo: z.literal('unir_plan'),
+    perfilId: uuidSchema,
+    nombreWeb: nombrePerfil.optional(),
   }),
 ]);
 export type PedirTareaPcEntrada = z.infer<typeof pedirTareaPcSchema>;

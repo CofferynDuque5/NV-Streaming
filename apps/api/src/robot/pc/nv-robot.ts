@@ -56,6 +56,7 @@ const NOMBRE_TAREA: Record<TareaPc['tipo'], string> = {
   cortar_cliente: 'Cortar cliente',
   cerrar_dispositivos: 'Cerrar dispositivos',
   activar_tv: 'Código QR (TV)',
+  unir_plan: 'Unir al plan',
 };
 
 interface Config {
