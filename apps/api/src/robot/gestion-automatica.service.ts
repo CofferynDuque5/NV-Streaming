@@ -43,6 +43,8 @@ import { inicioDiaCaracas } from '../automatizaciones/horario.js';
 import { SuscripcionesService } from '../suscripciones/suscripciones.service.js';
 import {
   contextoClave,
+  contextoClaveMiembro,
+  contextoMiembro,
   contextoPin,
   contextoUsuario,
   CuentasService,
@@ -125,6 +127,8 @@ function detalleDe(e: PedirTareaRobotEntrada | PedirTareaPcEntrada): string | nu
     case 'quitar_pin':
     case 'cortar_cliente':
       return e.nombreWeb;
+    case 'unir_plan':
+      return e.nombreWeb ?? null;
     case 'cerrar_dispositivos':
       return e.nombreWeb ?? 'sin perfil';
     case 'activar_tv':
@@ -1577,6 +1581,52 @@ export class GestionAutomaticaService implements OnModuleInit {
     }
   }
 
+  /**
+   * «Unir al plan» (activar o reactivar en Spotify): el robot entra a la cuenta del cliente
+   * con el correo y la clave de miembro de ese cupo y la une al plan de esta principal.
+   */
+  private async datosUnirPlan(
+    cuentaId: string,
+    perfilId: string,
+    plataforma: PlataformaRobot,
+  ): Promise<DatosTarea> {
+    if (plataforma !== 'spotify') {
+      throw new ErrorApp(409, 'SOLO_SPOTIFY', 'Unir al plan es solo para Spotify.');
+    }
+    const p = await this.prisma.perfilCuenta.findFirst({
+      where: { id: perfilId, cuentaId },
+      select: {
+        id: true,
+        numero: true,
+        usuarioMiembroCifrado: true,
+        claveMiembroCifrada: true,
+        cuenta: { select: { modo: true } },
+        suscripcion: { select: { cliente: { select: { nombre: true } } } },
+      },
+    });
+    if (!p) throw Errores.noEncontrado('El cupo');
+    if (p.numero === 1 || p.cuenta.modo === 'completa') {
+      throw new ErrorApp(
+        409,
+        'NO_ES_MIEMBRO',
+        'Ese cupo no es un miembro del plan: el cupo 1 es la cuenta principal.',
+      );
+    }
+    if (!p.usuarioMiembroCifrado || !p.claveMiembroCifrada) {
+      throw new ErrorApp(
+        409,
+        'SIN_DATOS_MIEMBRO',
+        'Ese cupo no tiene guardados el correo y la contraseña de la cuenta Spotify del cliente. Ponlos en el cupo y vuelve a pedirlo.',
+      );
+    }
+    const cliente = p.suscripcion?.cliente?.nombre?.trim();
+    return {
+      miembroCorreo: this.cifrador.descifrar(p.usuarioMiembroCifrado, contextoMiembro(p.id)).trim(),
+      miembroClave: this.cifrador.descifrar(p.claveMiembroCifrada, contextoClaveMiembro(p.id)),
+      ...(cliente ? { cliente: cliente.slice(0, 60) } : {}),
+    };
+  }
+
   /** NV ACCESS pide una tarea para una cuenta del panel. Queda en la cola como las del panel. */
   async pedirPc(pc: RobotPc, cuentaId: string, e: PedirTareaPcEntrada): Promise<TareaRobotPublica> {
     await this.exigirEncendida();
@@ -1632,6 +1682,8 @@ export class GestionAutomaticaService implements OnModuleInit {
     if ('nombreWeb' in e && e.nombreWeb) datos.nombreWeb = e.nombreWeb;
     if (e.tipo === 'activar_tv')
       Object.assign(datos, { codigo: e.codigo, ...(e.cliente ? { cliente: e.cliente } : {}) });
+    if (e.tipo === 'unir_plan')
+      Object.assign(datos, await this.datosUnirPlan(cuentaId, e.perfilId, plataforma));
     const id = randomUUID();
     // Va al final: en Spotify, el corte del panel se hace aquí mismo.
     if (e.tipo === 'cortar_cliente')
