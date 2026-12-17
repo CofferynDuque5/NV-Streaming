@@ -228,6 +228,38 @@ describe('corte de Spotify', () => {
   });
 });
 
+describe('Netflix: enlace para crear la contraseña nueva', () => {
+  it('solo de correos de Netflix y solo netflix.com/password?g=…', async () => {
+    const { enlaceRestablecerNetflix } =
+      await import('../../src/robot/gestion-automatica.service.js');
+    const html =
+      '<a href="https://www.netflix.com/browse">Netflix</a>' +
+      '<a href="https://www.netflix.com/password?g=AbC-123&amp;lkid=URL_PASSWORD">Restablecer contraseña</a>';
+    expect(enlaceRestablecerNetflix('Netflix <info@account.netflix.com>', html, null)).toBe(
+      'https://www.netflix.com/password?g=AbC-123&lkid=URL_PASSWORD',
+    );
+    expect(enlaceRestablecerNetflix('Spotify <no-reply@spotify.com>', html, null)).toBeNull();
+    expect(
+      enlaceRestablecerNetflix(
+        'Netflix',
+        null,
+        'Abre https://www.netflix.com/ve-es/password?lnktrk=EVO&g=xyz en tu navegador',
+      ),
+    ).toBe('https://www.netflix.com/ve-es/password?lnktrk=EVO&g=xyz');
+    // Sin el token «g» no sirve, y otro dominio tampoco.
+    expect(
+      enlaceRestablecerNetflix('Netflix', '<a href="https://www.netflix.com/password">x</a>', null),
+    ).toBeNull();
+    expect(
+      enlaceRestablecerNetflix(
+        'Netflix',
+        '<a href="https://netflix.com.evil.io/password?g=1">x</a>',
+        null,
+      ),
+    ).toBeNull();
+  });
+});
+
 describe('Apple TV: correos del corte', () => {
   it('reconoce el código de inicio de sesión y el de verificar el correo (restablecer clave)', () => {
     expect(

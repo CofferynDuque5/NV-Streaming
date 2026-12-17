@@ -134,7 +134,7 @@ export class RobotPcController {
     return this.gestion.codigoPc(await this.pc(h[LLAVE_PC]), id, new Date(cuerpo.desde));
   }
 
-  /** Corte de Spotify: el enlace para crear la contraseña nueva (de tus buzones). */
+  /** Corte de Spotify o clave de Netflix: el enlace para crear la contraseña nueva (de tus buzones). */
   @Post('tareas/:id/enlace')
   @HttpCode(200)
   @Header('Cache-Control', SIN_CACHE)

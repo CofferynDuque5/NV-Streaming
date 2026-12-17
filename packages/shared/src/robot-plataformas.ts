@@ -28,6 +28,13 @@ export const esPlataformaRobot = (v: string): v is PlataformaRobot =>
 
 /** Las que sabe hacer el programa NV Robot (el primero); NV ACCESS las hace todas. */
 export const PLATAFORMAS_NV_ROBOT = ['disney', 'prime'] as const;
+
+/**
+ * «Cambiar contraseña» con el enlace de restablecer (solo NV ACCESS): enciende la NVPN en el
+ * país de la cuenta (`TareaPc.pais`), pide el enlace en la web de la plataforma, lo pide al
+ * panel con POST tareas/:id/enlace y crea ahí la clave de `datos.clave`.
+ */
+export const CLAVE_POR_ENLACE = ['netflix'] as const;
 export type PlataformaNvRobot = (typeof PLATAFORMAS_NV_ROBOT)[number];
 
 export const NOMBRE_PLATAFORMA_ROBOT: Record<PlataformaRobot, string> = {
@@ -527,6 +534,17 @@ export interface TareaPc {
   clave: string;
   /** Cookies guardadas (JSON de Playwright), o null para entrar de cero. */
   sesion: string | null;
+  /**
+   * País de la cuenta (2 letras, p. ej. «CO»), o null si el panel no lo sabe. NV ACCESS
+   * enciende la NVPN en ese país antes de entrar a la plataforma.
+   */
+  pais?: string | null;
+  /**
+   * true: la clave se cambia con el enlace de restablecer, con la NVPN encendida en `pais`:
+   * pedir el enlace en la web (sin entrar), POST tareas/:id/enlace hasta que llegue, abrirlo
+   * y crear la clave de `datos.clave`. Ver CLAVE_POR_ENLACE.
+   */
+  porEnlace?: boolean;
   /** Clave nueva, PIN o nombres de perfil, según la tarea. */
   datos: {
     clave?: string;
