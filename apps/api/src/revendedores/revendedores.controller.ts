@@ -479,6 +479,18 @@ export class RevendedoresController {
     return this.revendedores.asignarClientes(auth, id, cuerpo, cliente);
   }
 
+  /** Pasa a su cartera los servicios que tenía como cliente antes de ser revendedor. */
+  @Post(':id/servicios-de-cliente')
+  @RequierePermiso('revendedores.gestionar')
+  @HttpCode(200)
+  pasarServiciosDeCliente(
+    @Auth() auth: ContextoAuth,
+    @Param('id', idValido) id: string,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.revendedores.pasarServiciosDeCliente(auth, id, cliente);
+  }
+
   @Get(':id/clientes')
   @RequierePermiso('revendedores.ver')
   clientes(@Param('id', idValido) id: string) {

@@ -25,6 +25,7 @@ import {
   AjustarSaldo,
   AsignarClientesManual,
   EditarCondiciones,
+  PasarServiciosDeCliente,
   RevisarSolicitud,
   TraerClientesGestor,
 } from '@/componentes/admin/revendedores';
@@ -132,6 +133,12 @@ export default async function FichaRevendedor({
       {r.motivoEstado && (r.estado === 'suspendido' || r.estado === 'rechazado') && (
         <Alerta tono={r.estado === 'suspendido' ? 'peligro' : 'aviso'} titulo="Motivo">
           {r.motivoEstado}
+        </Alerta>
+      )}
+
+      {puedeGestionar && r.serviciosDeCliente > 0 && (
+        <Alerta tono="aviso" titulo="Servicios de cuando era cliente">
+          <PasarServiciosDeCliente revendedorId={r.id} cantidad={r.serviciosDeCliente} />
         </Alerta>
       )}
 
