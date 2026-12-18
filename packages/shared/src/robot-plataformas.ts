@@ -35,6 +35,27 @@ export const PLATAFORMAS_NV_ROBOT = ['disney', 'prime'] as const;
  * panel con POST tareas/:id/enlace y crea ahí la clave de `datos.clave`.
  */
 export const CLAVE_POR_ENLACE = ['netflix'] as const;
+
+/**
+ * País de una cuenta por su correo: las cuentas privadas llevan el país al final de la
+ * etiqueta, antes de la arroba («ana+juan.perez2.co@outlook.com» → «CO»). Solo cuenta si el
+ * correo tiene «+» (así «jo.de@gmail.com» no se lee como Alemania). null si no lo trae.
+ */
+export function paisDeCorreo(correo: string | null | undefined): string | null {
+  const local = (correo ?? '').trim().toLowerCase().split('@')[0] ?? '';
+  const etiqueta = local.includes('+') ? local.slice(local.lastIndexOf('+') + 1) : '';
+  const m = /\.([a-z]{2})$/.exec(etiqueta);
+  return m ? m[1]!.toUpperCase() : null;
+}
+
+/** Cómo va el último «Cambiar contraseña» que pidió un cliente o revendedor (sin la clave). */
+export interface EstadoCambioClave {
+  /** null: nunca se pidió. */
+  estado: EstadoTareaRobot | null;
+  mensaje: string | null;
+  creadaEn: string | null;
+  terminadaEn: string | null;
+}
 export type PlataformaNvRobot = (typeof PLATAFORMAS_NV_ROBOT)[number];
 
 export const NOMBRE_PLATAFORMA_ROBOT: Record<PlataformaRobot, string> = {

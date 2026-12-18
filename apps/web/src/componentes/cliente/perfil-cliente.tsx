@@ -3,14 +3,15 @@
 import {
   type AccionProveedor,
   type CodigoDelCliente,
+  type EstadoCambioClave,
   type PerfilDelCliente,
   type PerfilRevelado,
   type ResultadoProveedor,
   ZONA_HORARIA,
 } from '@nv/shared';
 import clsx from 'clsx';
-import { ChevronDown, ExternalLink, EyeOff, MailSearch } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { ChevronDown, ExternalLink, EyeOff, KeyRound, MailSearch } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Boton } from '@/componentes/ui/boton';
 import { type ErrorLlamada, llamarApi } from '@/lib/api-cliente';
 import { BotonCopiar, MensajeError, PildoraEstado } from './pago';
@@ -229,6 +230,104 @@ function PedirCodigo({ suscripcionId, ruta }: { suscripcionId: string; ruta: str
   );
 }
 
+const EN_CURSO_CLAVE = ['en_cola', 'trabajando', 'esperando_ayuda'];
+
+/**
+ * Cuenta individual de Netflix: «Cambiar contraseña» lo hace NV ACCESS en la PC del equipo
+ * (NVPN del país de la cuenta y enlace de restablecer). Se sigue el avance cada 5 s y, al
+ * terminar, la clave nueva sale al abrir los datos.
+ */
+function CambiarClave({
+  suscripcionId,
+  ruta,
+  alTerminar,
+}: {
+  suscripcionId: string;
+  ruta: string;
+  alTerminar: () => void;
+}) {
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState<ErrorLlamada | null>(null);
+  const [estado, setEstado] = useState<EstadoCambioClave | null>(null);
+  const url = `${ruta}/${suscripcionId}/cambiar-clave`;
+  const enCurso = !!estado?.estado && EN_CURSO_CLAVE.includes(estado.estado);
+  const terminar = useRef(alTerminar);
+  useEffect(() => {
+    terminar.current = alTerminar;
+  });
+
+  // Al abrir: si ya hay un cambio en curso, se sigue mostrando su avance.
+  useEffect(() => {
+    let vivo = true;
+    void llamarApi<EstadoCambioClave>('GET', url).then((r) => {
+      if (vivo && r.ok && r.datos.estado && EN_CURSO_CLAVE.includes(r.datos.estado))
+        setEstado(r.datos);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [url]);
+
+  useEffect(() => {
+    if (!enCurso) return;
+    let vueltas = 0;
+    const id = setInterval(() => {
+      vueltas++;
+      // Hasta 10 minutos; después se deja de preguntar (se puede volver a abrir).
+      if (vueltas > 120) return clearInterval(id);
+      void llamarApi<EstadoCambioClave>('GET', url).then((r) => {
+        if (!r.ok) return;
+        setEstado(r.datos);
+        if (r.datos.estado === 'lista') terminar.current();
+      });
+    }, 5000);
+    return () => clearInterval(id);
+  }, [enCurso, url]);
+
+  async function pedir() {
+    setCargando(true);
+    setError(null);
+    const r = await llamarApi<EstadoCambioClave>('POST', url, {});
+    setCargando(false);
+    if (!r.ok) return setError(r.error);
+    setEstado(r.datos);
+  }
+
+  let aviso: string | null = null;
+  if (estado?.estado === 'en_cola')
+    aviso = 'En espera: el robot la cambiará en un momento con la VPN del país de la cuenta.';
+  else if (estado?.estado === 'trabajando' || estado?.estado === 'esperando_ayuda')
+    aviso = 'Cambiando la contraseña… puede tardar unos minutos.';
+  else if (estado?.estado === 'lista')
+    aviso = 'Listo: la contraseña cambió. Arriba ya está la nueva.';
+  else if (estado?.estado === 'error' || estado?.estado === 'cancelada')
+    aviso = `No se pudo cambiar. ${estado.mensaje ?? ''} Puedes intentarlo otra vez.`.trim();
+
+  return (
+    <div className="grid gap-2">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Boton
+          variante="secundario"
+          tamano="sm"
+          cargando={cargando || enCurso}
+          disabled={enCurso}
+          icono={<KeyRound className="size-3.5" aria-hidden="true" />}
+          onClick={() => void pedir()}
+        >
+          Cambiar contraseña
+        </Boton>
+        <span className="text-xs text-tinta-tenue">
+          La cambiamos nosotros por una nueva y te la mostramos aquí.
+        </span>
+      </div>
+      {error && <MensajeError error={error} />}
+      <p aria-live="polite" className="text-sm text-tinta-suave">
+        {aviso}
+      </p>
+    </div>
+  );
+}
+
 const QUE_CAMBIO: Record<string, string> = {
   correo: 'el correo',
   clave: 'la clave',
@@ -307,6 +406,10 @@ export function TarjetaPerfilCliente({
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<ErrorLlamada | null>(null);
   const completa = perfil.modo === 'completa';
+  // Con cambio automático, el botón «Cambiar contraseña» del proveedor no se muestra.
+  const acciones = (perfil.accionesProveedor ?? []).filter(
+    (a) => !(perfil.cambiaClave && a === 'link'),
+  );
   const que = completa ? 'los datos de tu cuenta' : 'los datos de tu perfil';
   const abierto = fase !== 'cerrado';
 
@@ -532,12 +635,21 @@ export function TarjetaPerfilCliente({
       {(abierto || !perfil.disponible) && (
         <div id={cuerpoId} className="grid gap-3 border-t border-borde px-3.5 pt-1 pb-3.5">
           <div className="grid gap-3 pt-2.5">{cuerpo}</div>
-          {perfil.disponible && Boolean(perfil.accionesProveedor?.length) ? (
+          {perfil.disponible && perfil.cambiaClave && (
+            <div className="border-t border-borde pt-3">
+              <CambiarClave
+                suscripcionId={perfil.suscripcionId}
+                ruta={ruta}
+                alTerminar={() => void mostrar()}
+              />
+            </div>
+          )}
+          {perfil.disponible && acciones.length ? (
             <div className="border-t border-borde pt-3">
               <BotonesProveedor
                 suscripcionId={perfil.suscripcionId}
                 ruta={ruta}
-                acciones={perfil.accionesProveedor!}
+                acciones={acciones}
               />
             </div>
           ) : (

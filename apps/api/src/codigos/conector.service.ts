@@ -503,6 +503,40 @@ export class ConectorCodigosService {
     }
   }
 
+  /**
+   * Enlace para crear la contraseña nueva de una cuenta del proveedor (botón «Link» de su
+   * panel), para NV ACCESS. Solo enlaces de restablecer de netflix.com; null si no hay.
+   */
+  async enlaceParaRobot(cuentaId: string): Promise<string | null> {
+    const c = await this.fila();
+    if (!c?.activo) return null;
+    const cuenta = await this.prisma.cuentaServicio.findUnique({
+      where: { id: cuentaId },
+      select: {
+        id: true,
+        proveedor: true,
+        pista: true,
+        usuarioCifrado: true,
+        servicio: { select: { nombre: true } },
+      },
+    });
+    if (!cuenta || !esDelProveedor(cuenta.proveedor, c.marcaProveedor, cuenta.pista)) return null;
+    const plataforma = plataformaProveedor(cuenta.servicio.nombre);
+    if (plataforma !== 'netflix' || !ACCIONES_POR_PLATAFORMA[plataforma].includes('link'))
+      return null;
+    const correo = this.cifrador
+      .descifrar(cuenta.usuarioCifrado, contextoUsuario(cuenta.id))
+      .trim()
+      .toLowerCase();
+    try {
+      const r = await this.pulsar(c, correo, plataforma, 'link');
+      const url = r.enlace?.url ?? null;
+      return url && esEnlaceClaveNetflix(url) ? url : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** El cliente pulsa un botón del proveedor para su propio perfil. */
   pedirMio(
     auth: ContextoAuth,
@@ -598,4 +632,11 @@ export class ConectorCodigosService {
       });
     }
   }
+}
+
+/** ¿Es un enlace de netflix.com para crear la contraseña nueva (password?g=…)? */
+export function esEnlaceClaveNetflix(url: string): boolean {
+  return /^https:\/\/(?:www\.)?netflix\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?password\?(?:[^#]*&)?g=[^&#]+/i.test(
+    url,
+  );
 }

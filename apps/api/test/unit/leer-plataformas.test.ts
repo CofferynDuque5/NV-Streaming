@@ -260,6 +260,19 @@ describe('Netflix: enlace para crear la contraseña nueva', () => {
   });
 });
 
+describe('País de la cuenta por su correo (para la NVPN)', () => {
+  it('lee el país al final de la etiqueta con «+»', async () => {
+    const { paisDeCorreo } = await import('@nv/shared');
+    expect(paisDeCorreo('diazlinda5873+adrian.salvadore2.ca@outlook.com')).toBe('CA');
+    expect(paisDeCorreo('johnsonbrianna7102+japeiranoa2.pe@outlook.com')).toBe('PE');
+    expect(paisDeCorreo('X+ana.DK@outlook.com')).toBe('DK');
+    // Sin «+» no se adivina (jo.de no es Alemania), ni con más de 2 letras.
+    expect(paisDeCorreo('jo.de@gmail.com')).toBeNull();
+    expect(paisDeCorreo('ana+juan.com@outlook.com')).toBeNull();
+    expect(paisDeCorreo(null)).toBeNull();
+  });
+});
+
 describe('Apple TV: correos del corte', () => {
   it('reconoce el código de inicio de sesión y el de verificar el correo (restablecer clave)', () => {
     expect(
