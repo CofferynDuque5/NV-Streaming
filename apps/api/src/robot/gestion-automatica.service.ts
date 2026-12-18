@@ -113,8 +113,6 @@ export const claveConEnlace = (p: string, tipo: string): boolean =>
 
 /** Suscripciones con las que el cliente puede pedir el cambio de clave. */
 const VIGENTES_CAMBIO: readonly string[] = ['activa', 'en_gracia'];
-/** Cambios de clave que un cliente o revendedor puede pedir al día por cuenta. */
-const CAMBIOS_CLAVE_DIA = 3;
 
 /** Cuánto se guarda la clave de un cambio con enlace que falló, para reintentar con la misma. */
 const REUSO_CLAVE_MS = 48 * 60 * 60 * 1000;
@@ -970,21 +968,6 @@ export class GestionAutomaticaService implements OnModuleInit {
     const ultimo = await this.ultimoCambio(cuenta.id);
     if (ultimo && PENDIENTES.includes(ultimo.estado as EstadoTareaRobot)) {
       return this.estadoCambio(ultimo);
-    }
-    const hoy = await this.prisma.tareaRobot.count({
-      where: {
-        cuentaId: cuenta.id,
-        tipo: 'cambiar_clave',
-        pedidaPorId: auth.usuario.id,
-        creadoEn: { gte: new Date(Date.now() - 86_400_000) },
-      },
-    });
-    if (hoy >= CAMBIOS_CLAVE_DIA) {
-      throw new ErrorApp(
-        429,
-        'DEMASIADOS_CAMBIOS',
-        `Ya pediste ${CAMBIOS_CLAVE_DIA} cambios de contraseña hoy en esta cuenta. Vuelve a intentarlo mañana o escríbenos.`,
-      );
     }
     const pendientes = await this.prisma.tareaRobot.count({
       where: { cuentaId: cuenta.id, estado: { in: PENDIENTES } },
