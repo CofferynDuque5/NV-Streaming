@@ -11,6 +11,7 @@ import {
   type FinTareaPc,
   type LecturaPlataforma,
   type ListaRobotPublica,
+  CLAVE_POR_ENLACE,
   NOMBRE_PLATAFORMA_ROBOT,
   PLATAFORMAS_NV_ROBOT,
   PLATAFORMAS_ROBOT,
@@ -98,6 +99,17 @@ const NOMBRES_SERVICIO: Record<PlataformaRobot, string[]> = {
 const CORTE_CON_CLAVE: readonly PlataformaRobot[] = ['spotify', 'apple', 'chatgpt'];
 export const corteConClave = (p: string): boolean =>
   (CORTE_CON_CLAVE as readonly string[]).includes(p);
+
+/**
+ * «Cambiar contraseña» que NV ACCESS hace con el enlace de restablecer (Netflix): con la
+ * NVPN encendida en el país de la cuenta, pide el enlace en la web, el panel se lo saca de
+ * los buzones (POST tareas/:id/enlace) y la PC crea ahí la clave que inventó el panel.
+ */
+export const claveConEnlace = (p: string, tipo: string): boolean =>
+  tipo === 'cambiar_clave' && (CLAVE_POR_ENLACE as readonly string[]).includes(p);
+
+/** Cuánto se guarda la clave de un cambio con enlace que falló, para reintentar con la misma. */
+const REUSO_CLAVE_MS = 48 * 60 * 60 * 1000;
 
 /** Qué servicios cuentan como cada plataforma (por el nombre del servicio). */
 export function filtroServicio(plataforma: PlataformaRobot): Prisma.ServicioWhereInput {
@@ -433,7 +445,8 @@ export class GestionAutomaticaService implements OnModuleInit {
       );
     }
     const datos: DatosTarea = {};
-    if (e.tipo === 'cambiar_clave') datos.clave = e.clave ?? claveNueva((n) => randomInt(n));
+    if (e.tipo === 'cambiar_clave')
+      datos.clave = await this.claveParaCambio(cuentaId, plataforma, e.clave);
     if (e.tipo === 'poner_pin') datos.pin = e.pin;
     if (e.tipo === 'crear_perfil' && e.pin) datos.pin = e.pin;
     if ('nombre' in e) datos.nombre = e.nombre;
@@ -559,6 +572,7 @@ export class GestionAutomaticaService implements OnModuleInit {
         usuarioCifrado: true,
         claveCifrada: true,
         facturaEn: true,
+        pais: true,
         sesionRobot: true,
       },
     });
@@ -597,11 +611,16 @@ export class GestionAutomaticaService implements OnModuleInit {
       where: { id: tareaId },
       select: { tipo: true, plataforma: true },
     });
+    // Clave con enlace (Netflix): pudo quedar puesta en la web aunque el robot fallara después.
+    // Se guarda (cifrada) para que el siguiente «Cambiar contraseña» use la misma.
+    const guardarClave = !!t && e.motivo !== 'CANCELADA' && claveConEnlace(t.plataforma, t.tipo);
     // Corte con clave (Spotify, Apple TV): el panel ya cortó y guardó la clave; la web todavía no la tiene.
     const mensaje =
       t?.tipo === 'cortar_cliente' && corteConClave(t.plataforma)
         ? `${NOMBRE_PLATAFORMA_ROBOT[t.plataforma as PlataformaRobot]} aún no tiene la clave nueva (el cliente ya está cortado en NV Streaming y la clave quedó guardada). Pide otra vez «Cortar cliente» en ese cupo para reintentar con la misma. ${e.mensaje}`
-        : e.mensaje;
+        : guardarClave
+          ? `La clave del panel no cambió. Pide otra vez «Cambiar contraseña» sin escribir clave: se usa la misma de este intento (por si ${NOMBRE_PLATAFORMA_ROBOT[t.plataforma as PlataformaRobot]} ya la aceptó). ${e.mensaje}`
+          : e.mensaje;
     await this.prisma.tareaRobot.update({
       where: { id: tareaId },
       data: {
@@ -609,8 +628,8 @@ export class GestionAutomaticaService implements OnModuleInit {
         mensaje: mensaje.slice(0, 300),
         diagnostico: (e.diagnostico ?? undefined) as Prisma.InputJsonValue | undefined,
         terminadaEn: new Date(),
-        // La clave o el PIN pedidos ya no hacen falta.
-        datosCifrados: null,
+        // La clave o el PIN pedidos ya no hacen falta (salvo la clave con enlace, para reintentar).
+        ...(guardarClave ? {} : { datosCifrados: null }),
       },
     });
     // Si la clave de la web no sirve, la sesión guardada tampoco.
@@ -797,6 +816,57 @@ export class GestionAutomaticaService implements OnModuleInit {
     });
   }
 
+  /**
+   * La clave nueva de «Cambiar contraseña». Con enlace (Netflix) la cuenta necesita su país
+   * (NV ACCESS enciende la NVPN en ese país) y, si el último intento falló hace poco, se
+   * reusa su clave: la plataforma pudo aceptarla antes de que el robot fallara.
+   */
+  private async claveParaCambio(
+    cuentaId: string,
+    plataforma: PlataformaRobot,
+    escrita: string | undefined,
+  ): Promise<string> {
+    if (!claveConEnlace(plataforma, 'cambiar_clave'))
+      return escrita ?? claveNueva((n) => randomInt(n));
+    const c = await this.prisma.cuentaServicio.findUnique({
+      where: { id: cuentaId },
+      select: { pais: true },
+    });
+    if (!paisValido(c?.pais)) {
+      throw new ErrorApp(
+        409,
+        'FALTA_PAIS',
+        `Pon el país de la cuenta (Editar cuenta) antes de cambiar la contraseña: NV ACCESS enciende la NVPN en ese país para entrar a ${NOMBRE_PLATAFORMA_ROBOT[plataforma]}.`,
+      );
+    }
+    const antes = { cuentaId, plataforma, tipo: 'cambiar_clave', estado: 'error' as const };
+    const previa = await this.prisma.tareaRobot.findFirst({
+      where: {
+        ...antes,
+        datosCifrados: { not: null },
+        terminadaEn: { gte: new Date(Date.now() - REUSO_CLAVE_MS) },
+      },
+      orderBy: { terminadaEn: 'desc' },
+      select: { id: true, datosCifrados: true },
+    });
+    // La clave queda solo en la tarea nueva: las de antes se limpian.
+    await this.prisma.tareaRobot.updateMany({
+      where: { ...antes, datosCifrados: { not: null } },
+      data: { datosCifrados: null },
+    });
+    if (!escrita && previa?.datosCifrados) {
+      try {
+        const d = JSON.parse(
+          this.cifrador.descifrar(previa.datosCifrados, ctxDatos(previa.id)),
+        ) as DatosTarea;
+        if (d.clave) return d.clave;
+      } catch {
+        // Si no se puede leer, se inventa otra.
+      }
+    }
+    return escrita ?? claveNueva((n) => randomInt(n));
+  }
+
   // ── Robot en tu PC ─────────────────────────────────────────────────────────
 
   async listarPcs(): Promise<RobotPcPublico[]> {
@@ -946,6 +1016,8 @@ export class GestionAutomaticaService implements OnModuleInit {
         clave: s.clave,
         sesion: s.sesion,
         datos: s.datos,
+        pais: paisValido(s.cuenta.pais) ? s.cuenta.pais!.toUpperCase() : null,
+        ...(claveConEnlace(plataforma, sig.tipo) ? { porEnlace: true } : {}),
         pines: await this.pines(s.cuenta.id),
         perfiles: await this.perfilesEsperados(s.cuenta.id),
         aprendido: await this.aprendido(plataforma),
@@ -1061,13 +1133,21 @@ export class GestionAutomaticaService implements OnModuleInit {
   }
 
   /**
-   * El enlace «Restablecer contraseña» de Spotify para un corte: solo para esa tarea, solo
-   * correos de Spotify dirigidos al correo de la cuenta y solo enlaces password-reset/complete.
+   * El enlace «Restablecer contraseña» para un corte de Spotify o un cambio de clave de
+   * Netflix: solo para esa tarea, solo correos de esa plataforma dirigidos al correo de la
+   * cuenta y solo enlaces de crear contraseña.
    * (El lector de códigos nunca muestra enlaces de contraseña: este es el único camino.)
    */
   async enlacePc(pc: RobotPc, id: string, desde: Date): Promise<{ enlace: string | null }> {
     const t = await this.tareaDePc(pc, id);
-    if (!t || t.tipo !== 'cortar_cliente' || t.plataforma !== 'spotify') return { enlace: null };
+    if (!t) return { enlace: null };
+    const leer =
+      t.tipo === 'cortar_cliente' && t.plataforma === 'spotify'
+        ? enlaceRestablecerSpotify
+        : t.plataforma === 'netflix' && claveConEnlace(t.plataforma, t.tipo)
+          ? enlaceRestablecerNetflix
+          : null;
+    if (!leer) return { enlace: null };
     const cuenta = await this.prisma.cuentaServicio.findUnique({
       where: { id: t.cuentaId },
       select: { usuarioCifrado: true },
@@ -1096,7 +1176,7 @@ export class GestionAutomaticaService implements OnModuleInit {
           )
           .catch(() => []);
         for (const c of correos) {
-          const enlace = enlaceRestablecerSpotify(c.de, c.html, c.texto);
+          const enlace = leer(c.de, c.html, c.texto);
           if (enlace) hallados.push({ fecha: c.fecha, enlace });
         }
       }),
@@ -1664,7 +1744,8 @@ export class GestionAutomaticaService implements OnModuleInit {
       );
     }
     const datos: DatosTarea = {};
-    if (e.tipo === 'cambiar_clave') datos.clave = e.clave ?? claveNueva((n) => randomInt(n));
+    if (e.tipo === 'cambiar_clave')
+      datos.clave = await this.claveParaCambio(cuentaId, plataforma, e.clave);
     if (e.tipo === 'poner_pin') {
       const pin = 'pin' in e && e.pin ? e.pin : pinPanel;
       if (!pin) {
@@ -1845,6 +1926,31 @@ export function enlaceRestablecerSpotify(
   return (
     enlaces.find((u) =>
       /^https:\/\/accounts\.spotify\.com\/(?:[a-z0-9-]+\/)?password-reset\/complete\b/i.test(u),
+    ) ?? null
+  );
+}
+
+/** País de 2 letras (el que pone «Revisar» o Editar cuenta). */
+function paisValido(p: string | null | undefined): boolean {
+  return !!p && /^[A-Za-z]{2}$/.test(p);
+}
+
+/**
+ * El enlace de un correo de Netflix para crear la contraseña nueva, o null. Netflix lo manda
+ * como https://www.netflix.com/password?g=… (a veces con idioma: /ve-es/password?g=…).
+ */
+export function enlaceRestablecerNetflix(
+  de: string | null | undefined,
+  html: string | null | undefined,
+  texto: string | null | undefined,
+): string | null {
+  if (!/netflix/i.test(de ?? '')) return null;
+  const enlaces = enlacesDe(html ?? null, texto ?? '');
+  return (
+    enlaces.find((u) =>
+      /^https:\/\/(?:www\.)?netflix\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?password\?(?:[^#]*&)?g=[^&#]+/i.test(
+        u,
+      ),
     ) ?? null
   );
 }

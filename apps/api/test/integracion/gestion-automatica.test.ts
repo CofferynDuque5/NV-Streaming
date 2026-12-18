@@ -472,6 +472,7 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
         'correo',
         'datos',
         'id',
+        'pais',
         'perfiles',
         'pines',
         'plataforma',
@@ -1227,6 +1228,61 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(tarea.mensaje).toMatch(/Spotify ya tiene la contraseña nueva/);
     // Ya salió bien: un cupo libre sin corte pendiente no tiene nada que cortar.
     expect((await pedir()).cuerpo.error.codigo).toBe('SIN_CLIENTE');
+  });
+
+  it('Netflix: «Cambiar contraseña» va con la NVPN del país de la cuenta y el enlace del correo', async () => {
+    const e = await escenario();
+    const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
+    const { servicioId } = await ctx.prisma.cuentaServicio.findUniqueOrThrow({
+      where: { id: e.alDia },
+      select: { servicioId: true },
+    });
+    await ctx.prisma.servicio.update({
+      where: { id: servicioId },
+      data: { nombre: 'Netflix Premium' },
+    });
+    const pedir = () =>
+      pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, { tipo: 'cambiar_clave' });
+    const claveCuenta = async () =>
+      cifrador.descifrar(
+        (await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: e.alDia } }))
+          .claveCifrada,
+        contextoClave(e.alDia),
+      );
+    // Sin país no sabe dónde encender la NVPN.
+    expect((await pedir()).cuerpo.error.codigo).toBe('FALTA_PAIS');
+    await ctx.prisma.cuentaServicio.update({ where: { id: e.alDia }, data: { pais: 'CO' } });
+    const r = await pedir();
+    expect(r.estado, JSON.stringify(r.cuerpo)).toBe(200);
+    const t = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t).toMatchObject({ tipo: 'cambiar_clave', plataforma: 'netflix', pais: 'CO' });
+    expect(t.porEnlace).toBe(true);
+    expect(t.datos.clave).toBeTruthy();
+    // Sin buzones no hay enlace (no falla).
+    const enlace = await pc('POST', `/tareas/${t.id}/enlace`, nuevo.llave, {
+      desde: new Date().toISOString(),
+    });
+    expect(enlace.cuerpo).toEqual({ enlace: null });
+    // Falla después de crear la clave: el panel no la cambia, pero el reintento usa la misma.
+    await pc('POST', `/tareas/${t.id}/fin`, nuevo.llave, {
+      error: { motivo: 'NO_SE_PUDO', mensaje: 'Netflix no confirmó el cambio.' },
+    });
+    const fallida = await ctx.prisma.tareaRobot.findUniqueOrThrow({ where: { id: t.id } });
+    expect(fallida.estado).toBe('error');
+    expect(fallida.mensaje).toMatch(/se usa la misma/);
+    expect(await claveCuenta()).toBe('Clave-Disney-1');
+    expect((await pedir()).estado).toBe(200);
+    const t2 = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t2.datos.clave).toBe(t.datos.clave);
+    expect(
+      (await ctx.prisma.tareaRobot.findUniqueOrThrow({ where: { id: t.id } })).datosCifrados,
+    ).toBeNull();
+    const fin = await pc('POST', `/tareas/${t2.id}/fin`, nuevo.llave, {
+      resultado: { mensaje: 'Netflix aceptó la contraseña nueva.' },
+      sesion: SESION,
+    });
+    expect(fin.cuerpo, JSON.stringify(fin.cuerpo)).toEqual({ ok: true });
+    expect(await claveCuenta()).toBe(t.datos.clave);
   });
 
   it('NV Cuentas: «Unir al plan» de Spotify lleva a NV ACCESS el correo y la clave del miembro (solo NV ACCESS)', async () => {
