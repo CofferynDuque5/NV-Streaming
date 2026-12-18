@@ -251,6 +251,11 @@ export interface PerfilDelCliente {
   pideCodigos: boolean;
   /** Botones del panel del proveedor (ikercuentas) que puede pulsar desde «Mis accesos». */
   accionesProveedor?: AccionProveedor[];
+  /**
+   * Cuenta individual de Netflix: «Cambiar contraseña» la cambia NV ACCESS en la PC (con la
+   * NVPN del país de la cuenta) y la clave nueva aparece aquí al terminar.
+   */
+  cambiaClave?: boolean;
   /** Solo en el panel del revendedor: para qué cliente es. */
   cliente?: Referencia;
   /** Último cambio de datos (en los últimos 15 días): cuándo y qué cambió, sin valores. */

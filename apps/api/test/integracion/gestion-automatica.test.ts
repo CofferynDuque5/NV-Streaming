@@ -1285,6 +1285,90 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(await claveCuenta()).toBe(t.datos.clave);
   });
 
+  it('Netflix: el cliente pide «Cambiar contraseña»; NV ACCESS la cambia con la NVPN del país del correo', async () => {
+    const e = await escenario();
+    const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
+    const { servicioId } = await ctx.prisma.cuentaServicio.findUniqueOrThrow({
+      where: { id: e.alDia },
+      select: { servicioId: true },
+    });
+    await ctx.prisma.servicio.update({
+      where: { id: servicioId },
+      data: { nombre: 'Netflix Premium' },
+    });
+    const alta = await e.operador.post('/cuentas', {
+      servicioId,
+      usuario: 'diazlinda5873+adrian.salvadore2.co@outlook.com',
+      clave: 'Gamix9090',
+      perfiles: 1,
+      modo: 'completa',
+      facturaEn: FACTURA_AL_DIA,
+    });
+    expect(alta.estado, JSON.stringify(alta.cuerpo)).toBe(201);
+    const cuentaId = alta.cuerpo.id as string;
+    const perfil = await ctx.prisma.perfilCuenta.findFirstOrThrow({ where: { cuentaId } });
+    const cliente = await conectar(ctx, 'cliente');
+    const ficha = await ctx.prisma.cliente.create({
+      data: { nombre: 'Adrian Salvador', usuarioId: cliente.usuario.id },
+    });
+    const sus = await ctx.prisma.suscripcion.create({
+      data: {
+        clienteId: ficha.id,
+        planId: e.planId,
+        moneda: 'USD',
+        estado: 'activa',
+        venceEn: new Date(Date.now() + 20 * DIA_MS),
+      },
+    });
+    const suscripcionId = sus.id;
+    const asignar = await e.operador.post(`/cuentas/${cuentaId}/perfiles/${perfil.id}/asignar`, {
+      suscripcionId,
+    });
+    expect(asignar.estado, JSON.stringify(asignar.cuerpo)).toBe(201);
+    await ctx.prisma.suscripcion.update({
+      where: { id: suscripcionId },
+      data: { estado: 'activa' },
+    });
+
+    const lista = await cliente.n.get('/mi/perfiles');
+    const mio = lista.cuerpo.find(
+      (p: { suscripcionId: string }) => p.suscripcionId === suscripcionId,
+    );
+    expect(mio.cambiaClave).toBe(true);
+    const ruta = `/mi/perfiles/${suscripcionId}/cambiar-clave`;
+    expect((await cliente.n.get(ruta)).cuerpo.estado).toBeNull();
+    const pedido = await cliente.n.post(ruta, {});
+    expect(pedido.estado, JSON.stringify(pedido.cuerpo)).toBe(200);
+    expect(pedido.cuerpo.estado).toBe('en_cola');
+    // Otro toque mientras está en curso no pide otro cambio.
+    await cliente.n.post(ruta, {});
+    expect(await ctx.prisma.tareaRobot.count({ where: { cuentaId, tipo: 'cambiar_clave' } })).toBe(
+      1,
+    );
+    // Otro cliente no puede pedirlo sobre esa suscripción.
+    const otro = await conectar(ctx, 'cliente');
+    expect((await otro.n.post(ruta, {})).estado).toBe(404);
+
+    const t = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t).toMatchObject({ tipo: 'cambiar_clave', plataforma: 'netflix', pais: 'CO' });
+    expect(t.porEnlace).toBe(true);
+    expect((await cliente.n.get(ruta)).cuerpo.estado).toBe('trabajando');
+    // NV ACCESS usó la clave que sugirió la web: el panel guarda esa.
+    const fin = await pc('POST', `/tareas/${t.id}/fin`, nuevo.llave, {
+      resultado: {
+        mensaje: 'Netflix guardó la contraseña nueva.',
+        claveNueva: 'Sugerida-Web-2026x',
+      },
+      sesion: SESION,
+    });
+    expect(fin.cuerpo, JSON.stringify(fin.cuerpo)).toEqual({ ok: true });
+    expect((await cliente.n.get(ruta)).cuerpo.estado).toBe('lista');
+    const cuenta = await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: cuentaId } });
+    expect(cifrador.descifrar(cuenta.claveCifrada, contextoClave(cuentaId))).toBe(
+      'Sugerida-Web-2026x',
+    );
+  });
+
   it('NV Cuentas: «Unir al plan» de Spotify lleva a NV ACCESS el correo y la clave del miembro (solo NV ACCESS)', async () => {
     const e = await escenario();
     const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');

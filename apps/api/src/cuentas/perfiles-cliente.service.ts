@@ -6,6 +6,7 @@ import {
   contratoServicio,
   fechaContrato,
   type AvisosCuenta,
+  CLAVE_POR_ENLACE,
   esCuentaIndividual,
   esTitular,
   type EstadoSuscripcion,
@@ -25,6 +26,7 @@ import { Cifrador } from '../comun/cripto.js';
 import { ErrorApp, Errores } from '../comun/errores.js';
 import { iso } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
+import { plataformaDeServicio } from '../robot/gestion-automatica.service.js';
 import { LimitesService } from '../limites/limites.service.js';
 import { revendedorPropio } from '../revendedores/libro-mayor.js';
 import {
@@ -400,6 +402,21 @@ export class PerfilesClienteService {
         !editados.has(s.clienteId);
       return web ? `Perfil ${p.numero}` : `Perfil: ${s.cliente.nombre}`;
     };
+    // Cuentas individuales de Netflix: «Cambiar contraseña» lo hace NV ACCESS en la PC.
+    const gestion = await this.prisma.automatizacion.findUnique({
+      where: { tipo: 'gestion_automatica' },
+      select: { activa: true },
+    });
+    const conGestion = gestion ? gestion.activa : true;
+    const cambiaClave = (p: (typeof filas)[number]) => {
+      const pl = plataformaDeServicio(p.cuenta.servicio.nombre);
+      return (
+        conGestion &&
+        !!pl &&
+        (CLAVE_POR_ENLACE as readonly string[]).includes(pl) &&
+        esCuentaIndividual(p.cuenta.modo, p.cuenta._count.perfiles)
+      );
+    };
     return filas.flatMap((p) =>
       p.suscripcion
         ? [
@@ -426,6 +443,7 @@ export class PerfilesClienteService {
               disponible: p.cuenta.estado === 'activa' && VIGENTES.includes(p.suscripcion.estado),
               pideCodigos: conCodigos.has(p.cuenta.servicio.id),
               accionesProveedor: accionesDelProveedor(conector, p.cuenta),
+              cambiaClave: cambiaClave(p),
               // Nombre y apellidos completos: así se distingue a quién es cada perfil.
               titular: p.suscripcion.cliente.nombre,
               ...(conCliente ? { cliente: p.suscripcion.cliente } : {}),

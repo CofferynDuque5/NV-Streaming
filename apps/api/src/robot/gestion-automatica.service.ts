@@ -12,7 +12,10 @@ import {
   type LecturaPlataforma,
   type ListaRobotPublica,
   CLAVE_POR_ENLACE,
+  type EstadoCambioClave,
+  esCuentaIndividual,
   NOMBRE_PLATAFORMA_ROBOT,
+  paisDeCorreo,
   PLATAFORMAS_NV_ROBOT,
   PLATAFORMAS_ROBOT,
   type PcVinculada,
@@ -31,7 +34,7 @@ import {
 } from '@nv/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { contextoClaveBuzon, contextoUsuarioBuzon } from '../codigos/codigos.service.js';
-import { ConectorCodigosService } from '../codigos/conector.service.js';
+import { ConectorCodigosService, esEnlaceClaveNetflix } from '../codigos/conector.service.js';
 import { enlacesDe, textoDeHtml } from '../codigos/extraer.js';
 import { LectorImap } from '../codigos/lector-imap.js';
 import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
@@ -107,6 +110,11 @@ export const corteConClave = (p: string): boolean =>
  */
 export const claveConEnlace = (p: string, tipo: string): boolean =>
   tipo === 'cambiar_clave' && (CLAVE_POR_ENLACE as readonly string[]).includes(p);
+
+/** Suscripciones con las que el cliente puede pedir el cambio de clave. */
+const VIGENTES_CAMBIO: readonly string[] = ['activa', 'en_gracia'];
+/** Cambios de clave que un cliente o revendedor puede pedir al día por cuenta. */
+const CAMBIOS_CLAVE_DIA = 3;
 
 /** Cuánto se guarda la clave de un cambio con enlace que falló, para reintentar con la misma. */
 const REUSO_CLAVE_MS = 48 * 60 * 60 * 1000;
@@ -830,13 +838,14 @@ export class GestionAutomaticaService implements OnModuleInit {
       return escrita ?? claveNueva((n) => randomInt(n));
     const c = await this.prisma.cuentaServicio.findUnique({
       where: { id: cuentaId },
-      select: { pais: true },
+      select: { pais: true, usuarioCifrado: true },
     });
-    if (!paisValido(c?.pais)) {
+    const correo = c ? this.cifrador.descifrar(c.usuarioCifrado, contextoUsuario(cuentaId)) : '';
+    if (!paisDeCuenta(correo, c?.pais)) {
       throw new ErrorApp(
         409,
         'FALTA_PAIS',
-        `Pon el país de la cuenta (Editar cuenta) antes de cambiar la contraseña: NV ACCESS enciende la NVPN en ese país para entrar a ${NOMBRE_PLATAFORMA_ROBOT[plataforma]}.`,
+        `No se sabe el país de la cuenta: su correo no termina en .co, .pe, .dk… antes de la @. Ponlo en Editar cuenta: NV ACCESS enciende la NVPN en ese país para entrar a ${NOMBRE_PLATAFORMA_ROBOT[plataforma]}.`,
       );
     }
     const antes = { cuentaId, plataforma, tipo: 'cambiar_clave', estado: 'error' as const };
@@ -865,6 +874,151 @@ export class GestionAutomaticaService implements OnModuleInit {
       }
     }
     return escrita ?? claveNueva((n) => randomInt(n));
+  }
+
+  // ── «Cambiar contraseña» desde Mis accesos (cliente) o Accesos de clientes (revendedor) ──
+
+  /** La cuenta individual de una suscripción vigente del dueño, si su clave la cambia NV ACCESS. */
+  private async cuentaParaCambio(suscripcionId: string, dueno: Prisma.SuscripcionWhereInput) {
+    const s = await this.prisma.suscripcion.findFirst({
+      where: { id: suscripcionId, ...dueno },
+      select: {
+        estado: true,
+        perfilCuenta: {
+          select: {
+            cuenta: {
+              select: {
+                id: true,
+                estado: true,
+                modo: true,
+                servicio: { select: { nombre: true } },
+                _count: { select: { perfiles: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    const cuenta = s?.perfilCuenta?.cuenta;
+    if (!s || !cuenta) throw Errores.noEncontrado('El perfil');
+    const plataforma = plataformaDeServicio(cuenta.servicio.nombre);
+    if (
+      !plataforma ||
+      !claveConEnlace(plataforma, 'cambiar_clave') ||
+      !esCuentaIndividual(cuenta.modo, cuenta._count.perfiles)
+    ) {
+      throw new ErrorApp(
+        409,
+        'SIN_CAMBIO_CLAVE',
+        'Esta cuenta no tiene cambio de contraseña automático. Escríbenos por soporte.',
+      );
+    }
+    return { estado: s.estado, cuenta, plataforma };
+  }
+
+  private estadoCambio(t: TareaRobot | null): EstadoCambioClave {
+    return {
+      estado: (t?.estado as EstadoTareaRobot | undefined) ?? null,
+      mensaje: t?.mensaje ?? null,
+      creadaEn: t ? t.creadoEn.toISOString() : null,
+      terminadaEn: t?.terminadaEn ? t.terminadaEn.toISOString() : null,
+    };
+  }
+
+  private ultimoCambio(cuentaId: string) {
+    return this.prisma.tareaRobot.findFirst({
+      where: { cuentaId, tipo: 'cambiar_clave' },
+      orderBy: { creadoEn: 'desc' },
+    });
+  }
+
+  /** Cómo va el último cambio de clave de esa cuenta. */
+  async estadoCambioClave(
+    suscripcionId: string,
+    dueno: Prisma.SuscripcionWhereInput,
+  ): Promise<EstadoCambioClave> {
+    const { cuenta } = await this.cuentaParaCambio(suscripcionId, dueno);
+    return this.estadoCambio(await this.ultimoCambio(cuenta.id));
+  }
+
+  /**
+   * El cliente (o su revendedor) pide cambiar la clave de su cuenta individual de Netflix.
+   * Lo hace NV ACCESS en la PC: NVPN del país de la cuenta, enlace de restablecer, clave
+   * nueva. Al terminar, la clave nueva sale en sus datos. Si ya hay uno en curso, no se
+   * pide otro.
+   */
+  async pedirCambioClave(
+    auth: ContextoAuth,
+    suscripcionId: string,
+    dueno: Prisma.SuscripcionWhereInput,
+    cliente: InfoCliente,
+  ): Promise<EstadoCambioClave> {
+    const { estado, cuenta, plataforma } = await this.cuentaParaCambio(suscripcionId, dueno);
+    if (!VIGENTES_CAMBIO.includes(estado)) {
+      throw new ErrorApp(409, 'PERFIL_NO_DISPONIBLE', 'Tu suscripción no está vigente.');
+    }
+    if (cuenta.estado !== 'activa') {
+      throw new ErrorApp(409, 'CUENTA_EN_REVISION', 'Estamos revisando esta cuenta.');
+    }
+    if (await this.apagada()) {
+      throw new ErrorApp(
+        409,
+        'GESTION_APAGADA',
+        'El cambio automático de contraseña no está disponible ahora. Escríbenos por soporte.',
+      );
+    }
+    const ultimo = await this.ultimoCambio(cuenta.id);
+    if (ultimo && PENDIENTES.includes(ultimo.estado as EstadoTareaRobot)) {
+      return this.estadoCambio(ultimo);
+    }
+    const hoy = await this.prisma.tareaRobot.count({
+      where: {
+        cuentaId: cuenta.id,
+        tipo: 'cambiar_clave',
+        pedidaPorId: auth.usuario.id,
+        creadoEn: { gte: new Date(Date.now() - 86_400_000) },
+      },
+    });
+    if (hoy >= CAMBIOS_CLAVE_DIA) {
+      throw new ErrorApp(
+        429,
+        'DEMASIADOS_CAMBIOS',
+        `Ya pediste ${CAMBIOS_CLAVE_DIA} cambios de contraseña hoy en esta cuenta. Vuelve a intentarlo mañana o escríbenos.`,
+      );
+    }
+    const pendientes = await this.prisma.tareaRobot.count({
+      where: { cuentaId: cuenta.id, estado: { in: PENDIENTES } },
+    });
+    if (pendientes >= 10) {
+      throw new ErrorApp(409, 'DEMASIADAS_TAREAS', 'Esa cuenta tiene muchos trabajos en espera.');
+    }
+    const datos: DatosTarea = {
+      clave: await this.claveParaCambio(cuenta.id, plataforma, undefined),
+    };
+    const id = randomUUID();
+    const t = await this.prisma.tareaRobot.create({
+      data: {
+        id,
+        cuentaId: cuenta.id,
+        plataforma,
+        tipo: 'cambiar_clave',
+        detalle:
+          auth.usuario.rol === 'revendedor' ? 'Pedido por el revendedor' : 'Pedido por el cliente',
+        perfilId: null,
+        pedidaPorId: auth.usuario.id,
+        datosCifrados: this.cifrador.cifrar(JSON.stringify(datos), ctxDatos(id)),
+      },
+    });
+    await this.auditoria.registrar({
+      actorId: auth.usuario.id,
+      accion: 'robot.tarea_pedida',
+      entidad: 'cuenta_servicio',
+      entidadId: cuenta.id,
+      // Nunca la clave.
+      despues: { plataforma, tipo: 'cambiar_clave', suscripcionId, desde: auth.usuario.rol },
+      cliente,
+    });
+    return this.estadoCambio(t);
   }
 
   // ── Robot en tu PC ─────────────────────────────────────────────────────────
@@ -1016,7 +1170,7 @@ export class GestionAutomaticaService implements OnModuleInit {
         clave: s.clave,
         sesion: s.sesion,
         datos: s.datos,
-        pais: paisValido(s.cuenta.pais) ? s.cuenta.pais!.toUpperCase() : null,
+        pais: paisDeCuenta(s.correo, s.cuenta.pais),
         ...(claveConEnlace(plataforma, sig.tipo) ? { porEnlace: true } : {}),
         pines: await this.pines(s.cuenta.id),
         perfiles: await this.perfilesEsperados(s.cuenta.id),
@@ -1182,7 +1336,14 @@ export class GestionAutomaticaService implements OnModuleInit {
       }),
     );
     hallados.sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
-    return { enlace: hallados[0]?.enlace ?? null };
+    if (hallados[0]) return { enlace: hallados[0].enlace };
+    // Cuentas del proveedor (Iker): el correo no llega a tus buzones; se pide a su panel
+    // (botón «Link»), como mucho cada 30 s.
+    if (t.plataforma !== 'netflix') return { enlace: null };
+    const clave = `enlace:${t.cuentaId}`;
+    if (Date.now() - (this.consultasProveedor.get(clave) ?? 0) < 30_000) return { enlace: null };
+    this.consultasProveedor.set(clave, Date.now());
+    return { enlace: await this.conector.enlaceParaRobot(t.cuentaId).catch(() => null) };
   }
 
   async aprenderPc(pc: RobotPc, id: string, paso: string, texto: string) {
@@ -1222,7 +1383,9 @@ export class GestionAutomaticaService implements OnModuleInit {
     };
     if (tipo === 'cambiar_clave') {
       if (!s.datos.clave) return { ok: false };
-      resultado.claveNueva = s.datos.clave;
+      // Con enlace, NV ACCESS puede usar la clave que sugiere la web (la manda en claveNueva).
+      resultado.claveNueva =
+        claveConEnlace(t.plataforma, tipo) && r.claveNueva ? r.claveNueva : s.datos.clave;
     }
     const corteSpotify = tipo === 'cortar_cliente' && corteConClave(t.plataforma);
     if (corteSpotify) {
@@ -1946,11 +2109,10 @@ export function enlaceRestablecerNetflix(
 ): string | null {
   if (!/netflix/i.test(de ?? '')) return null;
   const enlaces = enlacesDe(html ?? null, texto ?? '');
-  return (
-    enlaces.find((u) =>
-      /^https:\/\/(?:www\.)?netflix\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?password\?(?:[^#]*&)?g=[^&#]+/i.test(
-        u,
-      ),
-    ) ?? null
-  );
+  return enlaces.find((u) => esEnlaceClaveNetflix(u)) ?? null;
+}
+
+/** País para la NVPN: el del final del correo («….co@outlook.com») o el guardado en la cuenta. */
+export function paisDeCuenta(correo: string, pais: string | null | undefined): string | null {
+  return paisDeCorreo(correo) ?? (paisValido(pais) ? pais!.toUpperCase() : null);
 }
