@@ -14,6 +14,7 @@ import type {
   ResumenProgramaRevendedores,
   RevendedorDetalle,
   ResponsableGestor,
+  ResultadoServiciosDeCliente,
   ResultadoVincularResponsable,
   RevendedorResumen,
   SolicitudRevendedorEntrada,
@@ -28,6 +29,7 @@ import { CERO } from '../dinero/dinero.js';
 import { LimitesService } from '../limites/limites.service.js';
 import { bloquearRevendedor, type Tx } from './libro-mayor.js';
 import { INCLUIR_REVENDEDOR, miSolicitud, revendedorResumen } from './presentacion.js';
+import { pasarServiciosPropios, serviciosPropiosSueltos } from './servicios-propios.js';
 
 /** Solicitudes por persona y día (reenviar tras un rechazo cuenta como otra). */
 const LIMITE_SOLICITUDES = { maximo: 5, ventanaSegundos: 24 * 3600 };
@@ -185,6 +187,9 @@ export class RevendedoresService {
       },
     });
     if (!r) throw Errores.noEncontrado('El revendedor');
+    const serviciosDeCliente = await tx.suscripcion.count({
+      where: serviciosPropiosSueltos(r.id, r.usuarioId),
+    });
     return {
       ...revendedorResumen(r),
       documento: r.documento,
@@ -196,7 +201,37 @@ export class RevendedoresService {
       suscripcionesActivas: r._count.suscripciones,
       compras: r._count.compras,
       recargasEnRevision: r._count.recargas,
+      serviciosDeCliente,
     };
+  }
+
+  /**
+   * Pasa a su cartera los servicios que tenía como cliente antes de ser revendedor
+   * (se registró como cliente y luego le cambiaron el rol): sin esto no le salen.
+   */
+  async pasarServiciosDeCliente(
+    auth: ContextoAuth,
+    id: string,
+    cliente: InfoCliente,
+  ): Promise<ResultadoServiciosDeCliente> {
+    return this.prisma.$transaction(async (tx) => {
+      const r = await bloquearRevendedor(tx, id);
+      const hecho = await pasarServiciosPropios(tx, r);
+      if (hecho.clienteId) {
+        await this.auditoria.registrar(
+          {
+            actorId: auth.usuario.id,
+            accion: 'revendedor.servicios_propios_pasados',
+            entidad: 'revendedor',
+            entidadId: id,
+            despues: hecho,
+            cliente,
+          },
+          tx,
+        );
+      }
+      return { suscripciones: hecho.suscripciones };
+    });
   }
 
   /** Clientes finales del revendedor con sus suscripciones (la «lista por responsable» del Gestor). */
@@ -555,8 +590,8 @@ export class RevendedoresService {
   /**
    * Aprueba la solicitud: asigna el nivel, cambia el rol de la cuenta a
    * revendedor y cierra sus sesiones (al volver a entrar deberá configurar la
-   * verificación en dos pasos). Su ficha de cliente y sus suscripciones
-   * propias se conservan tal cual.
+   * verificación en dos pasos). Su ficha de cliente pasa a su cartera con sus
+   * suscripciones propias, para que las vea y las renueve desde su panel.
    */
   async aprobar(
     auth: ContextoAuth,
@@ -592,6 +627,7 @@ export class RevendedoresService {
         },
       });
       await tx.usuario.update({ where: { id: usuario.id }, data: { rol: 'revendedor' } });
+      const propios = await pasarServiciosPropios(tx, r);
       await this.auditoria.registrar(
         {
           actorId: auth.usuario.id,
@@ -603,6 +639,7 @@ export class RevendedoresService {
             estado: 'aprobado',
             nivelId: e.nivelId,
             limiteDiarioCompras: e.limiteDiarioCompras ?? null,
+            serviciosDeCliente: propios.suscripciones,
           },
           cliente,
         },
@@ -681,13 +718,19 @@ export class RevendedoresService {
           revisadoEn: new Date(),
         },
       });
+      const propios = await pasarServiciosPropios(tx, r);
       await this.auditoria.registrar(
         {
           actorId: auth.usuario.id,
           accion: 'revendedor.ficha_completada',
           entidad: 'revendedor',
           entidadId: r.id,
-          despues: { ...datos, estado: 'aprobado', usuarioId },
+          despues: {
+            ...datos,
+            estado: 'aprobado',
+            usuarioId,
+            serviciosDeCliente: propios.suscripciones,
+          },
           cliente,
         },
         tx,

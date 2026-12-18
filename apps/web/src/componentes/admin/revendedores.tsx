@@ -1132,3 +1132,40 @@ const comparable = (t: string) =>
     .toLowerCase()
     .replace(/\bstr\.?$/, '')
     .replace(/[^a-z0-9]/g, '');
+
+/**
+ * Se registró como cliente y luego le cambiaron el rol: sus servicios quedaron en su
+ * ficha de cliente y no le salen como revendedor. Un botón los pasa a su cartera.
+ */
+export function PasarServiciosDeCliente({
+  revendedorId,
+  cantidad,
+}: {
+  revendedorId: string;
+  cantidad: number;
+}) {
+  const { cargando, error, ejecutar } = useAccion();
+  return (
+    <div className="grid gap-3">
+      <p className="text-sm">
+        {cantidad === 1
+          ? 'Tiene 1 servicio de cuando era cliente que no le sale como revendedor.'
+          : `Tiene ${cantidad} servicios de cuando era cliente que no le salen como revendedor.`}{' '}
+        Pásalos a su cartera para que los vea en sus accesos y los renueve con su saldo. No se borra
+        nada.
+      </p>
+      <div>
+        <Boton
+          tamano="sm"
+          cargando={cargando}
+          onClick={() =>
+            void ejecutar('POST', `/revendedores/${revendedorId}/servicios-de-cliente`)
+          }
+        >
+          Pasar a su cartera
+        </Boton>
+      </div>
+      <ErrorGeneral error={error} />
+    </div>
+  );
+}

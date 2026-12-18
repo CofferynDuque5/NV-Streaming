@@ -68,6 +68,16 @@ export interface RevendedorDetalle extends RevendedorResumen {
   suscripcionesActivas: number;
   compras: number;
   recargasEnRevision: number;
+  /**
+   * Suscripciones que tenía como cliente (antes de ser revendedor) y que aún no son de
+   * su cartera: no le salen en su panel hasta pasarlas.
+   */
+  serviciosDeCliente: number;
+}
+
+/** Resultado de pasar a su cartera los servicios que tenía como cliente. */
+export interface ResultadoServiciosDeCliente {
+  suscripciones: number;
 }
 
 export interface RecargaPublica {

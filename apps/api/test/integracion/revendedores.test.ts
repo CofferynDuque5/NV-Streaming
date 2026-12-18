@@ -1678,7 +1678,8 @@ describe('Clientes del Gestor (responsable) a la cartera del revendedor', () => 
     });
     expect(sol.estado).toBe(201);
     const id = sol.cuerpo.id as string;
-    // Su propia ficha de cliente, con el mismo responsable, no debe entrar en su cartera.
+    // Su propia ficha de cliente, con el mismo responsable: no la cuenta «vincular» (es
+    // suya, no un cliente del Gestor), pero al aprobarlo pasa a su cartera con sus servicios.
     const propia = await ctx.prisma.cliente.upsert({
       where: { usuarioId: usuario.id },
       update: { responsable: 'Vibaplay' },
@@ -1711,7 +1712,7 @@ describe('Clientes del Gestor (responsable) a la cartera del revendedor', () => 
       deOtroRevendedor: 1,
       porDato: { responsable: 2, whatsapp: 0, telegram: 0 },
     });
-    expect(await ctx.prisma.cliente.count({ where: { revendedorId: id } })).toBe(0);
+    expect(await ctx.prisma.cliente.count({ where: { revendedorId: id } })).toBe(1);
 
     const ok = await e.admin.post(`/revendedores/${id}/vincular-responsable`, {
       responsables: ['Vibaplay', 'vibaplay'],
@@ -1741,7 +1742,7 @@ describe('Clientes del Gestor (responsable) a la cartera del revendedor', () => 
     ).toBeNull();
     expect(
       (await ctx.prisma.cliente.findUniqueOrThrow({ where: { id: propia.id } })).revendedorId,
-    ).toBeNull();
+    ).toBe(id);
 
     const audit = await ctx.prisma.auditoria.findFirst({
       where: { accion: 'revendedor.cartera_vinculada' },
@@ -1749,16 +1750,15 @@ describe('Clientes del Gestor (responsable) a la cartera del revendedor', () => 
     expect(audit?.entidadId).toBe(id);
 
     const despues = await e.admin.get('/revendedores/responsables-gestor');
-    expect(despues.cuerpo).toEqual([
-      { responsable: 'Felix Str.', clientes: 1 },
-      { responsable: 'Vibaplay', clientes: 1 },
-    ]);
+    // Su propia ficha (responsable «Vibaplay») ya es de su cartera: no queda pendiente.
+    expect(despues.cuerpo).toEqual([{ responsable: 'Felix Str.', clientes: 1 }]);
 
     // Lo ve en su panel al entrar.
     await nr.entrarCompleto(usuario.correo);
     const accesos = await nr.get('/revendedor/clientes');
     expect(accesos.estado).toBe(200);
-    expect(accesos.cuerpo.total).toBe(2);
+    // Los dos del Gestor y su propia ficha de cliente.
+    expect(accesos.cuerpo.total).toBe(3);
 
     // Un cupo agregado o importado después, sin revendedor, de un cliente que ya es de su
     // cartera: no salía en sus accesos. Vincular de nuevo se lo pone (sin clientes nuevos).
@@ -1934,5 +1934,109 @@ describe('Revendedor invitado sin ficha', () => {
     // Su panel ya funciona.
     await n.entrarCompleto(usuario.correo);
     expect((await n.get('/revendedor/saldo')).estado).toBe(200);
+  });
+});
+
+describe('Servicios de cuando era cliente', () => {
+  /** Un cliente con una suscripción propia (comprada como cliente, sin revendedor). */
+  async function clienteConServicio(e: Escenario) {
+    const c = await conectar(ctx, 'cliente');
+    await c.n.get('/mi/resumen');
+    const ficha = await ctx.prisma.cliente.findUniqueOrThrow({
+      where: { usuarioId: c.usuario.id },
+    });
+    const s = await ctx.prisma.suscripcion.create({
+      data: {
+        clienteId: ficha.id,
+        planId: e.planId,
+        moneda: 'USD',
+        estado: 'activa',
+        venceEn: new Date(Date.now() + 10 * DIA),
+      },
+    });
+    return { ...c, ficha, suscripcionId: s.id };
+  }
+
+  it('al cambiarle el rol y completar su ficha, sus servicios pasan a su cartera', async () => {
+    const e = await escenario();
+    const c = await clienteConServicio(e);
+    // Le cambian el rol desde Equipo y usuarios (sin ficha todavía).
+    const rol = await e.admin.patch(`/usuarios/${c.usuario.id}/rol`, { rol: 'revendedor' });
+    expect(rol.estado).toBe(200);
+    const ok = await e.admin.post(`/revendedores/sin-ficha/${c.usuario.id}/completar`, {
+      nombreComercial: 'David Streaming',
+      nivelId: e.nivelId,
+    });
+    expect(ok.estado).toBe(201);
+    expect(ok.cuerpo.serviciosDeCliente).toBe(0);
+    const s = await ctx.prisma.suscripcion.findUniqueOrThrow({ where: { id: c.suscripcionId } });
+    expect(s.revendedorId).toBe(ok.cuerpo.id);
+    const ficha = await ctx.prisma.cliente.findUniqueOrThrow({ where: { id: c.ficha.id } });
+    expect(ficha.revendedorId).toBe(ok.cuerpo.id);
+    expect(ficha.usuarioId).toBe(c.usuario.id);
+    // Sale en su ficha de revendedor.
+    const clientes = await e.admin.get(`/revendedores/${ok.cuerpo.id}/clientes`);
+    expect(clientes.cuerpo).toEqual([
+      expect.objectContaining({
+        id: c.ficha.id,
+        suscripciones: [expect.objectContaining({ id: c.suscripcionId })],
+      }),
+    ]);
+  });
+
+  it('a un revendedor que ya quedó así se le pasan con el botón de su ficha', async () => {
+    const e = await escenario();
+    const c = await clienteConServicio(e);
+    await e.admin.patch(`/usuarios/${c.usuario.id}/rol`, { rol: 'revendedor' });
+    const ok = await e.admin.post(`/revendedores/sin-ficha/${c.usuario.id}/completar`, {
+      nombreComercial: 'David Streaming',
+      nivelId: e.nivelId,
+    });
+    // Como estaba antes de este arreglo: ficha de revendedor sin sus servicios de cliente.
+    await ctx.prisma.suscripcion.update({
+      where: { id: c.suscripcionId },
+      data: { revendedorId: null },
+    });
+    await ctx.prisma.cliente.update({ where: { id: c.ficha.id }, data: { revendedorId: null } });
+    const id = ok.cuerpo.id as string;
+    expect((await e.admin.get(`/revendedores/${id}`)).cuerpo.serviciosDeCliente).toBe(1);
+
+    expect((await e.operador.post(`/revendedores/${id}/servicios-de-cliente`)).estado).toBe(403);
+    const pasar = await e.admin.post(`/revendedores/${id}/servicios-de-cliente`);
+    expect(pasar.estado).toBe(200);
+    expect(pasar.cuerpo).toEqual({ suscripciones: 1 });
+    expect((await e.admin.get(`/revendedores/${id}`)).cuerpo.serviciosDeCliente).toBe(0);
+    expect(
+      (await ctx.prisma.suscripcion.findUniqueOrThrow({ where: { id: c.suscripcionId } }))
+        .revendedorId,
+    ).toBe(id);
+    expect(
+      await ctx.prisma.auditoria.count({
+        where: { accion: 'revendedor.servicios_propios_pasados', entidadId: id },
+      }),
+    ).toBe(1);
+  });
+
+  it('al aprobar una solicitud también pasan, y no toca la ficha de otro revendedor', async () => {
+    const e = await escenario();
+    const c = await clienteConServicio(e);
+    const sol = await c.n.post('/revendedor/solicitud', { nombreComercial: 'Tienda David' });
+    const ap = await e.admin.post(`/revendedores/${sol.cuerpo.id}/aprobar`, {
+      nivelId: e.nivelId,
+    });
+    expect(ap.estado).toBe(200);
+    expect(
+      (await ctx.prisma.suscripcion.findUniqueOrThrow({ where: { id: c.suscripcionId } }))
+        .revendedorId,
+    ).toBe(sol.cuerpo.id);
+
+    // Una ficha de cliente que es de la cartera de otro revendedor no se mueve.
+    const otro = await nuevoRevendedor(e);
+    const d = await clienteConServicio(e);
+    await ctx.prisma.cliente.update({ where: { id: d.ficha.id }, data: { revendedorId: otro.id } });
+    const sol2 = await d.n.post('/revendedor/solicitud', { nombreComercial: 'Tienda Dos' });
+    await e.admin.post(`/revendedores/${sol2.cuerpo.id}/aprobar`, { nivelId: e.nivelId });
+    const s = await ctx.prisma.suscripcion.findUniqueOrThrow({ where: { id: d.suscripcionId } });
+    expect(s.revendedorId).toBeNull();
   });
 });

@@ -18,6 +18,7 @@ import { ErrorApp, Errores } from '../comun/errores.js';
 import { PRISMA } from '../comun/tokens.js';
 import { CorreoService } from '../correo/correo.service.js';
 import { Plantillas } from '../correo/plantillas.js';
+import { pasarServiciosPropios } from '../revendedores/servicios-propios.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -148,6 +149,16 @@ export class UsuariosService {
       if (actual.rol === rol) return actual;
       if (actual.rol === 'admin') await this.exigirOtroAdmin(tx, id);
       const usuario = await tx.usuario.update({ where: { id }, data: { rol } });
+      // Si ya tiene ficha de revendedor, los servicios que tenía como cliente pasan a su
+      // cartera; si no, pasan al completar su ficha en Revendedores.
+      let serviciosDeCliente: number | undefined;
+      if (rol === 'revendedor') {
+        const r = await tx.revendedor.findUnique({
+          where: { usuarioId: id },
+          select: { id: true, usuarioId: true },
+        });
+        if (r) serviciosDeCliente = (await pasarServiciosPropios(tx, r)).suscripciones;
+      }
       await this.auditoria.registrar(
         {
           actorId: auth.usuario.id,
@@ -155,7 +166,7 @@ export class UsuariosService {
           entidad: 'usuario',
           entidadId: id,
           antes: { rol: actual.rol },
-          despues: { rol },
+          despues: { rol, ...(serviciosDeCliente ? { serviciosDeCliente } : {}) },
           cliente,
         },
         tx,
