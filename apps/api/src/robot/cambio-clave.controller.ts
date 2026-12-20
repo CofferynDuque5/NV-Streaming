@@ -1,7 +1,8 @@
-import { Controller, Get, Header, HttpCode, Inject, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Inject, Param, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { type PrismaClient } from '@nv/db';
-import { uuidSchema } from '@nv/shared';
+import { marcarClaveCambiadaSchema, uuidSchema } from '@nv/shared';
+import { type z } from 'zod';
 import {
   Auth,
   Cliente,
@@ -54,6 +55,25 @@ export class MiCambioClaveController {
       cliente: { usuarioId: auth.usuario.id },
     });
   }
+
+  @Post(':suscripcionId/cambiar-clave/hecho')
+  @HttpCode(200)
+  @Header('Cache-Control', SIN_CACHE)
+  @RequierePermiso('autoservicio.usar')
+  marcar(
+    @Auth() auth: ContextoAuth,
+    @Param('suscripcionId', idValido) suscripcionId: string,
+    @Body(validar(marcarClaveCambiadaSchema)) cuerpo: z.output<typeof marcarClaveCambiadaSchema>,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.gestion.marcarClaveCambiada(
+      auth,
+      suscripcionId,
+      { cliente: { usuarioId: auth.usuario.id } },
+      cliente,
+      cuerpo.clave,
+    );
+  }
 }
 
 /** Lo mismo desde «Accesos de clientes» del revendedor, para un perfil de su cartera. */
@@ -87,5 +107,25 @@ export class RevendedorCambioClaveController {
   ) {
     const r = await revendedorPropio(auth, this.prisma);
     return this.gestion.estadoCambioClave(suscripcionId, { revendedorId: r.id });
+  }
+
+  @Post(':suscripcionId/cambiar-clave/hecho')
+  @HttpCode(200)
+  @Header('Cache-Control', SIN_CACHE)
+  @RequierePermiso('reventa.usar')
+  async marcar(
+    @Auth() auth: ContextoAuth,
+    @Param('suscripcionId', idValido) suscripcionId: string,
+    @Body(validar(marcarClaveCambiadaSchema)) cuerpo: z.output<typeof marcarClaveCambiadaSchema>,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    const r = await revendedorPropio(auth, this.prisma);
+    return this.gestion.marcarClaveCambiada(
+      auth,
+      suscripcionId,
+      { revendedorId: r.id },
+      cliente,
+      cuerpo.clave,
+    );
   }
 }
