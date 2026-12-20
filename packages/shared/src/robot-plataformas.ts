@@ -56,6 +56,13 @@ export interface EstadoCambioClave {
   creadaEn: string | null;
   terminadaEn: string | null;
 }
+/** «Ya la cambié yo»: marca a mano el cambio de contraseña ya hecho. Si se escribe la clave
+ * que quedó, el panel la guarda; si se deja vacía, se conserva la que ya tiene el panel. */
+export const marcarClaveCambiadaSchema = z.object({
+  clave: z.string().min(8).max(64).optional(),
+});
+export type MarcarClaveCambiada = z.infer<typeof marcarClaveCambiadaSchema>;
+
 export type PlataformaNvRobot = (typeof PLATAFORMAS_NV_ROBOT)[number];
 
 export const NOMBRE_PLATAFORMA_ROBOT: Record<PlataformaRobot, string> = {

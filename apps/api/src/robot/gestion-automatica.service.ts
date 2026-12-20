@@ -1021,6 +1021,96 @@ export class GestionAutomaticaService implements OnModuleInit {
     return this.estadoCambio(t);
   }
 
+  /**
+   * «Ya la cambié yo»: el cliente o su revendedor marca a mano que la contraseña ya quedó
+   * cambiada (la terminó en la ventana de NV Asistente o directo en la plataforma). Si escribe
+   * la clave que dejó, el panel la guarda; si la deja vacía, se conserva la que ya tiene. Deja
+   * el último «Cambiar contraseña» como hecho para que no siga en espera ni en error.
+   */
+  async marcarClaveCambiada(
+    auth: ContextoAuth,
+    suscripcionId: string,
+    dueno: Prisma.SuscripcionWhereInput,
+    cliente: InfoCliente,
+    claveNueva?: string,
+  ): Promise<EstadoCambioClave> {
+    const { estado, cuenta, plataforma } = await this.cuentaParaCambio(suscripcionId, dueno);
+    if (!VIGENTES_CAMBIO.includes(estado)) {
+      throw new ErrorApp(409, 'PERFIL_NO_DISPONIBLE', 'Tu suscripción no está vigente.');
+    }
+    if (cuenta.estado !== 'activa') {
+      throw new ErrorApp(409, 'CUENTA_EN_REVISION', 'Estamos revisando esta cuenta.');
+    }
+    const ultimo = await this.ultimoCambio(cuenta.id);
+    const mensaje = 'La cambió a mano la persona desde el panel.';
+    const t = await this.prisma.$transaction(async (tx) => {
+      if (claveNueva) {
+        await tx.cuentaServicio.update({
+          where: { id: cuenta.id },
+          data: { claveCifrada: this.cifrador.cifrar(claveNueva, contextoClave(cuenta.id)) },
+        });
+        // Los clientes de la cuenta reciben el aviso de la clave nueva.
+        await encolarAvisoDatos(tx, cuenta.id, null, ['clave']);
+        await this.auditoria.registrar(
+          {
+            actorId: auth.usuario.id,
+            accion: 'cuenta.clave_cambiada_mano',
+            entidad: 'cuenta_servicio',
+            entidadId: cuenta.id,
+            // Nunca la clave.
+            despues: { plataforma, desde: auth.usuario.rol },
+            cliente,
+          },
+          tx,
+        );
+      }
+      let tarea: TareaRobot;
+      if (ultimo && PENDIENTES.includes(ultimo.estado as EstadoTareaRobot)) {
+        tarea = await tx.tareaRobot.update({
+          where: { id: ultimo.id },
+          data: { estado: 'lista', mensaje, terminadaEn: new Date(), datosCifrados: null },
+        });
+      } else {
+        const id = randomUUID();
+        tarea = await tx.tareaRobot.create({
+          data: {
+            id,
+            cuentaId: cuenta.id,
+            plataforma,
+            tipo: 'cambiar_clave',
+            detalle:
+              auth.usuario.rol === 'revendedor'
+                ? 'Marcada a mano por el revendedor'
+                : 'Marcada a mano por el cliente',
+            perfilId: null,
+            pedidaPorId: auth.usuario.id,
+            estado: 'lista',
+            mensaje,
+            terminadaEn: new Date(),
+          },
+        });
+      }
+      await this.auditoria.registrar(
+        {
+          actorId: auth.usuario.id,
+          accion: 'robot.clave_marcada_mano',
+          entidad: 'cuenta_servicio',
+          entidadId: cuenta.id,
+          despues: {
+            plataforma,
+            suscripcionId,
+            guardoClave: !!claveNueva,
+            desde: auth.usuario.rol,
+          },
+          cliente,
+        },
+        tx,
+      );
+      return tarea;
+    });
+    return this.estadoCambio(t);
+  }
+
   // ── Robot en tu PC ─────────────────────────────────────────────────────────
 
   async listarPcs(): Promise<RobotPcPublico[]> {

@@ -13,6 +13,7 @@ import clsx from 'clsx';
 import { ChevronDown, ExternalLink, EyeOff, KeyRound, MailSearch } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Boton } from '@/componentes/ui/boton';
+import { Campo } from '@/componentes/ui/campo';
 import { type ErrorLlamada, llamarApi } from '@/lib/api-cliente';
 import { BotonCopiar, MensajeError, PildoraEstado } from './pago';
 import { claseEnlace, MiniaturaServicio } from './piezas-cuenta';
@@ -249,6 +250,9 @@ function CambiarClave({
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<ErrorLlamada | null>(null);
   const [estado, setEstado] = useState<EstadoCambioClave | null>(null);
+  const [marcando, setMarcando] = useState(false);
+  const [clave, setClave] = useState('');
+  const [guardando, setGuardando] = useState(false);
   const url = `${ruta}/${suscripcionId}/cambiar-clave`;
   const enCurso = !!estado?.estado && EN_CURSO_CLAVE.includes(estado.estado);
   const terminar = useRef(alTerminar);
@@ -293,6 +297,22 @@ function CambiarClave({
     setEstado(r.datos);
   }
 
+  // «Ya la cambié yo»: marca a mano el cambio hecho. Si se escribe la clave que quedó, se guarda.
+  async function marcar() {
+    const nueva = clave.trim();
+    setGuardando(true);
+    setError(null);
+    const r = await llamarApi<EstadoCambioClave>('POST', `${url}/hecho`, {
+      ...(nueva ? { clave: nueva } : {}),
+    });
+    setGuardando(false);
+    if (!r.ok) return setError(r.error);
+    setEstado(r.datos);
+    setMarcando(false);
+    setClave('');
+    terminar.current();
+  }
+
   let aviso: string | null = null;
   if (estado?.estado === 'en_cola')
     aviso = 'En espera: el robot la cambiará en un momento con la VPN del país de la cuenta.';
@@ -320,6 +340,47 @@ function CambiarClave({
           La cambiamos nosotros por una nueva y te la mostramos aquí.
         </span>
       </div>
+      {!marcando ? (
+        <button
+          type="button"
+          onClick={() => {
+            setMarcando(true);
+            setError(null);
+          }}
+          className="justify-self-start text-sm font-medium text-tinta-suave underline-offset-2 hover:text-tinta hover:underline"
+        >
+          Ya la cambié yo
+        </button>
+      ) : (
+        <div className="grid gap-2.5 rounded-xl border border-borde bg-white/[0.03] p-3">
+          <Campo
+            etiqueta="Contraseña que quedó"
+            type="password"
+            autoComplete="off"
+            maxLength={64}
+            value={clave}
+            onChange={(e) => setClave(e.target.value)}
+            ayuda="Escribe la contraseña con la que quedó la cuenta. Si dejaste la misma que ya aparece arriba, puedes dejarlo vacío."
+          />
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Boton tamano="sm" cargando={guardando} onClick={() => void marcar()}>
+              Marcar como cambiada
+            </Boton>
+            <Boton
+              variante="fantasma"
+              tamano="sm"
+              disabled={guardando}
+              onClick={() => {
+                setMarcando(false);
+                setClave('');
+                setError(null);
+              }}
+            >
+              Cancelar
+            </Boton>
+          </div>
+        </div>
+      )}
       {error && <MensajeError error={error} />}
       <p aria-live="polite" className="text-sm text-tinta-suave">
         {aviso}

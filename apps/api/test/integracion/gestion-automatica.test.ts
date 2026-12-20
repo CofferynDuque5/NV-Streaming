@@ -1369,6 +1369,72 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     );
   });
 
+  it('Netflix: «Ya la cambié yo» marca el cambio a mano y guarda la clave que quedó', async () => {
+    const e = await escenario();
+    const { servicioId } = await ctx.prisma.cuentaServicio.findUniqueOrThrow({
+      where: { id: e.alDia },
+      select: { servicioId: true },
+    });
+    await ctx.prisma.servicio.update({
+      where: { id: servicioId },
+      data: { nombre: 'Netflix Premium' },
+    });
+    const alta = await e.operador.post('/cuentas', {
+      servicioId,
+      usuario: 'diazlinda5873+laura.pastor.co@outlook.com',
+      clave: 'Vieja-Clave-1',
+      perfiles: 1,
+      modo: 'completa',
+      facturaEn: FACTURA_AL_DIA,
+    });
+    expect(alta.estado, JSON.stringify(alta.cuerpo)).toBe(201);
+    const cuentaId = alta.cuerpo.id as string;
+    const perfil = await ctx.prisma.perfilCuenta.findFirstOrThrow({ where: { cuentaId } });
+    const cliente = await conectar(ctx, 'cliente');
+    const ficha = await ctx.prisma.cliente.create({
+      data: { nombre: 'Laura Pastor', usuarioId: cliente.usuario.id },
+    });
+    const sus = await ctx.prisma.suscripcion.create({
+      data: {
+        clienteId: ficha.id,
+        planId: e.planId,
+        moneda: 'USD',
+        estado: 'activa',
+        venceEn: new Date(Date.now() + 20 * DIA_MS),
+      },
+    });
+    const suscripcionId = sus.id;
+    const asignar = await e.operador.post(`/cuentas/${cuentaId}/perfiles/${perfil.id}/asignar`, {
+      suscripcionId,
+    });
+    expect(asignar.estado, JSON.stringify(asignar.cuerpo)).toBe(201);
+
+    const claveCuenta = async () =>
+      cifrador.descifrar(
+        (await ctx.prisma.cuentaServicio.findUniqueOrThrow({ where: { id: cuentaId } }))
+          .claveCifrada,
+        contextoClave(cuentaId),
+      );
+
+    const ruta = `/mi/perfiles/${suscripcionId}/cambiar-clave`;
+    // Marca con una clave distinta: queda «lista» y el panel guarda esa clave.
+    const hecho = await cliente.n.post(`${ruta}/hecho`, { clave: 'Nueva-A-Mano-9' });
+    expect(hecho.estado, JSON.stringify(hecho.cuerpo)).toBe(200);
+    expect(hecho.cuerpo.estado).toBe('lista');
+    expect(await claveCuenta()).toBe('Nueva-A-Mano-9');
+    expect((await cliente.n.get(ruta)).cuerpo.estado).toBe('lista');
+
+    // Marca sin clave: sigue «lista» y conserva la última clave guardada.
+    const otra = await cliente.n.post(`${ruta}/hecho`, {});
+    expect(otra.estado, JSON.stringify(otra.cuerpo)).toBe(200);
+    expect(otra.cuerpo.estado).toBe('lista');
+    expect(await claveCuenta()).toBe('Nueva-A-Mano-9');
+
+    // Otro cliente no puede marcarla sobre esa suscripción.
+    const otroCliente = await conectar(ctx, 'cliente');
+    expect((await otroCliente.n.post(`${ruta}/hecho`, {})).estado).toBe(404);
+  });
+
   it('NV Cuentas: «Unir al plan» de Spotify lleva a NV ACCESS el correo y la clave del miembro (solo NV ACCESS)', async () => {
     const e = await escenario();
     const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
