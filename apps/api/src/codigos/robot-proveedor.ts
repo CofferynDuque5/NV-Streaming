@@ -74,9 +74,10 @@ const CALMA_MS = 2_500;
 /** Cuánto se espera la respuesta del panel después de pulsar un botón. */
 const ESPERA_RESPUESTA_MS = 45_000;
 
-const TEXTO_BOTON: Record<Exclude<AccionProveedor, 'sobre'>, RegExp> = {
-  code: /^code$/i,
-  code6: /^code\s*6$/i,
+export const TEXTO_BOTON: Record<Exclude<AccionProveedor, 'sobre'>, RegExp> = {
+  // El panel puede añadir «Login» al nombre: «Code Login», «Code6 Login».
+  code: /^code(\s+login)?$/i,
+  code6: /^code\s*6(\s+login)?$/i,
   link: /^link$/i,
   hogar: /hogar/i,
 };
