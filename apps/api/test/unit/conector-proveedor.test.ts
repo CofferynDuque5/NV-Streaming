@@ -12,7 +12,7 @@ import {
   tapar,
   textosDeJson,
 } from '../../src/codigos/extraer-proveedor.js';
-import { ErrorRobot, RobotProveedor } from '../../src/codigos/robot-proveedor.js';
+import { ErrorRobot, RobotProveedor, TEXTO_BOTON } from '../../src/codigos/robot-proveedor.js';
 
 const HOST = 'ikercuentas.com';
 
@@ -329,4 +329,18 @@ describe.skipIf(!NAVEGADOR)('navegador automático contra un panel de prueba', (
     expect(e).toBeInstanceOf(ErrorRobot);
     expect((e as ErrorRobot).motivo).toBe('NO_ENCONTRADA');
   }, 60_000);
+});
+
+describe('nombres de los botones del panel del proveedor', () => {
+  it('reconoce «Code6 Login» y «Code» sin confundirlos', () => {
+    for (const t of ['Code6 Login', 'Code6', 'code 6', 'CODE6 LOGIN']) {
+      expect(TEXTO_BOTON.code6.test(t), t).toBe(true);
+      expect(TEXTO_BOTON.code.test(t), t).toBe(false);
+    }
+    for (const t of ['Code', 'Code Login']) {
+      expect(TEXTO_BOTON.code.test(t), t).toBe(true);
+      expect(TEXTO_BOTON.code6.test(t), t).toBe(false);
+    }
+    expect(TEXTO_BOTON.link.test('Link')).toBe(true);
+  });
 });
