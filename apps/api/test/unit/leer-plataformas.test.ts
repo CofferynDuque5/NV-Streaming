@@ -261,14 +261,17 @@ describe('Netflix: enlace para crear la contraseña nueva', () => {
 });
 
 describe('País de la cuenta por su correo (para la NVPN)', () => {
-  it('lee el país al final de la etiqueta con «+»', async () => {
+  it('lee el país al final del correo, con «+» o sin él', async () => {
     const { paisDeCorreo } = await import('@nv/shared');
     expect(paisDeCorreo('diazlinda5873+adrian.salvadore2.ca@outlook.com')).toBe('CA');
     expect(paisDeCorreo('johnsonbrianna7102+japeiranoa2.pe@outlook.com')).toBe('PE');
     expect(paisDeCorreo('X+ana.DK@outlook.com')).toBe('DK');
-    // Sin «+» no se adivina (jo.de no es Alemania), ni con más de 2 letras.
-    expect(paisDeCorreo('jo.de@gmail.com')).toBeNull();
+    // Sin «+»: se lee igual del usuario (todas las cuentas del panel llevan el país así).
+    expect(paisDeCorreo('lucas_cella.br@xuxaro.com')).toBe('BR');
+    expect(paisDeCorreo('jo.de@gmail.com')).toBe('DE');
+    // Debe terminar en «.xx» (dos letras): si no, no hay país.
     expect(paisDeCorreo('ana+juan.com@outlook.com')).toBeNull();
+    expect(paisDeCorreo('michaeltar@hotmail.com')).toBeNull();
     expect(paisDeCorreo(null)).toBeNull();
   });
 });

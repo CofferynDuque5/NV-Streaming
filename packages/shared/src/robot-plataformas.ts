@@ -37,13 +37,15 @@ export const PLATAFORMAS_NV_ROBOT = ['disney', 'prime'] as const;
 export const CLAVE_POR_ENLACE = ['netflix'] as const;
 
 /**
- * País de una cuenta por su correo: las cuentas privadas llevan el país al final de la
- * etiqueta, antes de la arroba («ana+juan.perez2.co@outlook.com» → «CO»). Solo cuenta si el
- * correo tiene «+» (así «jo.de@gmail.com» no se lee como Alemania). null si no lo trae.
+ * País de una cuenta por su correo: las cuentas privadas llevan el país al final, antes de la
+ * arroba, como «.xx». Se lee después del último «+» si lo hay («ana+juan.perez2.co@outlook.com»
+ * → «CO»), y si no, del propio usuario («lucas_cella.br@xuxaro.com» → «BR»). null si no termina
+ * en «.xx». Ojo: un correo normal cuyo usuario acabe en dos letras tras un punto («jo.de@gmail.com»
+ * → «DE») también se lee como país; todas las cuentas del panel llevan el país así a propósito.
  */
 export function paisDeCorreo(correo: string | null | undefined): string | null {
   const local = (correo ?? '').trim().toLowerCase().split('@')[0] ?? '';
-  const etiqueta = local.includes('+') ? local.slice(local.lastIndexOf('+') + 1) : '';
+  const etiqueta = local.includes('+') ? local.slice(local.lastIndexOf('+') + 1) : local;
   const m = /\.([a-z]{2})$/.exec(etiqueta);
   return m ? m[1]!.toUpperCase() : null;
 }
