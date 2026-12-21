@@ -1367,6 +1367,25 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(cifrador.descifrar(cuenta.claveCifrada, contextoClave(cuentaId))).toBe(
       'Sugerida-Web-2026x',
     );
+
+    // Hasta 10 cambios al día por cuenta, sumando a todos los que la piden.
+    await ctx.prisma.tareaRobot.createMany({
+      data: Array.from({ length: 8 }, () => ({
+        cuentaId,
+        plataforma: 'netflix',
+        tipo: 'cambiar_clave',
+        estado: 'lista',
+      })),
+    });
+    const decimo = await cliente.n.post(ruta, {});
+    expect(decimo.estado, JSON.stringify(decimo.cuerpo)).toBe(200);
+    await ctx.prisma.tareaRobot.updateMany({
+      where: { cuentaId, estado: 'en_cola' },
+      data: { estado: 'lista' },
+    });
+    const once = await cliente.n.post(ruta, {});
+    expect(once.estado).toBe(429);
+    expect(once.cuerpo.error.codigo).toBe('DEMASIADOS_CAMBIOS');
   });
 
   it('Netflix: «Ya la cambié yo» marca el cambio a mano y guarda la clave que quedó', async () => {
