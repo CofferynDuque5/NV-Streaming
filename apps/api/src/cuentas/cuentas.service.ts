@@ -333,10 +333,20 @@ export class CuentasService {
       };
     }
     let correos: PlataformaCuentas['correos'] = null;
+    let correosMiembros: PlataformaCuentas['correosMiembros'] = null;
     if (tienePermiso(auth.usuario.rol, 'cuentas.revelar') && filas.length > 0) {
       correos = {};
+      correosMiembros = {};
       for (const f of filas) {
         correos[f.id] = this.cifrador.descifrar(f.usuarioCifrado, contextoUsuario(f.id));
+        // Plan familiar: el correo propio de cada miembro, para buscarlo en Plataformas.
+        for (const p of f.perfiles) {
+          if (!p.usuarioMiembroCifrado) continue;
+          correosMiembros[p.id] = this.cifrador.descifrar(
+            p.usuarioMiembroCifrado,
+            contextoMiembro(p.id),
+          );
+        }
       }
       await this.auditoria.registrar({
         actorId: auth.usuario.id,
@@ -357,6 +367,7 @@ export class CuentasService {
       tipo: tipoPlataforma(servicio.nombre),
       cuentas,
       correos,
+      correosMiembros,
       clientes,
       hoy: fechaCaracas(new Date()),
     };

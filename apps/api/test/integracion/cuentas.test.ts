@@ -871,7 +871,20 @@ describe('cuentas de servicio', () => {
     const r = await e.operador.n.get(`/cuentas/plataforma/${e.servicioId}`);
     expect(r.estado).toBe(200);
     expect(r.cuerpo.correos).toEqual({ [e.cuenta.id]: 'Maria.Cine@Example.com' });
+    expect(r.cuerpo.correosMiembros).toEqual({});
     expect(JSON.stringify(r.cuerpo)).not.toContain(CLAVE);
+    // Plan familiar: el correo propio del miembro también llega, para buscarlo.
+    const cupo = e.cuenta.listaPerfiles[1] as { id: string };
+    const editado = await e.operador.n.patch(`/cuentas/${e.cuenta.id}/perfiles/${cupo.id}`, {
+      usuarioMiembro: 'miembro.busqueda@gmail.com',
+      claveMiembro: 'Propia-222',
+    });
+    expect(editado.estado).toBe(200);
+    const conMiembro = await e.operador.n.get(`/cuentas/plataforma/${e.servicioId}`);
+    expect(conMiembro.cuerpo.correosMiembros).toEqual({
+      [cupo.id]: 'miembro.busqueda@gmail.com',
+    });
+    expect(JSON.stringify(conMiembro.cuerpo)).not.toContain('Propia-222');
     const asignado = r.cuerpo.cuentas[0].listaPerfiles[0].asignacion;
     expect(r.cuerpo.clientes[asignado.cliente.id]).toMatchObject({
       responsable: 'Pedro Reventa',
