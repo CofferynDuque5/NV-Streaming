@@ -946,13 +946,6 @@ export function PlataformaGestor({
   const q = normalizar(busqueda.trim());
   const baseCuentas = pestana === 'individuales' ? individuales : completas;
 
-  // Lo que se encuentra en la otra pestaña (completas / individuales), para avisarlo.
-  const enOtraPestana = q
-    ? (pestana === 'individuales' ? completas : individuales).filter((c) =>
-        coincideCuenta(c, q, datos),
-      ).length
-    : 0;
-
   const cuentasVisibles = useMemo(() => {
     const lista = baseCuentas.filter((c) => {
       const l = c.listaPerfiles.filter((p) => p.estado === 'libre').length;
@@ -1007,6 +1000,17 @@ export function PlataformaGestor({
       datos.correos,
       datos.correosMiembros,
     ],
+  );
+
+  // Lo que se encuentra en la otra pestaña (completas / individuales), para avisarlo.
+  const enOtraPestana = useMemo(
+    () =>
+      q
+        ? (pestana === 'individuales' ? completas : individuales).filter((c) =>
+            coincideCuenta(c, q, datos),
+          ).length
+        : 0,
+    [q, pestana, completas, individuales, datos],
   );
 
   const cuentaDe = (base: CuentaServicioDetalle[], f: FiltroCuentas) =>
