@@ -35,7 +35,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alerta } from '@/componentes/ui/alerta';
 import { Boton, BotonEnlace } from '@/componentes/ui/boton';
 import { clasesEntrada } from '@/componentes/ui/clases';
@@ -365,6 +365,31 @@ function EditarNombrePlataforma({ servicio }: { servicio: PlataformaCuentas['ser
 }
 
 /** Cuando el texto del cliente se ve en la tarjeta y en la lista (contacto y responsable). */
+/**
+ * Busca por el correo de la cuenta, el del miembro (plan familiar) y el del cliente,
+ * además del nombre, responsable, contacto y notas.
+ */
+function coincideCuenta(c: CuentaServicioDetalle, q: string, datos: PlataformaCuentas): boolean {
+  return [
+    datos.correos?.[c.id] ?? c.pista,
+    c.proveedor ?? '',
+    c.notas ?? '',
+    ...c.listaPerfiles.flatMap((p) => {
+      const contacto = p.asignacion ? datos.clientes[p.asignacion.cliente.id] : undefined;
+      return [
+        p.nombre,
+        p.nota ?? '',
+        datos.correosMiembros?.[p.id] ?? '',
+        p.asignacion?.cliente.nombre ?? '',
+        contacto?.responsable ?? '',
+        contacto?.correo ?? '',
+        contacto?.whatsapp ?? '',
+        contacto?.telegram ?? '',
+      ];
+    }),
+  ].some((t) => normalizar(t).includes(q));
+}
+
 function contactoTexto(c: ContactoPlataforma | undefined): string {
   if (!c) return '';
   return c.whatsapp ?? c.telegram ?? c.correo ?? '';
@@ -921,33 +946,11 @@ export function PlataformaGestor({
   const q = normalizar(busqueda.trim());
   const baseCuentas = pestana === 'individuales' ? individuales : completas;
 
-  // Busca por el correo de la cuenta, el del miembro (plan familiar) y el del cliente,
-  // además del nombre, responsable, contacto y notas.
-  const coincide = useCallback(
-    (c: CuentaServicioDetalle) =>
-      [
-        datos.correos?.[c.id] ?? c.pista,
-        c.proveedor ?? '',
-        c.notas ?? '',
-        ...c.listaPerfiles.flatMap((p) => {
-          const contacto = p.asignacion ? datos.clientes[p.asignacion.cliente.id] : undefined;
-          return [
-            p.nombre,
-            p.nota ?? '',
-            datos.correosMiembros?.[p.id] ?? '',
-            p.asignacion?.cliente.nombre ?? '',
-            contacto?.responsable ?? '',
-            contacto?.correo ?? '',
-            contacto?.whatsapp ?? '',
-            contacto?.telegram ?? '',
-          ];
-        }),
-      ].some((t) => normalizar(t).includes(q)),
-    [q, datos.correos, datos.correosMiembros, datos.clientes],
-  );
   // Lo que se encuentra en la otra pestaña (completas / individuales), para avisarlo.
   const enOtraPestana = q
-    ? (pestana === 'individuales' ? completas : individuales).filter(coincide).length
+    ? (pestana === 'individuales' ? completas : individuales).filter((c) =>
+        coincideCuenta(c, q, datos),
+      ).length
     : 0;
 
   const cuentasVisibles = useMemo(() => {
@@ -956,7 +959,7 @@ export function PlataformaGestor({
       if (filtro === 'libres' && l === 0) return false;
       if (filtro === 'llenas' && l > 0) return false;
       if (!q) return true;
-      return coincide(c);
+      return coincideCuenta(c, q, datos);
     });
     const libresDe = (c: CuentaServicioDetalle) =>
       c.listaPerfiles.filter((p) => p.estado === 'libre').length;
@@ -965,7 +968,7 @@ export function PlataformaGestor({
         ? libresDe(b) - libresDe(a)
         : (a.facturaEn ?? '9999').localeCompare(b.facturaEn ?? '9999'),
     );
-  }, [baseCuentas, filtro, q, orden, coincide]);
+  }, [baseCuentas, filtro, q, orden, datos]);
 
   const clientesVisibles = useMemo(
     () =>
