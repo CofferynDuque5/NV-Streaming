@@ -469,6 +469,8 @@ export interface PlataformaCuentas {
   cuentas: CuentaServicioDetalle[];
   /** Correo de cada cuenta por id (solo con `cuentas.revelar`; si no, null). */
   correos: Record<string, string> | null;
+  /** Plan familiar: correo propio del miembro por id del perfil (solo con `cuentas.revelar`). */
+  correosMiembros: Record<string, string> | null;
   /** Responsable y contacto de cada cliente que usa un perfil, por id del cliente. */
   clientes: Record<string, ContactoPlataforma>;
   /** Fecha de hoy en Venezuela (AAAA-MM-DD). */

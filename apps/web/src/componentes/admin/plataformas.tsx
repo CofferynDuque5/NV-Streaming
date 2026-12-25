@@ -365,6 +365,31 @@ function EditarNombrePlataforma({ servicio }: { servicio: PlataformaCuentas['ser
 }
 
 /** Cuando el texto del cliente se ve en la tarjeta y en la lista (contacto y responsable). */
+/**
+ * Busca por el correo de la cuenta, el del miembro (plan familiar) y el del cliente,
+ * además del nombre, responsable, contacto y notas.
+ */
+function coincideCuenta(c: CuentaServicioDetalle, q: string, datos: PlataformaCuentas): boolean {
+  return [
+    datos.correos?.[c.id] ?? c.pista,
+    c.proveedor ?? '',
+    c.notas ?? '',
+    ...c.listaPerfiles.flatMap((p) => {
+      const contacto = p.asignacion ? datos.clientes[p.asignacion.cliente.id] : undefined;
+      return [
+        p.nombre,
+        p.nota ?? '',
+        datos.correosMiembros?.[p.id] ?? '',
+        p.asignacion?.cliente.nombre ?? '',
+        contacto?.responsable ?? '',
+        contacto?.correo ?? '',
+        contacto?.whatsapp ?? '',
+        contacto?.telegram ?? '',
+      ];
+    }),
+  ].some((t) => normalizar(t).includes(q));
+}
+
 function contactoTexto(c: ContactoPlataforma | undefined): string {
   if (!c) return '';
   return c.whatsapp ?? c.telegram ?? c.correo ?? '';
@@ -927,17 +952,7 @@ export function PlataformaGestor({
       if (filtro === 'libres' && l === 0) return false;
       if (filtro === 'llenas' && l > 0) return false;
       if (!q) return true;
-      return [
-        datos.correos?.[c.id] ?? c.pista,
-        c.proveedor ?? '',
-        c.notas ?? '',
-        ...c.listaPerfiles.flatMap((p) => [
-          p.nombre,
-          p.nota ?? '',
-          p.asignacion?.cliente.nombre ?? '',
-          (p.asignacion && datos.clientes[p.asignacion.cliente.id]?.responsable) ?? '',
-        ]),
-      ].some((t) => normalizar(t).includes(q));
+      return coincideCuenta(c, q, datos);
     });
     const libresDe = (c: CuentaServicioDetalle) =>
       c.listaPerfiles.filter((p) => p.estado === 'libre').length;
@@ -946,7 +961,7 @@ export function PlataformaGestor({
         ? libresDe(b) - libresDe(a)
         : (a.facturaEn ?? '9999').localeCompare(b.facturaEn ?? '9999'),
     );
-  }, [baseCuentas, filtro, q, orden, datos.correos, datos.clientes]);
+  }, [baseCuentas, filtro, q, orden, datos]);
 
   const clientesVisibles = useMemo(
     () =>
@@ -962,6 +977,8 @@ export function PlataformaGestor({
           return [
             p.asignacion?.cliente.nombre ?? '',
             datos.correos?.[c.id] ?? c.pista,
+            datos.correosMiembros?.[p.id] ?? '',
+            contacto?.correo ?? '',
             p.nombre,
             contacto?.responsable ?? '',
             contactoTexto(contacto),
@@ -972,7 +989,28 @@ export function PlataformaGestor({
             ? x.p.asignacion!.cliente.nombre.localeCompare(y.p.asignacion!.cliente.nombre, 'es')
             : (x.p.asignacion?.venceEn ?? '9').localeCompare(y.p.asignacion?.venceEn ?? '9'),
         ),
-    [clientes, filtroClientes, responsable, q, ahora, ordenClientes, datos.clientes, datos.correos],
+    [
+      clientes,
+      filtroClientes,
+      responsable,
+      q,
+      ahora,
+      ordenClientes,
+      datos.clientes,
+      datos.correos,
+      datos.correosMiembros,
+    ],
+  );
+
+  // Lo que se encuentra en la otra pestaña (completas / individuales), para avisarlo.
+  const enOtraPestana = useMemo(
+    () =>
+      q
+        ? (pestana === 'individuales' ? completas : individuales).filter((c) =>
+            coincideCuenta(c, q, datos),
+          ).length
+        : 0,
+    [q, pestana, completas, individuales, datos],
   );
 
   const cuentaDe = (base: CuentaServicioDetalle[], f: FiltroCuentas) =>
@@ -1219,6 +1257,18 @@ export function PlataformaGestor({
               {ocupadosBase}/{totalLugares} {textos.lugares.toLowerCase()} ·{' '}
               <span className="text-exito">{libresBase} libres</span>
             </p>
+            {enOtraPestana > 0 && (
+              <button
+                type="button"
+                className="font-semibold text-marca hover:underline"
+                onClick={() =>
+                  setPestana((p) => (p === 'individuales' ? 'completas' : 'individuales'))
+                }
+              >
+                {enOtraPestana} más en{' '}
+                {pestana === 'individuales' ? 'Cuentas completas' : 'Cuentas individuales'}
+              </button>
+            )}
             <ul className="flex flex-wrap gap-x-4 gap-y-1" aria-label="Colores">
               {LEYENDA.map((s) => (
                 <li key={s} className="inline-flex items-center gap-1.5">
