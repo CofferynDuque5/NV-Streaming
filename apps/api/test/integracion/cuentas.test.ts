@@ -851,6 +851,17 @@ describe('cuentas de servicio', () => {
     expect(borradas.cuerpo.total).toBe(1);
     expect((await e.cliente.get(`/cuentas/plataforma/${e.servicioId}`)).estado).toBe(403);
   });
+  it('ver credenciales: el admin no tiene límite; el resto sí (30 por hora)', async () => {
+    const e = await escenario();
+    for (let i = 0; i < 32; i++) {
+      expect((await e.admin.n.post(`/cuentas/${e.cuenta.id}/revelar`)).estado).toBe(201);
+    }
+    let ultimo = 0;
+    for (let i = 0; i < 31; i++) {
+      ultimo = (await e.operador.n.post(`/cuentas/${e.cuenta.id}/revelar`)).estado;
+    }
+    expect(ultimo).toBe(429);
+  });
   it('la plataforma trae el correo completo (con permiso, auditado), el responsable y el contacto', async () => {
     const e = await escenario();
     const libre = e.cuenta.listaPerfiles[0] as { id: string };

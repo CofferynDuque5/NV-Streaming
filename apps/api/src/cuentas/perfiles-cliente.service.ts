@@ -36,6 +36,7 @@ import {
   contextoPin,
   contextoUsuario,
   LIMITE_REVELAR_CUENTA,
+  sinLimiteRevelar,
 } from './cuentas.service.js';
 
 /** Cuántas veces por hora un cliente puede ver los datos de sus perfiles. */
@@ -553,7 +554,9 @@ export class PerfilesClienteService {
     perfilId: string,
     cliente: InfoCliente,
   ): Promise<MensajePerfil> {
-    await this.limites.consumir(`revelar_cuenta:${auth.usuario.id}`, LIMITE_REVELAR_CUENTA);
+    if (!sinLimiteRevelar(auth)) {
+      await this.limites.consumir(`revelar_cuenta:${auth.usuario.id}`, LIMITE_REVELAR_CUENTA);
+    }
     const p = await this.prisma.perfilCuenta.findFirst({
       where: { id: perfilId, cuentaId },
       select: {
@@ -617,7 +620,9 @@ export class PerfilesClienteService {
     e: AvisarCuentaEntrada,
     cliente: InfoCliente,
   ): Promise<AvisosCuenta> {
-    await this.limites.consumir(`revelar_cuenta:${auth.usuario.id}`, LIMITE_REVELAR_CUENTA);
+    if (!sinLimiteRevelar(auth)) {
+      await this.limites.consumir(`revelar_cuenta:${auth.usuario.id}`, LIMITE_REVELAR_CUENTA);
+    }
     const c = await this.prisma.cuentaServicio.findUnique({
       where: { id: cuentaId },
       select: { pista: true, estado: true, servicio: { select: { nombre: true } } },

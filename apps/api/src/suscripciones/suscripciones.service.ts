@@ -42,7 +42,11 @@ import {
 } from '../catalogo/catalogo.service.js';
 import { Cifrador } from '../comun/cripto.js';
 import { descifrarDatosSecretos, valoresDeDatos } from '../comun/datos-cliente.js';
-import { CuentasService, LIMITE_REVELAR_CUENTA } from '../cuentas/cuentas.service.js';
+import {
+  CuentasService,
+  LIMITE_REVELAR_CUENTA,
+  sinLimiteRevelar,
+} from '../cuentas/cuentas.service.js';
 import { LimitesService } from '../limites/limites.service.js';
 import { ClientesService } from '../clientes/clientes.service.js';
 import { FacturacionService } from '../cobros/facturacion.service.js';
@@ -747,7 +751,9 @@ export class SuscripcionesService {
     id: string,
     cliente: InfoCliente,
   ): Promise<{ datos: { etiqueta: string; valor: string }[] }> {
-    await this.limites.consumir(`revelar_datos:${auth.usuario.id}`, LIMITE_REVELAR_CUENTA);
+    if (!sinLimiteRevelar(auth)) {
+      await this.limites.consumir(`revelar_datos:${auth.usuario.id}`, LIMITE_REVELAR_CUENTA);
+    }
     const s = await this.prisma.suscripcion.findFirst({
       where: { id, cliente: alcanceClientes(auth) },
       select: {
