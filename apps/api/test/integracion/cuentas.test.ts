@@ -77,9 +77,25 @@ describe('cuentas de servicio', () => {
     expect(otra.estado).toBe(409);
     expect(otra.cuerpo.error.codigo).toBe('CUENTA_REPETIDA');
 
+    // En otra plataforma el mismo correo sí se puede guardar (Netflix y YouTube).
+    const otroServicio = await e.admin.n.post('/catalogo/servicios', {
+      proveedorId: (await ctx.prisma.servicio.findUniqueOrThrow({ where: { id: e.servicioId } }))
+        .proveedorId,
+      nombre: 'NV Videos',
+      slug: 'nv-videos',
+    });
+    expect(otroServicio.estado).toBe(201);
+    const enOtra = await e.operador.n.post('/cuentas', {
+      servicioId: otroServicio.cuerpo.id,
+      usuario: 'Maria.Cine@Example.com',
+      clave: 'y',
+      perfiles: 1,
+    });
+    expect(enOtra.estado).toBe(201);
+
     // Se encuentra por el correo exacto sin guardarlo en claro.
     const busqueda = await e.operador.n.get('/cuentas?busqueda=MARIA.CINE@example.com');
-    expect(busqueda.cuerpo.total).toBe(1);
+    expect(busqueda.cuerpo.total).toBe(2);
     expect((await e.operador.n.get('/cuentas?busqueda=otra@example.com')).cuerpo.total).toBe(0);
   });
 

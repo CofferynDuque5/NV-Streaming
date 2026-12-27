@@ -76,7 +76,8 @@ export class ImportarCuentasService {
     await this.servicio(e.servicioId);
     const huellas = e.filas.map((f) => this.cuentas.huella(f.usuario));
     const guardadas = await this.prisma.cuentaServicio.findMany({
-      where: { usuarioHuella: { in: [...new Set(huellas)] } },
+      // Solo en esta plataforma: el mismo correo puede estar en otra.
+      where: { servicioId: e.servicioId, usuarioHuella: { in: [...new Set(huellas)] } },
       select: { ...SELECCION, claveCifrada: true },
     });
     const porHuella = new Map(guardadas.map((c) => [c.usuarioHuella, c]));

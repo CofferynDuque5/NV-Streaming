@@ -78,7 +78,8 @@ describe('verificar e importar la lista del proveedor', () => {
       'existe',
       'nueva',
       'sin_clave',
-      'otro_servicio',
+      // Está en otra plataforma: aquí se puede guardar igual (mismo correo, otra plataforma).
+      'nueva',
     ]);
     expect(r.cuerpo.filas[0]).toMatchObject({
       cuenta: { id: e.igual, pista: 'ig•••@example.com', facturaEn: '2026-11-01' },
@@ -95,10 +96,10 @@ describe('verificar e importar la lista del proveedor', () => {
     // Solo las del mismo proveedor: la de «Distribuidor B» no sale como faltante.
     expect(r.cuerpo.noEstan.map((c: { id: string }) => c.id)).toEqual([e.sobra]);
     expect(r.cuerpo.conteo).toEqual({
-      nuevas: 1,
+      nuevas: 2,
       sinClave: 1,
       existen: 2,
-      otroServicio: 1,
+      otroServicio: 0,
       fechaDistinta: 1,
       claveDistinta: 1,
       noEstan: 1,
@@ -117,7 +118,7 @@ describe('verificar e importar la lista del proveedor', () => {
     const a = await ctx.prisma.auditoria.findFirstOrThrow({
       where: { accion: 'cuenta_servicio.lista_revisada' },
     });
-    expect(a.despues).toMatchObject({ filas: 5, nuevas: 1, claveDistinta: 1 });
+    expect(a.despues).toMatchObject({ filas: 5, nuevas: 2, claveDistinta: 1 });
     expect(JSON.stringify(a)).not.toContain('example.com');
   });
 

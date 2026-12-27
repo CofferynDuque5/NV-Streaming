@@ -198,7 +198,7 @@ export class ImportarGestorService {
     const guardadas = new Set(
       (
         await db.cuentaServicio.findMany({
-          where: { usuarioHuella: { in: huellas } },
+          where: { servicioId: e.servicioId, usuarioHuella: { in: huellas } },
           select: { usuarioHuella: true },
         })
       ).map((c) => c.usuarioHuella),
