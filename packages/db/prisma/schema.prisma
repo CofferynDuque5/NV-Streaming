@@ -2265,7 +2265,7 @@ model CuentaServicio {
   servicioId     String               @map("servicio_id") @db.Uuid
   /// Correo o usuario, cifrado (contexto "cuenta:<id>:usuario").
   usuarioCifrado String               @map("usuario_cifrado") @db.VarChar(1000)
-  usuarioHuella  String               @unique @map("usuario_huella") @db.Char(64)
+  usuarioHuella  String               @map("usuario_huella") @db.Char(64)
   /// Para reconocerla en listas sin descifrar: «ma•••@gmail.com».
   pista          String               @db.VarChar(120)
   /// Cifrada (contexto "cuenta:<id>:clave").
@@ -2302,6 +2302,9 @@ model CuentaServicio {
   sesionRobot     SesionRobot?
   accionesSpotify AccionSpotify[]
 
+  /// El mismo correo puede estar en plataformas distintas (Netflix y YouTube), no dos veces en la misma.
+  @@unique([servicioId, usuarioHuella])
+  @@index([usuarioHuella])
   @@index([servicioId, estado])
   @@index([estado, facturaEn])
   @@map("cuentas_servicio")
