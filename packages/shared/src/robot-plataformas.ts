@@ -104,6 +104,7 @@ export const TIPOS_TAREA_ROBOT = [
   'cerrar_dispositivos',
   'activar_tv',
   'unir_plan',
+  'flujo',
 ] as const;
 export type TipoTareaRobot = (typeof TIPOS_TAREA_ROBOT)[number];
 
@@ -122,6 +123,7 @@ export const NOMBRE_TAREA_ROBOT: Record<TipoTareaRobot, string> = {
   cerrar_dispositivos: 'Cerrar dispositivos',
   activar_tv: 'Código QR (TV)',
   unir_plan: 'Unir al plan',
+  flujo: 'Flujo grabado',
 };
 
 /** Tareas que sabe hacer NV Robot (el programa viejo); NV ACCESS las hace todas. */
@@ -253,6 +255,19 @@ export const pedirTareaPcSchema = z.union([
     tipo: z.literal('unir_plan'),
     perfilId: uuidSchema,
     nombreWeb: nombrePerfil.optional(),
+  }),
+  /**
+   * Flujo grabado en NV ACCESS (solo NV ACCESS): la PC repite en esta cuenta los pasos que
+   * la persona grabó. El panel solo le da la cuenta (correo y clave, cifrados como siempre);
+   * los pasos viven en NV ACCESS. `nombre` es el nombre del flujo, para la lista.
+   */
+  z.object({
+    tipo: z.literal('flujo'),
+    nombre: z
+      .string()
+      .trim()
+      .min(1, 'Falta el nombre del flujo.')
+      .max(80, 'El nombre del flujo es de máximo 80 letras.'),
   }),
 ]);
 export type PedirTareaPcEntrada = z.infer<typeof pedirTareaPcSchema>;

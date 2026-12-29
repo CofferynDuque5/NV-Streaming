@@ -1523,6 +1523,40 @@ describe('gestión automática: las tareas las hace la PC (NV ACCESS o NV Robot)
     expect(lista.datosCifrados).toBeNull();
   });
 
+  it('NV Cuentas: «Flujo grabado» lleva a NV ACCESS la cuenta (correo y clave) para repetir los pasos', async () => {
+    const e = await escenario();
+    const nuevo = await vincular(e.admin, 'PC con NV ACCESS', 'nv_access');
+    const pedido = await pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, {
+      tipo: 'flujo',
+      nombre: 'Revisar dispositivos',
+    });
+    expect(pedido.estado, JSON.stringify(pedido.cuerpo)).toBe(200);
+    expect(pedido.cuerpo.tarea).toMatchObject({ tipo: 'flujo', detalle: 'Revisar dispositivos' });
+    // El panel no la pide: los pasos viven en NV ACCESS.
+    const panel = await e.operador.post(`/gestion-automatica/disney/cuentas/${e.alDia}/tareas`, {
+      tipo: 'flujo',
+      nombre: 'Revisar dispositivos',
+    });
+    expect(panel.estado).toBe(400);
+    // Sin nombre no se pide.
+    const sinNombre = await pc('POST', `/cuentas/${e.alDia}/tareas`, nuevo.llave, {
+      tipo: 'flujo',
+      nombre: ' ',
+    });
+    expect(sinNombre.estado).toBe(400);
+    const t = (await pc('POST', '/tomar', nuevo.llave)).cuerpo.tarea;
+    expect(t).toMatchObject({ tipo: 'flujo', correo: 'disney1@serviciosnat.com' });
+    expect(typeof t.clave).toBe('string');
+    const fin = await pc('POST', `/tareas/${t.id}/fin`, nuevo.llave, {
+      resultado: { mensaje: 'Flujo «Revisar dispositivos»: 6 de 6 pasos hechos.' },
+      sesion: SESION,
+    });
+    expect(fin.cuerpo, JSON.stringify(fin.cuerpo)).toEqual({ ok: true });
+    expect((await ctx.prisma.tareaRobot.findUniqueOrThrow({ where: { id: t.id } })).estado).toBe(
+      'lista',
+    );
+  });
+
   it('/tomar con enCurso: hasta 3 a la vez, nunca dos de la misma cuenta', async () => {
     const e = await escenario();
     const { llave } = await vincular(e.admin, 'PC de Nathan');
