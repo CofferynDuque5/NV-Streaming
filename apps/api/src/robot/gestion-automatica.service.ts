@@ -149,6 +149,8 @@ function detalleDe(e: PedirTareaRobotEntrada | PedirTareaPcEntrada): string | nu
       return e.nombreWeb;
     case 'unir_plan':
       return e.nombreWeb ?? null;
+    case 'flujo':
+      return e.nombre;
     case 'cerrar_dispositivos':
       return e.nombreWeb ?? 'sin perfil';
     case 'activar_tv':

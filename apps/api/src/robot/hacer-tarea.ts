@@ -87,6 +87,7 @@ export async function hacerTarea(
     case 'cerrar_dispositivos':
     case 'activar_tv':
     case 'unir_plan':
+    case 'flujo':
       throw new ErrorCuenta(
         'NO_SE_PUDO',
         'Esta tarea la hace NV ACCESS. Actualiza el programa de la PC.',
