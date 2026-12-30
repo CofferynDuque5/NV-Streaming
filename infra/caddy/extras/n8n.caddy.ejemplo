@@ -1,0 +1,14 @@
+# n8n junto a NV Streaming. docker-compose.prod.yml NO incluye n8n: esto solo sirve si ya lo
+# tienes en marcha por tu cuenta, en la misma red de Docker («nv_default») y con ese nombre:
+#   docker network connect nv_default <contenedor-de-n8n>
+#
+# Para activarlo:
+#   cp infra/caddy/extras/n8n.caddy.ejemplo infra/caddy/extras/n8n.caddy
+#   (cambia el dominio y, si hace falta, el nombre del contenedor)
+#   docker compose -f docker-compose.prod.yml --env-file .env.produccion restart caddy
+#
+# n8n guarda credenciales y ejecuta código: ponle su propio usuario con contraseña fuerte y 2FA.
+n8n.tudominio.com {
+	import ../tls-{$CADDY_TLS:acme}.caddy
+	import reenviar n8n:5678
+}
