@@ -5,6 +5,8 @@ export interface LlamadaHerramienta {
   id: string;
   nombre: string;
   argumentos: unknown;
+  /** Dato opaco que el motor exige de vuelta con la llamada (firma de Gemini). No se guarda. */
+  firma?: unknown;
 }
 
 /** Resultado de una herramienta tal como vuelve al modelo (ya delimitado y redactado). */

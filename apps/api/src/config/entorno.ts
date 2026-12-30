@@ -248,6 +248,30 @@ const EntornoSchema = z
     OLLAMA_MODELO: nombreModelo('OLLAMA_MODELO').default('qwen2.5:7b-instruct'),
     /** Segundos máximos por respuesta del modelo local (en CPU puede tardar). */
     OLLAMA_TIEMPO_LIMITE_S: z.coerce.number().int().min(10).max(600).default(120),
+    /**
+     * Gemini por Google AI Studio (nivel gratuito). Sin clave no se ofrece. En el nivel
+     * gratuito Google puede usar lo que se le envía para mejorar sus productos.
+     */
+    GEMINI_API_KEY: z.string().trim().default(''),
+    GEMINI_MODELO: nombreModelo('GEMINI_MODELO').default('gemini-3.5-flash'),
+    /** Solo pruebas automáticas: otra URL base (servidor falso). */
+    GEMINI_API_URL: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || URL.canParse(v), {
+        error: 'GEMINI_API_URL debe ser una URL válida.',
+      })
+      .default(''),
+    /** Groq: modelos abiertos en su nube (nivel gratuito). Sin clave no se ofrece. */
+    GROQ_API_KEY: z.string().trim().default(''),
+    GROQ_MODELO: nombreModelo('GROQ_MODELO').default('openai/gpt-oss-120b'),
+    GROQ_API_URL: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || URL.canParse(v), {
+        error: 'GROQ_API_URL debe ser una URL válida.',
+      })
+      .default(''),
     /** Anthropic (Claude, de pago). Sin clave, modelo y precios, no se ofrece. */
     ANTHROPIC_API_KEY: z.string().trim().default(''),
     /** Id exacto del modelo, copiado de la consola de Anthropic. */
@@ -385,11 +409,12 @@ const EntornoSchema = z
         message: 'En producción el asistente de pruebas debe estar desactivado.',
       });
     }
-    if (e.ANTHROPIC_API_URL) {
+    for (const variable of ['ANTHROPIC_API_URL', 'GEMINI_API_URL', 'GROQ_API_URL'] as const) {
+      if (!e[variable]) continue;
       ctx.addIssue({
         code: 'custom',
-        path: ['ANTHROPIC_API_URL'],
-        message: 'ANTHROPIC_API_URL es solo para pruebas: déjala vacía en producción.',
+        path: [variable],
+        message: `${variable} es solo para pruebas: déjala vacía en producción.`,
       });
     }
     if (e.ENTREGAS_WEBHOOK_RED_LOCAL) {

@@ -11,14 +11,17 @@ import type { Permiso } from './permisos.js';
 
 /**
  * Motores. "local": modelo abierto servido por Ollama en el mismo servidor
- * (gratis, los datos no salen). "claude": API de Anthropic (de pago, con tope
+ * (gratis, los datos no salen). "gemini" y "groq": servicios en la nube con nivel
+ * gratuito (los datos salen a ese servicio). "claude": API de Anthropic (de pago, con tope
  * mensual). "sandbox": respuestas fijas para desarrollo y pruebas.
  */
-export const PROVEEDORES_IA = ['local', 'claude', 'sandbox'] as const;
+export const PROVEEDORES_IA = ['local', 'gemini', 'groq', 'claude', 'sandbox'] as const;
 export type ProveedorIa = (typeof PROVEEDORES_IA)[number];
 
 export const INFO_PROVEEDOR_IA: Record<ProveedorIa, { nombre: string; deCosto: boolean }> = {
   local: { nombre: 'Modelo local (Ollama)', deCosto: false },
+  gemini: { nombre: 'Gemini (Google AI Studio)', deCosto: false },
+  groq: { nombre: 'Groq (modelos abiertos)', deCosto: false },
   claude: { nombre: 'Claude (Anthropic)', deCosto: true },
   sandbox: { nombre: 'Asistente de pruebas', deCosto: false },
 };

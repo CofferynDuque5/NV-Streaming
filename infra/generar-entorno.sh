@@ -157,6 +157,11 @@ OLLAMA_URL=
 OLLAMA_MODELO=qwen2.5:7b-instruct
 # Cloudflare corta las respuestas a los 100 s: no subas de 90.
 OLLAMA_TIEMPO_LIMITE_S=90
+# Gratis en la nube: claves de aistudio.google.com/apikey y console.groq.com/keys.
+GEMINI_API_KEY=
+GEMINI_MODELO=gemini-3.5-flash
+GROQ_API_KEY=
+GROQ_MODELO=openai/gpt-oss-120b
 ANTHROPIC_API_KEY=
 ANTHROPIC_MODELO=
 ANTHROPIC_PRECIO_ENTRADA_MTOK=

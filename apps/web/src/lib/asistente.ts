@@ -69,6 +69,16 @@ export const AYUDA_PROVEEDOR: Record<ProveedorIa, { descripcion: string; falta: 
     falta:
       'Configura OLLAMA_URL (y el modelo, si no usas el de por defecto) en el entorno de la API y reiníciala.',
   },
+  gemini: {
+    descripcion:
+      'Gemini con la clave gratuita de Google AI Studio. Los datos salen a Google, que en el nivel gratuito puede usarlos para mejorar sus productos.',
+    falta: 'Configura GEMINI_API_KEY en el entorno de la API y reiníciala.',
+  },
+  groq: {
+    descripcion:
+      'Modelos abiertos en la nube de Groq, con nivel gratuito limitado por minuto y día. Los datos salen a Groq.',
+    falta: 'Configura GROQ_API_KEY en el entorno de la API y reiníciala.',
+  },
   claude: {
     descripcion:
       'API de Anthropic. Cobra por uso: cada respuesta cuenta para el tope mensual en USD.',
