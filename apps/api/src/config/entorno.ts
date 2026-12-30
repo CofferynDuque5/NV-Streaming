@@ -70,18 +70,20 @@ const EntornoSchema = z
       .refine((v) => Buffer.from(v, 'base64').length === 32, {
         error: 'CLAVE_CIFRADO debe ser exactamente 32 bytes codificados en base64.',
       }),
+    /** Tope desde que se entra, aunque se use a diario. Es también el Max-Age de la cookie. */
     SESION_DURACION_HORAS: z.coerce
       .number()
       .int()
       .min(1)
       .max(24 * 30)
-      .default(12),
+      .default(24 * 30),
+    /** Cuánto aguanta sin usarse. Cada petición con la sesión vuelve a empezar la cuenta. */
     SESION_INACTIVIDAD_MINUTOS: z.coerce
       .number()
       .int()
       .min(5)
-      .max(24 * 60)
-      .default(120),
+      .max(30 * 24 * 60)
+      .default(7 * 24 * 60),
     /** Carpeta donde se guardan los comprobantes. Fuera de la carpeta pública de la web. */
     ALMACEN_DIR: z.string().min(1).default('almacen'),
     COMPROBANTE_MAX_MB: z.coerce.number().int().min(1).max(20).default(5),

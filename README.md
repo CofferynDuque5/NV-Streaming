@@ -276,7 +276,7 @@ La CI (GitHub Actions) ejecuta todo lo anterior en cada PR y exige en móvil: re
 ## Seguridad (resumen)
 
 - **Contraseñas** con Argon2id; mensajes que no revelan si un correo existe; límites de intentos guardados en PostgreSQL.
-- **Sesiones** en base de datos con cookie `httpOnly` + `SameSite=Lax` (prefijo `__Host-` con HTTPS). Solo se guarda el hash del token; caducan por tiempo total e inactividad y se pueden cerrar a distancia.
+- **Sesiones** en base de datos con cookie `httpOnly` + `SameSite=Lax` (prefijo `__Host-` con HTTPS). Solo se guarda el hash del token; caducan tras 7 días sin uso (`SESION_INACTIVIDAD_MINUTOS`, se renueva con cada uso) o a los 30 días de entrar (`SESION_DURACION_HORAS`), y se pueden cerrar a distancia.
 - **Verificación en dos pasos** obligatoria para administración, operación, ventas y revendedores. Secreto cifrado con AES-256-GCM, códigos no reutilizables y 10 códigos de respaldo de un solo uso. La sesión cambia de token al completar el segundo factor.
 - **Permisos** comprobados en la API en cada petición con el rol actual de la base de datos. Nadie puede cambiar su propio rol ni dejar el sistema sin administradores.
 - **CSRF**: toda escritura exige la cabecera `Origin` de la web.

@@ -102,8 +102,9 @@ CLAVE_CIFRADO=$(openssl rand -base64 32)
 PROXIES_DE_CONFIANZA=1
 # Documentación de la API en /api/docs (desactivada en producción).
 DOCS_API_HABILITADA=false
-SESION_DURACION_HORAS=12
-SESION_INACTIVIDAD_MINUTOS=120
+# La sesión se cierra tras 7 días sin usarla o a los 30 días de entrar (el máximo).
+SESION_DURACION_HORAS=720
+SESION_INACTIVIDAD_MINUTOS=10080
 COMPROBANTE_MAX_MB=5
 
 # ── Correo (obligatorio en producción para verificar cuentas y enviar avisos) ─

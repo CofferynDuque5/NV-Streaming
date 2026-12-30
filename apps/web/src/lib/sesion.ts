@@ -1,15 +1,39 @@
 import { type Permiso, type Rol, rutaInicio, type SesionActual } from '@nv/shared';
-import { redirect } from 'next/navigation';
+import { redirect, unstable_rethrow } from 'next/navigation';
 import { cache } from 'react';
 import { leerApi } from './api-servidor';
 
-/** Respuesta de la API a «¿quién soy?» (una sola consulta por render). */
-const leerSesion = cache(() => leerApi<SesionActual>('/auth/sesion'));
+/** Esperas antes de repetir la lectura de la sesión cuando la API falla un momento. */
+const ESPERAS_REINTENTO_MS = [200, 600];
+/** Pasado este tiempo ya no se repite: la persona no espera más de la cuenta. */
+const TOPE_REINTENTOS_MS = 3_000;
 
-/** Sesión de la petición actual, o null si no hay (o la API no respondió). */
+/**
+ * Sesión de la petición actual (una sola consulta por render), o null si no hay.
+ *
+ * Solo un 401 significa eso. Cualquier otro fallo (la API reiniciándose, la base que no
+ * respondió a tiempo) se reintenta y, si sigue, es un error: tratarlo como «sin sesión»
+ * mandaba a /ingresar a quien la tenía abierta y parecía que se había cerrado sola.
+ */
 export const obtenerSesion = cache(async (): Promise<SesionActual | null> => {
-  const { estado, datos } = await leerSesion();
-  return estado === 200 ? datos : null;
+  const inicio = Date.now();
+  for (let intento = 0; ; intento += 1) {
+    let fallo: string;
+    try {
+      const { estado, datos } = await leerApi<SesionActual>('/auth/sesion', { sinMemoria: true });
+      if (estado === 401) return null;
+      if (estado === 200 && datos) return datos;
+      fallo = String(estado);
+    } catch (e) {
+      // Señales internas de Next.js (página dinámica, redirecciones): no son fallos de la API.
+      unstable_rethrow(e);
+      fallo = e instanceof Error ? e.message : 'sin conexión';
+    }
+    const espera = ESPERAS_REINTENTO_MS[intento];
+    if (espera === undefined || Date.now() - inicio > TOPE_REINTENTOS_MS)
+      throw new Error(`La API no respondió al leer la sesión (${fallo}).`);
+    await new Promise((listo) => setTimeout(listo, espera));
+  }
 });
 
 /**
@@ -20,14 +44,10 @@ export const obtenerSesion = cache(async (): Promise<SesionActual | null> => {
 export async function requerirSesion(
   opciones: { roles?: readonly Rol[]; permiso?: Permiso } = {},
 ): Promise<SesionActual> {
-  const { estado, datos: sesion } = await leerSesion();
-  // Solo 401 significa «no hay sesión». Un 500 o un 503 es la base que no respondió a
-  // tiempo: mandar a /ingresar parecía un cierre de sesión. Se muestra la página de
-  // error con «Reintentar» y la sesión sigue viva.
-  if (estado !== 200 && estado !== 401 && estado !== 403) {
-    throw new Error(`La API no respondió al leer la sesión (${estado}).`);
-  }
-  if (estado !== 200 || !sesion) redirect('/ingresar');
+  // Si la API no responde, esto falla: se ve la página de error con «Reintentar» y la
+  // sesión sigue viva.
+  const sesion = await obtenerSesion();
+  if (!sesion) redirect('/ingresar');
   if (sesion.pendiente === 'configurar_2fa') redirect('/configurar-2fa');
   if (sesion.pendiente === 'verificar_2fa') redirect('/verificacion-2fa');
   if (opciones.roles && !opciones.roles.includes(sesion.usuario.rol))
