@@ -107,13 +107,18 @@ test('el cliente apaga y vuelve a encender el cobro automático de su suscripci�
   const servicio = page
     .getByRole('article')
     .filter({ has: page.getByRole('heading', { name: / · Trimestral$/ }) });
-  // El cobro automático va entre las opciones de «···».
+  // El cobro automático va entre las opciones de «···». Se espera a que cargue el servicio
+  // (antes sale el indicador de carga) y a que el botón responda.
+  const control = servicio.getByRole('region', { name: 'Cobro automático' });
   const abrirOpciones = async () => {
+    await expect(servicio).toBeVisible();
     const boton = servicio.getByRole('button', { name: 'Ver detalles y opciones' });
-    if (await boton.isVisible()) await boton.click();
+    await expect(async () => {
+      if (await boton.isVisible()) await boton.click();
+      await expect(control).toBeVisible({ timeout: 1000 });
+    }).toPass();
   };
   await abrirOpciones();
-  const control = servicio.getByRole('region', { name: 'Cobro automático' });
   const selector = control.getByLabel('Método para cobrar la renovación');
 
   // Si ya quedó activado al pagar con «guardar», se apaga primero.
