@@ -116,6 +116,26 @@ describe('editor visual: permisos', () => {
 });
 
 describe('editor visual: borradores y versiones', () => {
+  it('el mapa del sitio solo recibe las páginas publicadas y visibles', async () => {
+    const e = await escenario();
+    const publico = new Navegador(ctx.app, null);
+    const rutas = async () => {
+      const r = await publico.get('/sitio/publico/paginas');
+      expect(r.estado).toBe(200);
+      return (r.cuerpo as { ruta: string }[]).map((p) => p.ruta);
+    };
+    expect(await rutas()).not.toContain('/nosotros');
+
+    const g = await guardar(e.operador, e.pagina.id, 'Primera', e.pagina.borradorActualizadoEn);
+    await e.admin.post(`/sitio/paginas/${e.pagina.id}/publicar`, {
+      borradorActualizadoEn: g.cuerpo.borradorActualizadoEn,
+    });
+    expect(await rutas()).toContain('/nosotros');
+
+    await ctx.prisma.pagina.update({ where: { id: e.pagina.id }, data: { archivada: true } });
+    expect(await rutas()).not.toContain('/nosotros');
+  });
+
   it('publica versiones 1, 2… y el público solo ve la vigente, nunca el borrador', async () => {
     const e = await escenario();
     const publico = new Navegador(ctx.app, null);

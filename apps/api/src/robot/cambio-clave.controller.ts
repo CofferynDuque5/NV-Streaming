@@ -13,7 +13,7 @@ import {
 import { PRISMA } from '../comun/tokens.js';
 import { validar } from '../comun/zod.pipe.js';
 import { revendedorPropio } from '../revendedores/libro-mayor.js';
-import { GestionAutomaticaService } from './gestion-automatica.service.js';
+import { CambioClaveService } from './cambio-clave.service.js';
 
 const idValido = validar(uuidSchema);
 const SIN_CACHE = 'private, no-store, max-age=0';
@@ -26,9 +26,7 @@ const SIN_CACHE = 'private, no-store, max-age=0';
 @ApiTags('Autoservicio del cliente')
 @Controller('mi/perfiles')
 export class MiCambioClaveController {
-  constructor(
-    @Inject(GestionAutomaticaService) private readonly gestion: GestionAutomaticaService,
-  ) {}
+  constructor(@Inject(CambioClaveService) private readonly cambioClave: CambioClaveService) {}
 
   @Post(':suscripcionId/cambiar-clave')
   @HttpCode(200)
@@ -39,7 +37,7 @@ export class MiCambioClaveController {
     @Param('suscripcionId', idValido) suscripcionId: string,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.gestion.pedirCambioClave(
+    return this.cambioClave.pedirCambioClave(
       auth,
       suscripcionId,
       { cliente: { usuarioId: auth.usuario.id } },
@@ -51,7 +49,7 @@ export class MiCambioClaveController {
   @Header('Cache-Control', SIN_CACHE)
   @RequierePermiso('autoservicio.usar')
   estado(@Auth() auth: ContextoAuth, @Param('suscripcionId', idValido) suscripcionId: string) {
-    return this.gestion.estadoCambioClave(suscripcionId, {
+    return this.cambioClave.estadoCambioClave(suscripcionId, {
       cliente: { usuarioId: auth.usuario.id },
     });
   }
@@ -66,7 +64,7 @@ export class MiCambioClaveController {
     @Body(validar(marcarClaveCambiadaSchema)) cuerpo: z.output<typeof marcarClaveCambiadaSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.gestion.marcarClaveCambiada(
+    return this.cambioClave.marcarClaveCambiada(
       auth,
       suscripcionId,
       { cliente: { usuarioId: auth.usuario.id } },
@@ -82,7 +80,7 @@ export class MiCambioClaveController {
 export class RevendedorCambioClaveController {
   constructor(
     @Inject(PRISMA) private readonly prisma: PrismaClient,
-    @Inject(GestionAutomaticaService) private readonly gestion: GestionAutomaticaService,
+    @Inject(CambioClaveService) private readonly cambioClave: CambioClaveService,
   ) {}
 
   @Post(':suscripcionId/cambiar-clave')
@@ -95,7 +93,7 @@ export class RevendedorCambioClaveController {
     @Cliente() cliente: InfoCliente,
   ) {
     const r = await revendedorPropio(auth, this.prisma);
-    return this.gestion.pedirCambioClave(auth, suscripcionId, { revendedorId: r.id }, cliente);
+    return this.cambioClave.pedirCambioClave(auth, suscripcionId, { revendedorId: r.id }, cliente);
   }
 
   @Get(':suscripcionId/cambiar-clave')
@@ -106,7 +104,7 @@ export class RevendedorCambioClaveController {
     @Param('suscripcionId', idValido) suscripcionId: string,
   ) {
     const r = await revendedorPropio(auth, this.prisma);
-    return this.gestion.estadoCambioClave(suscripcionId, { revendedorId: r.id });
+    return this.cambioClave.estadoCambioClave(suscripcionId, { revendedorId: r.id });
   }
 
   @Post(':suscripcionId/cambiar-clave/hecho')
@@ -120,7 +118,7 @@ export class RevendedorCambioClaveController {
     @Cliente() cliente: InfoCliente,
   ) {
     const r = await revendedorPropio(auth, this.prisma);
-    return this.gestion.marcarClaveCambiada(
+    return this.cambioClave.marcarClaveCambiada(
       auth,
       suscripcionId,
       { revendedorId: r.id },

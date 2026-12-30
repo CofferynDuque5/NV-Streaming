@@ -12,7 +12,7 @@ import { useState } from 'react';
 import { Boton } from '@/componentes/ui/boton';
 import { Campo } from '@/componentes/ui/campo';
 import { Selector } from '@/componentes/ui/selector';
-import { Dialogo } from './cuentas-gestor';
+import { Dialogo } from './gestor/piezas';
 import { ErrorGeneral, useAccion } from './piezas';
 
 /** Categoría que suele tener una plataforma por su nombre. */

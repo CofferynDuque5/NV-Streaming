@@ -10,7 +10,9 @@ import { ErrorApp } from '../comun/errores.js';
 import { numeroFactura } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
 import { exigirGestionDelCliente } from './canal-revendedor.js';
-import { baseRenovacion, SuscripcionesService } from './suscripciones.service.js';
+import { baseRenovacion } from './suscripciones-comun.js';
+import { SuscripcionesService } from './suscripciones.service.js';
+import { ContratacionService } from './contratacion.service.js';
 
 const DIA_MS = 24 * 3600_000;
 /** Un mes promedio, para saber cuántos meses cobrar al renovar hasta una fecha. */
@@ -39,6 +41,7 @@ export class RenovacionPagadaService {
     @Inject(FacturacionService) private readonly facturacion: FacturacionService,
     @Inject(PagosService) private readonly pagos: PagosService,
     @Inject(SuscripcionesService) private readonly suscripciones: SuscripcionesService,
+    @Inject(ContratacionService) private readonly contratacion: ContratacionService,
   ) {}
 
   async renovar(
@@ -138,7 +141,7 @@ export class RenovacionPagadaService {
         );
       }
 
-      const factura = await this.suscripciones.facturarRenovacion(
+      const factura = await this.contratacion.facturarRenovacion(
         tx,
         s,
         s.moneda,

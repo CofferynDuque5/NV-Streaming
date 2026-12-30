@@ -1189,6 +1189,13 @@ export class ClientesService {
           ...(entrada.monedaPreferida ? { monedaPreferida: entrada.monedaPreferida } : {}),
         },
       });
+      // La moneda que elige en su perfil es también la de la tienda.
+      if (entrada.monedaPreferida) {
+        await tx.usuario.update({
+          where: { id: auth.usuario.id },
+          data: { monedaTienda: entrada.monedaPreferida },
+        });
+      }
       await this.fijarWhatsapp(tx, propio.id, entrada.whatsapp, entrada.aceptaWhatsapp);
       await this.auditoria.registrar(
         {

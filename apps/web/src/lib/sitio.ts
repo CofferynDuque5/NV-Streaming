@@ -1,4 +1,4 @@
-import type { CatalogoPublico, PaginaPublicada } from '@nv/shared';
+import type { CatalogoPublico, PaginaPublicada, RutaPublicada } from '@nv/shared';
 import type { Metadata } from 'next';
 import type { ContextoBloques } from '@/componentes/bloques/bloques';
 import { catalogoTienda, leerTemaPublico, mayoristaTienda, monedaTienda } from './tienda';
@@ -28,6 +28,16 @@ export async function leerPaginaPublicada(
   }
 }
 
+/** Rutas y fechas de las páginas publicadas en el editor, para el mapa del sitio. */
+export async function leerPaginasPublicadas(): Promise<RutaPublicada[]> {
+  try {
+    const r = await fetch(`${API}/api/v1/sitio/publico/paginas`, CACHE_SITIO);
+    return r.ok ? ((await r.json()) as RutaPublicada[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Catálogo público (planes visibles con su precio en cada moneda). Con
  * `fresco`, se lee sin caché (p. ej. un servicio recién creado).
@@ -50,12 +60,11 @@ export async function leerCatalogo(fresco = false): Promise<CatalogoPublico | nu
  */
 export async function contextoPublico(
   pagina: Pick<PaginaPublicada, 'ruta' | 'bloques'>,
-  monedaPedida: string | undefined,
 ): Promise<ContextoBloques> {
   const [catalogo, tema, moneda] = await Promise.all([
     catalogoTienda(),
     leerTemaPublico(),
-    monedaTienda(monedaPedida),
+    monedaTienda(),
   ]);
   // Revendedor con sesión: sus precios, calculados para esta petición (nunca en caché).
   const mayorista = pagina.bloques.some((b) => TIPOS_CON_PRECIOS.has(b.tipo))

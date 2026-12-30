@@ -46,7 +46,8 @@ import { aSlug } from '@/lib/slug';
 import { formatearFecha } from '@/lib/formato';
 import { AgregarCliente, type LugarElegido, type PermisosAlta } from './agregar-cliente';
 import { AccionesPerfil, ArmarMensaje, NuevaCuenta } from './cuentas';
-import { AvisarDatos, Dialogo } from './cuentas-gestor';
+import { AvisarDatos } from './gestor/avisar-datos';
+import { Dialogo } from './gestor/piezas';
 
 const DIA_MS = 86_400_000;
 /** Igual que en la API: «por vencer» son los próximos 3 días. */

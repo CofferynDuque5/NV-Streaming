@@ -64,7 +64,8 @@ export interface DatosIniciales {
   correo: string;
   documento: string | null;
   pais: string | null;
-  monedaPreferida: Moneda;
+  /** En la que ve los precios hoy (elegida o de su país). */
+  moneda: Moneda;
   whatsapp: string | null;
   aceptaWhatsapp: boolean;
 }
@@ -92,7 +93,7 @@ export function TusDatos({ inicial }: { inicial: DatosIniciales }) {
   const [documento, setDocumento] = useState(inicial.documento ?? '');
   const [whatsapp, setWhatsapp] = useState(inicial.whatsapp ?? '');
   const [pais, setPais] = useState(inicial.pais ?? '');
-  const [moneda, setMoneda] = useState<Moneda>(inicial.monedaPreferida);
+  const [moneda, setMoneda] = useState<Moneda>(inicial.moneda);
   const [acepta, setAcepta] = useState(inicial.aceptaWhatsapp);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<ErrorLlamada | null>(null);
@@ -123,7 +124,8 @@ export function TusDatos({ inicial }: { inicial: DatosIniciales }) {
     const r = await llamarApi('PATCH', '/mi/perfil', {
       documento: documento.trim(),
       pais,
-      monedaPreferida: moneda,
+      // Solo si la cambió: guardar otros datos no convierte la moneda detectada en elegida.
+      ...(moneda === inicial.moneda ? {} : { monedaPreferida: moneda }),
       whatsapp: whatsapp.trim(),
       aceptaWhatsapp: acepta,
     });

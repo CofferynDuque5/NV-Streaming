@@ -116,7 +116,7 @@ export function FotoContacto({
         <img
           src={rutaFoto(conversacionId)}
           alt=""
-          loading="lazy"
+          fetchPriority="low"
           onError={() => setSinFoto(conversacionId)}
           className="absolute inset-0 size-full rounded-full object-cover"
         />
@@ -430,7 +430,7 @@ function ImagenMensaje({ m }: { m: MensajeWhatsAppPublico }) {
         <img
           src={rutaMedio(m.id)}
           alt={m.texto || 'Imagen recibida por WhatsApp'}
-          loading="lazy"
+          fetchPriority="low"
           onError={() => setError(true)}
           className={clsx(
             'block object-cover',

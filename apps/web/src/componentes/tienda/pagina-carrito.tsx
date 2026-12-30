@@ -47,6 +47,7 @@ import {
 } from '@/componentes/tienda/datos-compra';
 import { Boton, clasesBoton } from '@/componentes/ui/boton';
 import { clasesEntrada } from '@/componentes/ui/clases';
+import { AroCarga, IndicadorCarga } from '@/componentes/ui/indicador-carga';
 import { useNotificar } from '@/componentes/ui/notificaciones';
 import { type ErrorLlamada, erroresPorCampo, llamarApi } from '@/lib/api-cliente';
 import {
@@ -59,7 +60,7 @@ import {
 import { precioTexto } from '@/lib/precios';
 import { enlaceRecarga } from '@/lib/recarga';
 import { ArteServicio } from './arte';
-import { Esqueleto, nombreOpcion, porPopularidad } from './carrito-comun';
+import { nombreOpcion, porPopularidad } from './carrito-comun';
 import { Carril } from './deslizables';
 import { PasosCompra } from './pasos-compra';
 import type { MayoristaTienda } from './precio-tarjeta';
@@ -160,7 +161,7 @@ export function PaginaCarrito({
       </div>
 
       {!listo ? (
-        <CargandoCarrito />
+        <IndicadorCarga texto="Cargando tu carrito…" />
       ) : hecho ? (
         <PedidoListo hecho={hecho} cuenta={cuenta} metodosPago={metodosPago} />
       ) : elegidos.length === 0 ? (
@@ -192,23 +193,6 @@ export function PaginaCarrito({
 }
 
 /* ------------------------------------------------------------------ estados */
-
-function CargandoCarrito() {
-  return (
-    <div aria-busy="true" className="grid gap-6 min-[61.25rem]:grid-cols-[minmax(0,1fr)_23.75rem]">
-      <span className="sr-only">Cargando tu carrito…</span>
-      <div className="grid content-start gap-3">
-        {[0, 1].map((i) => (
-          <div
-            key={i}
-            className="h-32 animate-pulse rounded-[1.25rem] border border-borde bg-white/[0.02]"
-          />
-        ))}
-      </div>
-      <div className="h-72 animate-pulse rounded-3xl border border-borde bg-white/[0.02]" />
-    </div>
-  );
-}
 
 function CarritoVacio() {
   return (
@@ -571,7 +555,7 @@ function CarritoConPlanes({
                   {cotizacion && !cotizando ? (
                     formatearMonto(cotizacion.total, moneda)
                   ) : (
-                    <Esqueleto ancho="w-24" />
+                    <AroCarga />
                   )}
                 </b>
               </>
@@ -670,7 +654,7 @@ function LineaCarrito({
           <div className="flex shrink-0 flex-wrap items-baseline gap-x-2 tabular-nums sm:grid sm:justify-items-end sm:text-right">
             {cotizando ? (
               <>
-                <Esqueleto ancho="w-20" />
+                <AroCarga />
                 <span className="sr-only">Calculando el precio</span>
               </>
             ) : linea ? (
@@ -760,7 +744,7 @@ function Totales({
       <div className="flex justify-between gap-3 text-tinta-suave">
         <dt>Subtotal · {nPlanes}</dt>
         <dd>
-          {cotizacion && !cotizando ? formatearMonto(cotizacion.subtotal, moneda) : <Esqueleto />}
+          {cotizacion && !cotizando ? formatearMonto(cotizacion.subtotal, moneda) : <AroCarga />}
         </dd>
       </div>
       {cotizacion && !cotizando && ahorroCombo > 0 && (
@@ -782,7 +766,7 @@ function Totales({
             formatearMonto(cotizacion.total, moneda)
           ) : (
             <>
-              <Esqueleto ancho="w-28" />
+              <AroCarga />
               <span className="sr-only">Calculando el total</span>
             </>
           )}

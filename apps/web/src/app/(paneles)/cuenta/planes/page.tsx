@@ -3,48 +3,30 @@ import { Layers } from 'lucide-react';
 import type { Metadata } from 'next';
 import { AgregarAlCarrito, EnlaceCarrito } from '@/componentes/cliente/carrito';
 import { Contratar } from '@/componentes/cliente/contratar';
-import {
-  agruparPorServicio,
-  monedaValida,
-  SelectorMoneda,
-  TarjetaPlan,
-} from '@/componentes/planes';
+import { agruparPorServicio, SelectorMoneda, TarjetaPlan } from '@/componentes/planes';
 import { Alerta } from '@/componentes/ui/alerta';
 import { CabeceraPagina } from '@/componentes/ui/cabecera-pagina';
 import { EstadoVacio } from '@/componentes/ui/estado-vacio';
 import { Tarjeta } from '@/componentes/ui/tarjeta';
 import { leerApi } from '@/lib/api-servidor';
 import { requerirSesion } from '@/lib/sesion';
-import { monedaPredeterminadaTienda } from '@/lib/tienda';
-import { ubicacionVisitante } from '@/lib/ubicacion';
+import { monedaTienda } from '@/lib/tienda';
 
 export const metadata: Metadata = { title: 'Contratar' };
 
 export default async function ContratarPlan({
   searchParams,
 }: {
-  searchParams: Promise<{ moneda?: string; plan?: string }>;
+  searchParams: Promise<{ plan?: string }>;
 }) {
   await requerirSesion({ roles: ['cliente'] });
-  const [{ datos: catalogo }, { datos: resumen }, filtro, ubicacion, predeterminada] =
-    await Promise.all([
-      leerApi<CatalogoPublico>('/catalogo'),
-      leerApi<ResumenCliente>('/mi/resumen'),
-      searchParams,
-      ubicacionVisitante(),
-      monedaPredeterminadaTienda(),
-    ]);
+  const [{ datos: catalogo }, { datos: resumen }, filtro, moneda] = await Promise.all([
+    leerApi<CatalogoPublico>('/catalogo'),
+    leerApi<ResumenCliente>('/mi/resumen'),
+    searchParams,
+    monedaTienda(),
+  ]);
   const monedas = catalogo?.monedas ?? ['USD'];
-  // La moneda del enlace manda; luego la última que eligió, la predeterminada
-  // que le puso administración, la de su perfil y la de su país.
-  const moneda = monedaValida(
-    monedas,
-    filtro.moneda,
-    ubicacion.origen === 'eleccion' ? ubicacion.moneda : null,
-    predeterminada,
-    resumen?.cliente.monedaPreferida,
-    ubicacion.moneda,
-  );
   const grupos = agruparPorServicio(catalogo?.planes ?? []);
   const contratados = new Set(
     (resumen?.suscripciones ?? [])
@@ -60,7 +42,7 @@ export default async function ContratarPlan({
         acciones={
           <div className="flex flex-wrap items-center gap-2">
             <SelectorMoneda monedas={monedas} actual={moneda} ruta="/cuenta/planes" />
-            <EnlaceCarrito moneda={moneda} />
+            <EnlaceCarrito />
           </div>
         }
       />

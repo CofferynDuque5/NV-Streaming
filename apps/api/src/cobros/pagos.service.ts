@@ -183,7 +183,7 @@ export class PagosService {
       include: { comprobante: true },
     });
     if (!p?.comprobante) throw Errores.noEncontrado('El comprobante');
-    const contenido = await this.almacen.leer(p.comprobante);
+    const entrega = await this.almacen.entregar(p.comprobante);
     if (auth.usuario.rol !== 'cliente') {
       await this.auditoria.registrar({
         actorId: auth.usuario.id,
@@ -193,7 +193,7 @@ export class PagosService {
         cliente,
       });
     }
-    return { archivo: p.comprobante, contenido };
+    return { archivo: p.comprobante, entrega };
   }
 
   private async crear(

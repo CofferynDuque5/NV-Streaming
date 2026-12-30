@@ -303,6 +303,50 @@ El servicio `respaldos` ya hace **cada noche a las 3:30 (hora de Venezuela)** un
 
 > Las copias están cifradas (GnuPG, AES-256) antes de salir del servidor: ni Oracle ni nadie con acceso al bucket puede leerlas sin `RESPALDO_CLAVE`.
 
+### Con Backblaze B2 u otro servicio compatible con S3
+
+Backblaze B2 da 10 GB gratis y es una buena segunda ubicación, fuera de Oracle. Crea en B2 un bucket **privado** y una **Application Key** limitada a ese bucket, y en `.env.produccion`:
+
+```
+RESPALDO_REMOTO=b2:NOMBRE-DEL-BUCKET
+RCLONE_CONFIG_B2_TYPE=b2
+RCLONE_CONFIG_B2_ACCOUNT=el-keyID
+RCLONE_CONFIG_B2_KEY=la-applicationKey
+RCLONE_CONFIG_B2_HARD_DELETE=true
+```
+
+Con cualquier otro servicio compatible con S3 (Cloudflare R2, etc.) usa las variables `RCLONE_CONFIG_OCI_*` del ejemplo de Oracle con el endpoint y las claves de ese servicio. Aplica con `bash infra/actualizar.sh` y prueba con `bash infra/respaldar.sh`.
+
+### Cifrar con age lo que sale del servidor (opcional, recomendado)
+
+Por defecto, quien entre al servidor encuentra allí `RESPALDO_CLAVE` y con ella podría abrir también las copias remotas. Con **age** las copias remotas se cifran con una clave **pública**, y la **privada** la guardas solo tú:
+
+1. En **tu computadora**, instala [age](https://github.com/FiloSottile/age) (`brew install age`, `winget install FiloSottile.age` o `sudo apt install age`) y ejecuta `age-keygen`. Muestra una clave pública (`age1…`) y una privada (`AGE-SECRET-KEY-1…`).
+2. Guarda la **privada** en tu gestor de contraseñas. **Sin ella no podrás abrir las copias remotas, y nadie puede recuperarla.** No la pongas en el servidor.
+3. En `.env.produccion` pon solo la pública, `RESPALDO_AGE_DESTINATARIO=age1…`, y ejecuta `bash infra/actualizar.sh` y `bash infra/respaldar.sh`.
+4. Comprueba que puedes volver: mueve la copia local a otra carpeta y ejecuta `bash infra/restaurar.sh descargar nv-AAAAMMDD-HHMMSS`. Pide la clave privada (no la guarda) y deja la copia lista para `probar` o `real`.
+
+Las copias locales no cambian: siguen con `RESPALDO_CLAVE`, y la prueba automática de los domingos sigue funcionando.
+
+### Guardar los comprobantes en Cloudflare R2 o Supabase Storage (opcional)
+
+Por defecto los comprobantes y las imágenes están en el disco del servidor (`ALMACEN_DIR`). Para llevar los **nuevos** a un bucket **privado** con API de S3:
+
+```
+ALMACEN_PROVEEDOR=s3
+# R2: https://ID-DE-CUENTA.r2.cloudflarestorage.com y región auto
+# Supabase: https://PROYECTO.supabase.co/storage/v1/s3 y la región del proyecto
+ALMACEN_S3_ENDPOINT=
+ALMACEN_S3_REGION=auto
+ALMACEN_S3_BUCKET=
+ALMACEN_S3_CLAVE_ID=
+ALMACEN_S3_CLAVE_SECRETA=
+```
+
+- La API comprueba los permisos como siempre y entrega un **enlace firmado que caduca en 1 minuto**. Nunca hagas público el bucket.
+- Lo que ya estaba en el disco se sigue leyendo de ahí; no hay que mover nada.
+- **Los archivos del bucket no van en las copias nocturnas.** Activa el versionado del bucket si el servicio lo ofrece. Para volver al disco, primero descarga los archivos del bucket a `ALMACEN_DIR` conservando las carpetas.
+
 ## 12. Monitoreo con Uptime Kuma
 
 Uptime Kuma te avisa (por Telegram, correo, etc.) si la tienda se cae o si una noche no hubo copia. No está publicado en internet: se abre con un **túnel SSH**.
@@ -429,6 +473,17 @@ Necesitas `RESPALDO_CLAVE` (de tu gestor de contraseñas) y una copia en Object 
    scp -r nv-20261001-033000 ubuntu@IP-NUEVA:~/
    ```
 
+   Si usabas `RESPALDO_AGE_DESTINATARIO`, los archivos terminan en `.age`: ábrelos en tu computadora con tu clave privada y vuelve a cifrarlos con `RESPALDO_CLAVE` antes de subirlos (en la carpeta de la copia; en Windows, con Git Bash):
+
+   ```bash
+   read -rs CLAVE   # pega RESPALDO_CLAVE y pulsa Intro
+   for f in *.age; do
+     age -d -i /ruta/a/tu-clave-privada.txt "$f" |
+       gpg --batch --pinentry-mode loopback --symmetric --cipher-algo AES256 --passphrase-fd 3 -o "${f%.age}.gpg" 3<<<"$CLAVE"
+   done
+   rm ./*.age && sha256sum *.gpg info.txt > SHA256SUMS
+   ```
+
 3. En el servidor, recupera la configuración (pide `RESPALDO_CLAVE`):
 
    ```bash
@@ -476,6 +531,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.produccion logs --tail
 | «Todavía no hay ninguna copia correcta» / copia antigua       | `logs respaldos`. Causas típicas: `RESPALDO_REMOTO` mal configurado (la copia local sí se hace), disco lleno.                                                                                                                                                 |
 | Disco casi lleno                                              | `docker system prune -f` borra imágenes viejas; baja `RESPALDO_COPIAS_LOCALES`. Puedes ampliar el disco de arranque hasta 200 GB gratis.                                                                                                                      |
 | Perdí el teléfono con el 2FA                                  | Usa un código de respaldo. Si no los tienes, otra persona de administración te lo restablece en _Equipo y usuarios_. Si eres la única, crea otra cuenta de administración con `bash infra/crear-admin.sh otro@correo.com "Nombre"` y restablécelo desde ella. |
+| La sesión se cierra sola                                      | En `.env.produccion`, `SESION_INACTIVIDAD_MINUTOS=10080` (7 días sin usarla) y `SESION_DURACION_HORAS=720` (30 días desde que se entra). Las instalaciones anteriores a 2027 traían 120 y 12. Después, `bash infra/actualizar.sh`.                            |
 | Olvidé la contraseña                                          | «¿Olvidaste tu contraseña?» en `/ingresar` (necesita el correo configurado).                                                                                                                                                                                  |
 | `git pull` falla en `actualizar.sh`                           | Cambiaste archivos del repositorio a mano. `git status` los muestra; `git stash` los aparta. La configuración va solo en `.env.produccion`, que git no toca.                                                                                                  |
 

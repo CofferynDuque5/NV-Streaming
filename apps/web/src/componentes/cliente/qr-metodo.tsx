@@ -13,7 +13,7 @@ export function QrMetodo({ metodo }: { metodo: Pick<MetodoCobroPublico, 'qrId' |
         alt={`Código QR para pagar con ${metodo.nombre}`}
         width={320}
         height={320}
-        loading="lazy"
+        fetchPriority="low"
         className="aspect-square w-full max-w-80 rounded-xl bg-white object-contain p-2"
       />
       <figcaption className="text-xs text-tinta-suave">

@@ -1,0 +1,2 @@
+# Lo mismo que revisa CI antes de compilar. Turborepo reutiliza lo que no cambió.
+pnpm format:check && pnpm lint && pnpm typecheck

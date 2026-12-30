@@ -484,7 +484,7 @@ export function DetalleServicio({
             ? 'Solo vendemos servicios autorizados para reventa. La recarga llega a la cuenta del ID que escribas: revísalo bien antes de pagar.'
             : activacion
               ? 'Solo vendemos servicios autorizados para reventa. Lo activamos en tu propia cuenta: tu contraseña se guarda cifrada y solo la ve quien hace la activación. Puedes cambiarla después.'
-              : 'Solo vendemos servicios autorizados para reventa. Ves los datos de tu cuenta o perfil en «Mis accesos»; nunca te pediremos la contraseña de tu propia cuenta.'}
+              : 'Solo vendemos servicios autorizados para reventa. Ves los datos de tu cuenta o perfil en «Mis accesos»; para este plan no te pedimos la contraseña de ninguna cuenta tuya.'}
         </p>
       </div>
     </div>

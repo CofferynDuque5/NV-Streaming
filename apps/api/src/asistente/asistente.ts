@@ -5,6 +5,7 @@ import { AsistenteService } from './asistente.service.js';
 import { ConfiguracionAsistenteService } from './configuracion.service.js';
 import { HerramientasAsistenteService } from './herramientas/herramientas.service.js';
 import { ProveedorAnthropic } from './proveedores/anthropic.proveedor.js';
+import { ProveedorGemini, ProveedorGroq } from './proveedores/compatible-openai.proveedor.js';
 import { ProveedorOllama } from './proveedores/ollama.proveedor.js';
 import { RegistroProveedoresIa } from './proveedores/registro.js';
 import { ProveedorSandboxIa } from './proveedores/sandbox.proveedor.js';
@@ -13,6 +14,8 @@ import { ProveedorSandboxIa } from './proveedores/sandbox.proveedor.js';
 export const CONTROLADORES_ASISTENTE: Type[] = [AsistenteController];
 export const PROVEEDORES_ASISTENTE: Provider[] = [
   ProveedorOllama,
+  ProveedorGemini,
+  ProveedorGroq,
   ProveedorAnthropic,
   ProveedorSandboxIa,
   RegistroProveedoresIa,

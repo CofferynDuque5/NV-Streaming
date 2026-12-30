@@ -5,7 +5,7 @@ import {
   contextoClaveMiembro,
   contextoMiembro,
   contextoPin,
-} from '../../src/cuentas/cuentas.service.js';
+} from '../../src/cuentas/cuentas-comun.js';
 import { conectar, type Contexto, crearContexto, limpiar, prepararCatalogo } from './ayudas.js';
 
 let ctx: Contexto;

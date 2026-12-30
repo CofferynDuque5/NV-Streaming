@@ -210,7 +210,10 @@ export function PieTienda({
             </div>
           )}
           <p className="text-sm text-tinta-tenue">
-            © {new Date().getFullYear()} NV Streaming · Hecho en Venezuela
+            © {new Date().getFullYear()} NV Streaming · Hecho en Venezuela ·{' '}
+            <a href="https://db-ip.com" rel="noopener noreferrer" className="hover:text-tinta">
+              IP Geolocation by DB-IP
+            </a>
           </p>
         </div>
         <p

@@ -1,0 +1,17 @@
+# Escaneo de secretos (Gitleaks, gratis). Reglas por defecto; aquí solo las excepciones.
+# CI revisa todo el historial. Para probarlo en local: gitleaks git --redact -v .
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Valores inventados de las pruebas automáticas (no abren nada)"
+condition = "AND"
+paths = ['''^apps/(api/test|web/e2e)/''', '''^packages/[a-z]+/test/''']
+regexTarget = "line"
+regexes = [
+  # JWT de ejemplo público de jwt.io
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.''',
+  '''secreto-muy-secreto-123''',
+  '''vault-secreto-9''',
+  '''clave-unica-123''',
+]

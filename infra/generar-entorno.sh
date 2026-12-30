@@ -12,7 +12,7 @@
 #   conexión DIRECTA, sin «-pooler»), NV_BASE_CLAVE, NV_BASE_USUARIO (nv), NV_BASE_NOMBRE (nv).
 #   Activa además BASE_AHORRO para que la base pueda apagarse cuando nadie la usa.
 # NUNCA sobrescribe un archivo existente: las claves de la base de datos y de cifrado
-# no se pueden cambiar sin perder datos.
+# no se pueden cambiar a mano sin perder datos (la de cifrado se cambia con rotar-clave.sh).
 # ─────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 # shellcheck source=infra/comun.sh
@@ -95,16 +95,30 @@ BASE_AHORRO=$base_ahorro
 TRABAJADOR_PAUSA_MINUTOS=15
 
 # ── Seguridad ───────────────────────────────────────────────────────────────
-# Clave AES-256 de los datos cifrados (2FA, tokens de pasarelas). NO la cambies nunca.
+# Clave AES-256 de los datos cifrados (2FA, cuentas, datos de clientes…). NO la cambies a
+# mano: usa «bash infra/rotar-clave.sh» (docs/OPERACION.md, «Cambiar la clave de cifrado»).
 CLAVE_CIFRADO=$(openssl rand -base64 32)
+CLAVE_CIFRADO_ID=k1
+CLAVES_CIFRADO_ANTERIORES=
 # Saltos de proxy delante de la API: solo Caddy, que envía /api directo a la API y fija
 # X-Forwarded-For con la IP real del visitante (de Cloudflare solo si viene de sus IP).
 PROXIES_DE_CONFIANZA=1
 # Documentación de la API en /api/docs (desactivada en producción).
 DOCS_API_HABILITADA=false
-SESION_DURACION_HORAS=12
-SESION_INACTIVIDAD_MINUTOS=120
+# La sesión se cierra tras 7 días sin usarla o a los 30 días de entrar (el máximo).
+SESION_DURACION_HORAS=720
+SESION_INACTIVIDAD_MINUTOS=10080
 COMPROBANTE_MAX_MB=5
+# Comprobantes e imágenes: «local» (este servidor) o «s3» (bucket privado de Cloudflare R2,
+# Supabase Storage…). Ver docs/INSTALACION.md.
+ALMACEN_PROVEEDOR=local
+ALMACEN_S3_ENDPOINT=
+ALMACEN_S3_REGION=auto
+ALMACEN_S3_BUCKET=
+ALMACEN_S3_CLAVE_ID=
+ALMACEN_S3_CLAVE_SECRETA=
+# Conexiones de la API a la base (el trabajador usa TRABAJADOR_CONEXIONES_MAX, 3).
+DB_CONEXIONES_MAX=10
 
 # ── Correo (obligatorio en producción para verificar cuentas y enviar avisos) ─
 CORREO_PROVEEDOR=smtp
@@ -121,6 +135,9 @@ VENCIMIENTOS_EN_API=false
 
 # ── WhatsApp (opcional; ver README, «Automatizaciones y trabajador») ────────
 WHATSAPP_PROVEEDOR=desactivado
+# WhatsApp vinculado por QR: la conexión vive en la API. false solo si hay otra API encendida
+# con esta misma base (dos conexiones a la vez cierran la sesión).
+WHATSAPP_QR_EN_ESTE_PROCESO=true
 WHATSAPP_TOKEN=
 WHATSAPP_TELEFONO_ID=
 WHATSAPP_IDIOMA=es
@@ -149,10 +166,19 @@ OLLAMA_URL=
 OLLAMA_MODELO=qwen2.5:7b-instruct
 # Cloudflare corta las respuestas a los 100 s: no subas de 90.
 OLLAMA_TIEMPO_LIMITE_S=90
+# Gratis en la nube: claves de aistudio.google.com/apikey y console.groq.com/keys.
+GEMINI_API_KEY=
+GEMINI_MODELO=gemini-3.5-flash
+GROQ_API_KEY=
+GROQ_MODELO=openai/gpt-oss-120b
 ANTHROPIC_API_KEY=
 ANTHROPIC_MODELO=
 ANTHROPIC_PRECIO_ENTRADA_MTOK=
 ANTHROPIC_PRECIO_SALIDA_MTOK=
+
+# ── Reporte de errores (opcional) ───────────────────────────────────────────
+# DSN de Sentry (plan gratuito) o GlitchTip. Vacía = apagado.
+SENTRY_DSN=
 
 # ── Copias de seguridad (servicio «respaldos») ──────────────────────────────
 # Clave con la que se cifran las copias. Sin ella NO se pueden restaurar: guárdala fuera.
@@ -169,6 +195,9 @@ NV_GID=${NV_GID:-$(id -g)}
 # Copia fuera del servidor con rclone (vacío = solo local). Ver docs/INSTALACION.md.
 RESPALDO_REMOTO=
 RESPALDO_DIAS_REMOTO=30
+# Clave PÚBLICA de age («age1…», opcional): lo que sale del servidor se cifra con ella y solo se
+# abre con la clave privada, que NO va aquí. Ver docs/INSTALACION.md.
+RESPALDO_AGE_DESTINATARIO=
 # URL «push» de Uptime Kuma para avisarte si una noche no hubo copia.
 RESPALDO_URL_AVISO=
 # Oracle Object Storage (API compatible con S3). Rellena y pon RESPALDO_REMOTO=oci:nv-respaldos
@@ -180,5 +209,10 @@ RCLONE_CONFIG_OCI_ACCESS_KEY_ID=
 RCLONE_CONFIG_OCI_SECRET_ACCESS_KEY=
 RCLONE_CONFIG_OCI_FORCE_PATH_STYLE=true
 RCLONE_CONFIG_OCI_NO_CHECK_BUCKET=true
+# Backblaze B2 (10 GB gratis). Rellena y pon RESPALDO_REMOTO=b2:<tu-bucket>
+RCLONE_CONFIG_B2_TYPE=b2
+RCLONE_CONFIG_B2_ACCOUNT=
+RCLONE_CONFIG_B2_KEY=
+RCLONE_CONFIG_B2_HARD_DELETE=true
 EOF
 ok "Creado $destino con claves nuevas."

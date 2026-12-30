@@ -1,4 +1,5 @@
 import { createPublicKey } from 'node:crypto';
+import { esDsnValido } from '@nv/shared';
 import { z } from 'zod';
 
 const booleano = z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1');
@@ -50,6 +51,35 @@ function confiarEnProxies(saltos: number): false | ((direccion: string, salto: n
   return saltos === 0 ? false : (_direccion, salto) => salto < saltos;
 }
 
+const esClave32 = (v: string) => Buffer.from(v, 'base64').length === 32;
+const ID_CLAVE = /^[A-Za-z0-9_-]{1,16}$/;
+
+/** «k1:base64,k2:base64» → { k1: 'base64', k2: 'base64' }. Vacía = ninguna. */
+const clavesAnteriores = z
+  .string()
+  .trim()
+  .default('')
+  .transform((texto, ctx) => {
+    const claves: Record<string, string> = {};
+    for (const par of texto.split(',').map((p) => p.trim())) {
+      if (!par) continue;
+      const corte = par.indexOf(':');
+      const id = par.slice(0, corte);
+      const clave = par.slice(corte + 1).trim();
+      if (corte < 1 || !ID_CLAVE.test(id) || !esClave32(clave) || id in claves) {
+        // Sin repetir el valor: el mensaje acaba en los registros.
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            'CLAVES_CIFRADO_ANTERIORES debe ser «id:clave» separadas por comas (p. ej. k1:BASE64), cada clave de 32 bytes y sin repetir id.',
+        });
+        return z.NEVER;
+      }
+      claves[id] = clave;
+    }
+    return claves;
+  });
+
 const EntornoSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -64,26 +94,52 @@ const EntornoSchema = z
       .url({ error: 'WEB_ORIGEN debe ser la URL pública de la web.' })
       .transform((v) => new URL(v).origin),
     PROXIES_DE_CONFIANZA: z.coerce.number().int().min(0).max(5).default(1),
-    DOCS_API_HABILITADA: booleano.default(true),
+    /** Documentación OpenAPI. Por defecto solo fuera de producción. */
+    DOCS_API_HABILITADA: z.preprocess((v) => (v === '' ? undefined : v), booleano.optional()),
     CLAVE_CIFRADO: z
       .string({ error: 'Falta CLAVE_CIFRADO (32 bytes en base64). Mira .env.example.' })
-      .refine((v) => Buffer.from(v, 'base64').length === 32, {
+      .refine(esClave32, {
         error: 'CLAVE_CIFRADO debe ser exactamente 32 bytes codificados en base64.',
       }),
+    /** Nombre de la clave activa: va dentro de cada valor cifrado. Cambia al rotarla. */
+    CLAVE_CIFRADO_ID: z
+      .string()
+      .trim()
+      .regex(ID_CLAVE, 'CLAVE_CIFRADO_ID es un nombre corto como k1 o k2.')
+      .default('k1'),
+    /** Claves que ya no cifran pero aún hacen falta para leer lo guardado con ellas. */
+    CLAVES_CIFRADO_ANTERIORES: clavesAnteriores,
+    /** Tope desde que se entra, aunque se use a diario. Es también el Max-Age de la cookie. */
     SESION_DURACION_HORAS: z.coerce
       .number()
       .int()
       .min(1)
       .max(24 * 30)
-      .default(12),
+      .default(24 * 30),
+    /** Cuánto aguanta sin usarse. Cada petición con la sesión vuelve a empezar la cuenta. */
     SESION_INACTIVIDAD_MINUTOS: z.coerce
       .number()
       .int()
       .min(5)
-      .max(24 * 60)
-      .default(120),
+      .max(30 * 24 * 60)
+      .default(7 * 24 * 60),
     /** Carpeta donde se guardan los comprobantes. Fuera de la carpeta pública de la web. */
     ALMACEN_DIR: z.string().min(1).default('almacen'),
+    /** Dónde van los archivos nuevos: disco (ALMACEN_DIR) o un bucket privado con API de S3. */
+    ALMACEN_PROVEEDOR: z.enum(['local', 's3']).default('local'),
+    /** R2: https://<cuenta>.r2.cloudflarestorage.com. Supabase: https://<ref>.supabase.co/storage/v1/s3 */
+    ALMACEN_S3_ENDPOINT: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || URL.canParse(v), {
+        error: 'ALMACEN_S3_ENDPOINT debe ser una URL válida.',
+      })
+      .default(''),
+    /** «auto» en Cloudflare R2; en los demás, la región del proyecto. */
+    ALMACEN_S3_REGION: z.string().trim().min(1).default('auto'),
+    ALMACEN_S3_BUCKET: z.string().trim().default(''),
+    ALMACEN_S3_CLAVE_ID: z.string().trim().default(''),
+    ALMACEN_S3_CLAVE_SECRETA: z.string().trim().default(''),
     COMPROBANTE_MAX_MB: z.coerce.number().int().min(1).max(20).default(5),
     /**
      * Cada cuántos minutos el trabajador aplica vencimientos, gracia y suspensiones
@@ -210,6 +266,30 @@ const EntornoSchema = z
     OLLAMA_MODELO: nombreModelo('OLLAMA_MODELO').default('qwen2.5:7b-instruct'),
     /** Segundos máximos por respuesta del modelo local (en CPU puede tardar). */
     OLLAMA_TIEMPO_LIMITE_S: z.coerce.number().int().min(10).max(600).default(120),
+    /**
+     * Gemini por Google AI Studio (nivel gratuito). Sin clave no se ofrece. En el nivel
+     * gratuito Google puede usar lo que se le envía para mejorar sus productos.
+     */
+    GEMINI_API_KEY: z.string().trim().default(''),
+    GEMINI_MODELO: nombreModelo('GEMINI_MODELO').default('gemini-3.5-flash'),
+    /** Solo pruebas automáticas: otra URL base (servidor falso). */
+    GEMINI_API_URL: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || URL.canParse(v), {
+        error: 'GEMINI_API_URL debe ser una URL válida.',
+      })
+      .default(''),
+    /** Groq: modelos abiertos en su nube (nivel gratuito). Sin clave no se ofrece. */
+    GROQ_API_KEY: z.string().trim().default(''),
+    GROQ_MODELO: nombreModelo('GROQ_MODELO').default('openai/gpt-oss-120b'),
+    GROQ_API_URL: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || URL.canParse(v), {
+        error: 'GROQ_API_URL debe ser una URL válida.',
+      })
+      .default(''),
     /** Anthropic (Claude, de pago). Sin clave, modelo y precios, no se ofrece. */
     ANTHROPIC_API_KEY: z.string().trim().default(''),
     /** Id exacto del modelo, copiado de la consola de Anthropic. */
@@ -249,6 +329,14 @@ const EntornoSchema = z
      * Solo una puede hacerlo (WhatsApp cierra la otra): la API sí, el trabajador no.
      */
     WHATSAPP_QR_EN_ESTE_PROCESO: booleano.default(true),
+    /** Reporte de errores a Sentry o GlitchTip (los dos tienen plan gratuito). Vacía = apagado. */
+    SENTRY_DSN: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || esDsnValido(v), {
+        error: 'SENTRY_DSN debe ser el DSN del proyecto: https://CLAVE@servidor/NÚMERO.',
+      })
+      .default(''),
     // ── Licencia de la instalación (G8) ────────────────────────────────────────
     /**
      * Clave pública Ed25519 (SPKI DER en base64) de quien vende el sistema. Vacía = esta
@@ -275,10 +363,19 @@ const EntornoSchema = z
   .transform((e) => ({
     ...e,
     PROXIES_DE_CONFIANZA: confiarEnProxies(e.PROXIES_DE_CONFIANZA),
+    DOCS_API_HABILITADA: e.DOCS_API_HABILITADA ?? e.NODE_ENV !== 'production',
     PASARELA_SANDBOX_HABILITADA: e.PASARELA_SANDBOX_HABILITADA ?? e.NODE_ENV !== 'production',
     ASISTENTE_SANDBOX_HABILITADO: e.ASISTENTE_SANDBOX_HABILITADO ?? e.NODE_ENV !== 'production',
   }))
   .superRefine((e, ctx) => {
+    if (e.CLAVE_CIFRADO_ID in e.CLAVES_CIFRADO_ANTERIORES) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CLAVE_CIFRADO_ID'],
+        message:
+          'CLAVE_CIFRADO_ID es la clave nueva: usa un nombre que no esté en CLAVES_CIFRADO_ANTERIORES.',
+      });
+    }
     if (e.BASE_AHORRO && e.ENTREGAS_EN_API) {
       ctx.addIssue({
         code: 'custom',
@@ -286,6 +383,21 @@ const EntornoSchema = z
         message:
           'Con BASE_AHORRO la API no puede revisar las entregas cada 2 segundos: la base nunca se apagaría.',
       });
+    }
+    if (e.ALMACEN_PROVEEDOR === 's3') {
+      for (const variable of [
+        'ALMACEN_S3_ENDPOINT',
+        'ALMACEN_S3_BUCKET',
+        'ALMACEN_S3_CLAVE_ID',
+        'ALMACEN_S3_CLAVE_SECRETA',
+      ] as const) {
+        if (e[variable]) continue;
+        ctx.addIssue({
+          code: 'custom',
+          path: [variable],
+          message: `ALMACEN_PROVEEDOR=s3 necesita ${variable}.`,
+        });
+      }
     }
     if (e.NODE_ENV !== 'production') return;
     if (e.PASARELA_SANDBOX_HABILITADA) {
@@ -338,11 +450,12 @@ const EntornoSchema = z
         message: 'En producción el asistente de pruebas debe estar desactivado.',
       });
     }
-    if (e.ANTHROPIC_API_URL) {
+    for (const variable of ['ANTHROPIC_API_URL', 'GEMINI_API_URL', 'GROQ_API_URL'] as const) {
+      if (!e[variable]) continue;
       ctx.addIssue({
         code: 'custom',
-        path: ['ANTHROPIC_API_URL'],
-        message: 'ANTHROPIC_API_URL es solo para pruebas: déjala vacía en producción.',
+        path: [variable],
+        message: `${variable} es solo para pruebas: déjala vacía en producción.`,
       });
     }
     if (e.ENTREGAS_WEBHOOK_RED_LOCAL) {

@@ -425,7 +425,11 @@ describe('carrito', () => {
     });
     expect(pedido.estado).toBe(201);
     const s = await ctx.prisma.suscripcion.findFirstOrThrow({ where: { planId: plan.cuerpo.id } });
-    expect(s.datosCliente).toEqual({ 'id-de-jugador': '123456789' });
+    // Cifrado en la base; sin los datos que el servicio no pide.
+    const idGuardado = s.datosCliente as Record<string, string>;
+    expect(Object.keys(idGuardado)).toEqual(['id-de-jugador']);
+    expect(idGuardado['id-de-jugador']).toMatch(/^nv-privado:v1\./);
+    expect(JSON.stringify(idGuardado)).not.toContain('123456789');
     const detalle = await e.admin.get(`/suscripciones/${s.id}`);
     expect(detalle.cuerpo).toMatchObject({
       plan: { tipo: 'recarga' },
@@ -479,7 +483,8 @@ describe('carrito', () => {
     expect(pedido.estado).toBe(201);
     const s = await ctx.prisma.suscripcion.findFirstOrThrow({ where: { planId: plan.cuerpo.id } });
     const guardado = s.datosCliente as Record<string, string>;
-    expect(guardado['correo-cuenta']).toBe('yo@correo.com');
+    expect(guardado['correo-cuenta']).toMatch(/^nv-privado:v1\./);
+    expect(JSON.stringify(guardado)).not.toContain('yo@correo.com');
     expect(guardado['clave-cuenta']).toMatch(/^nv-cifrado:/);
     expect(JSON.stringify(guardado)).not.toContain('Secreta123');
 

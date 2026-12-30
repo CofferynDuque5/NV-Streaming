@@ -13,7 +13,6 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
-  accionSpotifySchema,
   actualizarBuzonSchema,
   asuntoCodigoSchema,
   buscarCodigoSchema,
@@ -21,13 +20,6 @@ import {
   conectorSchema,
   pedirProveedorClienteSchema,
   pedirProveedorSchema,
-  pegarSesionSpotifySchema,
-  clicCaptchaSpotifySchema,
-  proxySpotifySchema,
-  configSalidaSchema,
-  ruedaCaptchaSpotifySchema,
-  teclasCaptchaSpotifySchema,
-  revisarSpotifySchema,
   uuidSchema,
 } from '@nv/shared';
 import { z } from 'zod';
@@ -42,8 +34,6 @@ import { DocCuerpo } from '../comun/documentacion.js';
 import { validar } from '../comun/zod.pipe.js';
 import { CodigosService } from './codigos.service.js';
 import { ConectorCodigosService } from './conector.service.js';
-import { CaptchasSpotify } from './captcha-spotify.js';
-import { RevisionSpotifyService } from './revision-spotify.service.js';
 
 const idValido = validar(uuidSchema);
 const SIN_CACHE = 'private, no-store, max-age=0';
@@ -56,157 +46,7 @@ export class CodigosController {
   constructor(
     @Inject(CodigosService) private readonly codigos: CodigosService,
     @Inject(ConectorCodigosService) private readonly conector: ConectorCodigosService,
-    @Inject(RevisionSpotifyService) private readonly spotify: RevisionSpotifyService,
-    @Inject(CaptchasSpotify) private readonly captchas: CaptchasSpotify,
   ) {}
-
-  /** Cuentas Spotify del dominio propio y lo que encontró la última revisión de cada una. */
-  @Get('spotify')
-  @Header('Cache-Control', SIN_CACHE)
-  @RequierePermiso('codigos.consultar')
-  revisionesSpotify() {
-    return this.spotify.listar();
-  }
-
-  /** Revisa ahora las cuentas pedidas (o todas las del dominio), una a la vez, en segundo plano. */
-  @Post('spotify/revisar')
-  @HttpCode(202)
-  @RequierePermiso('codigos.configurar')
-  @DocCuerpo(revisarSpotifySchema)
-  revisarSpotify(
-    @Auth() auth: ContextoAuth,
-    @Body(validar(revisarSpotifySchema)) cuerpo: z.output<typeof revisarSpotifySchema>,
-    @Cliente() cliente: InfoCliente,
-  ) {
-    return this.spotify.revisar(auth, cuerpo, cliente);
-  }
-
-  /** Guarda cifrada la sesión (cookie sp_dc) de una cuenta, copiada del navegador. */
-  @Post('spotify/:cuentaId/sesion')
-  @HttpCode(200)
-  @RequierePermiso('codigos.configurar')
-  @DocCuerpo(pegarSesionSpotifySchema)
-  pegarSesionSpotify(
-    @Auth() auth: ContextoAuth,
-    @Param('cuentaId', idValido) cuentaId: string,
-    @Body(validar(pegarSesionSpotifySchema)) cuerpo: z.output<typeof pegarSesionSpotifySchema>,
-    @Cliente() cliente: InfoCliente,
-  ) {
-    return this.spotify.pegarSesion(auth, cuentaId, cuerpo, cliente);
-  }
-
-  /** El robot entra a la cuenta y cierra sesiones, quita apps o cambia la clave. */
-  @Post('spotify/:cuentaId/accion')
-  @HttpCode(202)
-  @RequierePermiso('codigos.configurar')
-  @DocCuerpo(accionSpotifySchema)
-  accionSpotify(
-    @Auth() auth: ContextoAuth,
-    @Param('cuentaId', idValido) cuentaId: string,
-    @Body(validar(accionSpotifySchema)) cuerpo: z.output<typeof accionSpotifySchema>,
-    @Cliente() cliente: InfoCliente,
-  ) {
-    return this.spotify.accionar(auth, cuentaId, cuerpo, cliente);
-  }
-
-  /** Un cambio de clave sin confirmar: pasa la clave nueva a la cuenta. */
-  @Post('spotify/acciones/:accionId/aplicar-clave')
-  @HttpCode(200)
-  @RequierePermiso('codigos.configurar')
-  aplicarClaveSpotify(
-    @Auth() auth: ContextoAuth,
-    @Param('accionId', idValido) accionId: string,
-    @Cliente() cliente: InfoCliente,
-  ) {
-    return this.spotify.aplicarClaveNueva(auth, accionId, cliente);
-  }
-
-  /** Lo que ve el robot cuando Spotify pidió captcha, para resolverlo desde el panel. */
-  @Get('spotify/:cuentaId/captcha')
-  @Header('Cache-Control', SIN_CACHE)
-  @RequierePermiso('codigos.configurar')
-  verCaptchaSpotify(@Param('cuentaId', idValido) cuentaId: string) {
-    return this.captchas.ver(cuentaId);
-  }
-
-  @Post('spotify/:cuentaId/captcha/clic')
-  @HttpCode(200)
-  @RequierePermiso('codigos.configurar')
-  @DocCuerpo(clicCaptchaSpotifySchema)
-  clicCaptchaSpotify(
-    @Param('cuentaId', idValido) cuentaId: string,
-    @Body(validar(clicCaptchaSpotifySchema)) cuerpo: z.output<typeof clicCaptchaSpotifySchema>,
-  ) {
-    return this.captchas.clic(cuentaId, cuerpo.x, cuerpo.y);
-  }
-
-  @Post('spotify/:cuentaId/captcha/teclas')
-  @HttpCode(200)
-  @RequierePermiso('codigos.configurar')
-  @DocCuerpo(teclasCaptchaSpotifySchema)
-  teclasCaptchaSpotify(
-    @Param('cuentaId', idValido) cuentaId: string,
-    @Body(validar(teclasCaptchaSpotifySchema)) cuerpo: z.output<typeof teclasCaptchaSpotifySchema>,
-  ) {
-    return this.captchas.teclas(cuentaId, cuerpo);
-  }
-
-  @Post('spotify/:cuentaId/captcha/rueda')
-  @HttpCode(200)
-  @RequierePermiso('codigos.configurar')
-  @DocCuerpo(ruedaCaptchaSpotifySchema)
-  ruedaCaptchaSpotify(
-    @Param('cuentaId', idValido) cuentaId: string,
-    @Body(validar(ruedaCaptchaSpotifySchema)) cuerpo: z.output<typeof ruedaCaptchaSpotifySchema>,
-  ) {
-    return this.captchas.rueda(cuentaId, cuerpo.dy);
-  }
-
-  /** Proxy del robot de Spotify: de dónde sale y su pista, nunca la clave. */
-  @Get('spotify/proxy')
-  @Header('Cache-Control', SIN_CACHE)
-  @RequierePermiso('codigos.configurar')
-  verProxySpotify() {
-    return this.spotify.verProxy();
-  }
-
-  /** Guarda cifrado el proxy residencial (y su país) desde el panel. */
-  @Put('spotify/proxy')
-  @RequierePermiso('codigos.configurar')
-  @DocCuerpo(proxySpotifySchema)
-  guardarProxySpotify(
-    @Auth() auth: ContextoAuth,
-    @Body(validar(proxySpotifySchema)) cuerpo: z.output<typeof proxySpotifySchema>,
-    @Cliente() cliente: InfoCliente,
-  ) {
-    return this.spotify.guardarProxy(auth, cuerpo, cliente);
-  }
-
-  @Delete('spotify/proxy')
-  @RequierePermiso('codigos.configurar')
-  quitarProxySpotify(@Auth() auth: ContextoAuth, @Cliente() cliente: InfoCliente) {
-    return this.spotify.quitarProxy(auth, cliente);
-  }
-
-  /** Por dónde sale el robot de Spotify: proxy, tu internet (túnel) o el servidor. */
-  @Put('spotify/salida')
-  @RequierePermiso('codigos.configurar')
-  @DocCuerpo(configSalidaSchema)
-  guardarSalidaSpotify(
-    @Auth() auth: ContextoAuth,
-    @Body(validar(configSalidaSchema)) cuerpo: z.output<typeof configSalidaSchema>,
-    @Cliente() cliente: InfoCliente,
-  ) {
-    return this.spotify.guardarSalida(auth, cuerpo.salida, cliente);
-  }
-
-  /** Sale por el proxy y muestra la IP y el país con que se ve, sin entrar a Spotify. */
-  @Post('spotify/proxy/probar')
-  @HttpCode(200)
-  @RequierePermiso('codigos.configurar')
-  probarProxySpotify() {
-    return this.spotify.probarProxy();
-  }
 
   /** Conexión con el panel del proveedor (ikercuentas): sin usuario ni clave. */
   @Get('conector')

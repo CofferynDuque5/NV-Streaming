@@ -5,7 +5,7 @@ import clsx from 'clsx';
 import { Check, Copy, MessageCircle, Send } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Dialogo } from '@/componentes/admin/cuentas-gestor';
+import { Dialogo } from '@/componentes/admin/gestor/piezas';
 import { Alerta } from '@/componentes/ui/alerta';
 import { Boton } from '@/componentes/ui/boton';
 import { llamarApi } from '@/lib/api-cliente';

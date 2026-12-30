@@ -1,8 +1,8 @@
 import { permanentRedirect } from 'next/navigation';
 
 /**
- * La antigua página de planes ahora es el catálogo. Se conserva la moneda (y
- * el universo, si venía) para que los enlaces viejos sigan funcionando.
+ * La antigua página de planes ahora es el catálogo. Se conservan el
+ * universo y la búsqueda para que los enlaces viejos sigan funcionando.
  */
 export default async function Planes({
   searchParams,
@@ -11,7 +11,7 @@ export default async function Planes({
 }) {
   const p = await searchParams;
   const destino = new URLSearchParams();
-  for (const clave of ['moneda', 'categoria', 'q']) {
+  for (const clave of ['categoria', 'q']) {
     const v = p[clave];
     if (typeof v === 'string' && v) destino.set(clave, v);
   }

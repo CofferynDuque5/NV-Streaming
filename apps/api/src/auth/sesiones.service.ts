@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { PrismaClient, Sesion, Usuario } from '@nv/db';
 import { exige2fa, type PasoPendiente } from '@nv/shared';
 import type { InfoCliente } from '../comun/contexto.js';
@@ -37,6 +37,7 @@ const SESION_VIGENCIA_MS = 10_000;
 
 @Injectable()
 export class SesionesService {
+  private readonly logger = new Logger('Sesiones');
   private readonly validadas = new Map<
     string,
     { version: number; vence: number; sesion: Sesion & { usuario: Usuario } }
@@ -97,13 +98,26 @@ export class SesionesService {
     if (sesion.usuario.estado !== 'activo') return null;
 
     if (!reciente && ahora - sesion.ultimaActividadEn.getTime() > INTERVALO_ACTIVIDAD_MS) {
-      await this.prisma.sesion.update({
-        where: { id: sesion.id },
-        data: { ultimaActividadEn: new Date(ahora) },
-      });
+      await this.anotarActividad(sesion, new Date(ahora));
     }
     const { usuario, ...resto } = sesion;
     return { sesion: resto, usuario, pendiente: pasoPendiente(usuario, resto) };
+  }
+
+  /**
+   * Renueva la última actividad, que es lo que mantiene abierta la sesión. Si la base no
+   * deja escribir en ese momento, la petición sigue: la sesión ya se comprobó y la
+   * siguiente petición vuelve a intentarlo. Nunca toca una sesión ya cerrada.
+   */
+  private async anotarActividad(sesion: Sesion, ahora: Date): Promise<void> {
+    try {
+      await this.prisma.sesion.updateMany({
+        where: { id: sesion.id, revocadaEn: null },
+        data: { ultimaActividadEn: ahora },
+      });
+    } catch (err) {
+      this.logger.warn({ err }, 'No se pudo anotar la actividad de una sesión');
+    }
   }
 
   /**

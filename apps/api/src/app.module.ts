@@ -29,6 +29,8 @@ import {
 import { AltaPerfilService } from './cuentas/alta-perfil.service.js';
 import { RenovacionPagadaService } from './suscripciones/renovacion-pagada.service.js';
 import { CuentasService } from './cuentas/cuentas.service.js';
+import { AsignacionPerfilesService } from './cuentas/asignacion-perfiles.service.js';
+import { ReposicionPerfilesService } from './cuentas/reposicion-perfiles.service.js';
 import { ImportarCuentasService } from './cuentas/importar-cuentas.service.js';
 import { ImportarGestorService } from './cuentas/importar-gestor.service.js';
 import {
@@ -39,10 +41,7 @@ import {
 import { CodigosService } from './codigos/codigos.service.js';
 import { ConectorCodigosService } from './codigos/conector.service.js';
 import { LectorImap } from './codigos/lector-imap.js';
-import { CaptchasSpotify } from './codigos/captcha-spotify.js';
-import { RevisionSpotifyService } from './codigos/revision-spotify.service.js';
 import { RobotProveedor } from './codigos/robot-proveedor.js';
-import { RobotSpotify } from './codigos/robot-spotify.js';
 import { GestionAutomaticaController } from './robot/gestion-automatica.controller.js';
 import { RobotPcController } from './robot/robot-pc.controller.js';
 import {
@@ -50,6 +49,12 @@ import {
   RevendedorCambioClaveController,
 } from './robot/cambio-clave.controller.js';
 import { GestionAutomaticaService } from './robot/gestion-automatica.service.js';
+import { PcsRobotService } from './robot/pcs-robot.service.js';
+import { CambioClaveService } from './robot/cambio-clave.service.js';
+import { DespachoPlataformasService } from './robot/despacho-plataformas.service.js';
+import { TareasPcService } from './robot/tareas-pc.service.js';
+import { ResultadoTareasService } from './robot/resultado-tareas.service.js';
+import { PanelPcService } from './robot/panel-pc.service.js';
 import { InventarioCuentasService } from './cuentas/inventario-cuentas.service.js';
 import { ReporteCaidasService } from './cuentas/reporte-caidas.service.js';
 import { PerfilesClienteService } from './cuentas/perfiles-cliente.service.js';
@@ -87,6 +92,8 @@ import { LectorController } from './lector/lector.controller.js';
 import { LectorService } from './lector/lector.service.js';
 import { SuscripcionesController } from './suscripciones/suscripciones.controller.js';
 import { SuscripcionesService } from './suscripciones/suscripciones.service.js';
+import { ContratacionService } from './suscripciones/contratacion.service.js';
+import { CortesService } from './suscripciones/cortes.service.js';
 import { VencimientosService } from './suscripciones/vencimientos.service.js';
 import { FiltroErrores } from './comun/errores.js';
 import { CONTROLADORES_ENTREGAS, PROVEEDORES_ENTREGAS } from './entregas/entregas.js';
@@ -110,7 +117,9 @@ import {
   PROVEEDORES_REVENDEDORES,
 } from './revendedores/revendedores.js';
 import { CONTROLADORES_SITIO, PROVEEDORES_SITIO } from './sitio/sitio.js';
+import { ProteccionDatosService } from './seguridad/proteccion-datos.service.js';
 import { SaludController } from './salud/salud.controller.js';
+import { UbicacionController } from './ubicacion/ubicacion.controller.js';
 import { UsuariosController } from './usuarios/usuarios.controller.js';
 import { UsuariosService } from './usuarios/usuarios.service.js';
 
@@ -122,6 +131,7 @@ export class AppModule {
       imports: [NucleoModule.con(entorno), AuthModule],
       controllers: [
         SaludController,
+        UbicacionController,
         CuentaController,
         UsuariosController,
         AuditoriaController,
@@ -177,12 +187,16 @@ export class AppModule {
         ClientesService,
         FacturacionService,
         SuscripcionesService,
+        ContratacionService,
+        CortesService,
         LectorService,
         VencimientosService,
         FacturasService,
         PagosService,
         CuponesService,
         CuentasService,
+        AsignacionPerfilesService,
+        ReposicionPerfilesService,
         AltaPerfilService,
         RenovacionPagadaService,
         PerfilesClienteService,
@@ -192,10 +206,13 @@ export class AppModule {
         CodigosService,
         RobotProveedor,
         ConectorCodigosService,
-        RobotSpotify,
-        CaptchasSpotify,
-        RevisionSpotifyService,
         GestionAutomaticaService,
+        PcsRobotService,
+        CambioClaveService,
+        DespachoPlataformasService,
+        TareasPcService,
+        ResultadoTareasService,
+        PanelPcService,
         ImportarCuentasService,
         ImportarGestorService,
         CostosService,
@@ -217,6 +234,7 @@ export class AppModule {
         ...PROVEEDORES_ASISTENTE,
         ...PROVEEDORES_ENTREGAS,
         LicenciaService,
+        ProteccionDatosService,
         { provide: APP_FILTER, useClass: FiltroErrores },
         // El orden importa: origen → sesión → permisos → licencia.
         { provide: APP_GUARD, useClass: OrigenGuard },

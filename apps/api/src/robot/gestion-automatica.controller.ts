@@ -28,6 +28,7 @@ import {
 import { DocCuerpo } from '../comun/documentacion.js';
 import { validar } from '../comun/zod.pipe.js';
 import { GestionAutomaticaService } from './gestion-automatica.service.js';
+import { PcsRobotService } from './pcs-robot.service.js';
 
 const idValido = validar(uuidSchema);
 const plataformaValida = validar(plataformaRobotSchema);
@@ -43,6 +44,7 @@ type Plataforma = z.output<typeof plataformaRobotSchema>;
 export class GestionAutomaticaController {
   constructor(
     @Inject(GestionAutomaticaService) private readonly gestion: GestionAutomaticaService,
+    @Inject(PcsRobotService) private readonly pcsRobot: PcsRobotService,
   ) {}
 
   /** PCs vinculadas para «Robot en tu PC». */
@@ -50,7 +52,7 @@ export class GestionAutomaticaController {
   @Header('Cache-Control', SIN_CACHE)
   @RequierePermiso('cuentas.gestionar')
   pcs() {
-    return this.gestion.listarPcs();
+    return this.pcsRobot.listarPcs();
   }
 
   /** Vincula una PC. Su llave se muestra una sola vez (la PC recibe claves de cuentas). */
@@ -63,7 +65,7 @@ export class GestionAutomaticaController {
     @Body(validar(vincularPcSchema)) cuerpo: z.output<typeof vincularPcSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.gestion.vincularPc(auth, cuerpo.nombre, cuerpo.programa, cliente);
+    return this.pcsRobot.vincularPc(auth, cuerpo.nombre, cuerpo.programa, cliente);
   }
 
   /** Quita una PC: su llave deja de servir. */
@@ -74,7 +76,7 @@ export class GestionAutomaticaController {
     @Param('id', idValido) id: string,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.gestion.quitarPc(auth, id, cliente);
+    return this.pcsRobot.quitarPc(auth, id, cliente);
   }
 
   @Post('tareas/:id/cancelar')

@@ -4,7 +4,6 @@ import { ShoppingBag } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ResumenCarritoCuenta } from '@/componentes/cliente/carrito';
-import { monedaValida } from '@/componentes/planes';
 import { Alerta } from '@/componentes/ui/alerta';
 import { CabeceraPagina } from '@/componentes/ui/cabecera-pagina';
 import { EstadoPedidoInsignia } from '@/componentes/ui/estado';
@@ -13,33 +12,17 @@ import { CabeceraTarjeta, Tarjeta } from '@/componentes/ui/tarjeta';
 import { leerApi } from '@/lib/api-servidor';
 import { formatearFecha } from '@/lib/formato';
 import { requerirSesion } from '@/lib/sesion';
-import { monedaPredeterminadaTienda } from '@/lib/tienda';
-import { ubicacionVisitante } from '@/lib/ubicacion';
+import { monedaTienda } from '@/lib/tienda';
 
 export const metadata: Metadata = { title: 'Carrito y pedidos' };
 
-export default async function Carrito({
-  searchParams,
-}: {
-  searchParams: Promise<{ moneda?: string }>;
-}) {
+export default async function Carrito() {
   await requerirSesion({ roles: ['cliente'] });
-  const [{ datos: catalogo }, { datos: billetera }, { datos: pedidos }, filtro, ubicacion] =
-    await Promise.all([
-      leerApi<CatalogoPublico>('/catalogo'),
-      leerApi<BilleteraPublica>('/mi/billetera'),
-      leerApi<Pagina<PedidoPublico>>('/mi/pedidos?porPagina=10'),
-      searchParams,
-      ubicacionVisitante(),
-    ]);
-  const predeterminada = await monedaPredeterminadaTienda();
-  const moneda = monedaValida(
-    catalogo?.monedas ?? ['USD'],
-    filtro.moneda,
-    ubicacion.origen === 'eleccion' ? ubicacion.moneda : null,
-    predeterminada,
-    ubicacion.moneda,
-  );
+  const [{ datos: billetera }, { datos: pedidos }, moneda] = await Promise.all([
+    leerApi<BilleteraPublica>('/mi/billetera'),
+    leerApi<Pagina<PedidoPublico>>('/mi/pedidos?porPagina=10'),
+    monedaTienda(),
+  ]);
   const pendiente = billetera?.pedidoPendiente ?? null;
 
   return (
@@ -58,7 +41,7 @@ export default async function Carrito({
       )}
       <Tarjeta>
         <CabeceraTarjeta titulo="Tu carrito" />
-        <ResumenCarritoCuenta moneda={moneda} />
+        <ResumenCarritoCuenta />
       </Tarjeta>
 
       <Tarjeta>

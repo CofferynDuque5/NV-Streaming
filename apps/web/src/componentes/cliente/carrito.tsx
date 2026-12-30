@@ -43,12 +43,11 @@ export function AgregarAlCarrito({
 }
 
 /** Enlace al carrito con la cantidad de planes elegidos. */
-export function EnlaceCarrito({ moneda, destino }: { moneda: Moneda; destino?: string }) {
+export function EnlaceCarrito({ destino = RUTA_CARRITO }: { destino?: string }) {
   const { planes } = useCarrito();
-  const href = destino ?? `${RUTA_CARRITO}?moneda=${moneda}`;
   return (
     <Link
-      href={href}
+      href={destino}
       className={clasesBoton(planes.length > 0 ? 'primario' : 'secundario', 'md')}
       aria-label={`Ver el carrito (${planes.length} ${planes.length === 1 ? 'plan' : 'planes'})`}
     >
@@ -63,7 +62,7 @@ export function EnlaceCarrito({ moneda, destino }: { moneda: Moneda; destino?: s
  * Tarjeta del panel con el carrito guardado en este navegador: cuántos planes
  * tiene y el enlace a la página del carrito, donde se cotiza y se paga.
  */
-export function ResumenCarritoCuenta({ moneda }: { moneda: Moneda }) {
+export function ResumenCarritoCuenta() {
   const listo = useCarritoListo();
   const { planes } = useCarrito();
   const n = planes.length;
@@ -77,7 +76,7 @@ export function ResumenCarritoCuenta({ moneda }: { moneda: Moneda }) {
             : `Tienes ${n} ${n === 1 ? 'plan' : 'planes'} en tu carrito, de ${MAX_CARRITO}.`}
       </p>
       <Link
-        href={n === 0 ? `/catalogo?moneda=${moneda}` : `${RUTA_CARRITO}?moneda=${moneda}`}
+        href={n === 0 ? '/catalogo' : RUTA_CARRITO}
         className={clasesBoton(n === 0 ? 'secundario' : 'primario')}
       >
         {n === 0 ? 'Ver catálogo' : 'Ir al carrito'}

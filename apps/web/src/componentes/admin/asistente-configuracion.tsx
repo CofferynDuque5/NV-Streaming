@@ -172,7 +172,7 @@ export function FormularioAsistente({ config }: { config: ConfiguracionAsistente
           ayuda={
             deCosto
               ? 'Gasto máximo del mes con este motor. Al alcanzarlo, el asistente deja de responder hasta el mes siguiente.'
-              : 'Solo cuenta con Claude, que cobra por uso. El modelo local y el de pruebas no tienen costo.'
+              : 'Solo cuenta con Claude, que cobra por uso. Los demás motores no suman gasto.'
           }
         />
         <Campo

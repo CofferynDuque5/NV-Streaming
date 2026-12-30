@@ -5,7 +5,7 @@ import type {
   SituacionPlataforma,
 } from '@nv/shared';
 import { codigoDe, normalizar } from '../codigos/extraer.js';
-import { fechaDe } from '../codigos/leer-spotify.js';
+import { fechaDe } from '../codigos/fechas-correo.js';
 
 /**
  * Lee lo que muestran Disney+ y Prime Video en la página de la cuenta (plan, próximo

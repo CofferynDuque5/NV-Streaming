@@ -17,6 +17,7 @@ import {
 import { type ArchivoRecibido, AlmacenService } from '../almacen/almacen.service.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
+import { Cifrador } from '../comun/cripto.js';
 import { ErrorApp, Errores } from '../comun/errores.js';
 import { esUnicoDuplicado } from '../comun/formato.js';
 import { exigirReferenciaNueva } from '../comun/referencias.js';
@@ -63,6 +64,7 @@ export class SaldoService {
     @Inject(AlmacenService) private readonly almacen: AlmacenService,
     @Inject(TasasService) private readonly tasas: TasasService,
     @Inject(LimitesService) private readonly limites: LimitesService,
+    @Inject(Cifrador) private readonly cifrador: Cifrador,
   ) {}
 
   // ── Revendedor ─────────────────────────────────────────────────────────────
@@ -106,7 +108,7 @@ export class SaldoService {
         await exigirReferenciaNueva(tx, metodo.id, e.referenciaExterna);
       }
       const renovarIds = e.renovarIds ?? [];
-      if (renovarIds.length > 0) await exigirRenovables(tx, r, renovarIds);
+      if (renovarIds.length > 0) await exigirRenovables(tx, r, this.cifrador, renovarIds);
       const tasa = e.moneda === 'USD' ? D(1) : await this.tasas.tasaDe(e.moneda, tx);
       const comprobante = await this.almacen.guardar(tx, archivo, auth.usuario.id);
       const monto = D(e.monto);
@@ -200,7 +202,7 @@ export class SaldoService {
     if (!recarga?.comprobante) throw Errores.noEncontrado('El comprobante');
     return {
       archivo: recarga.comprobante,
-      contenido: await this.almacen.leer(recarga.comprobante),
+      entrega: await this.almacen.entregar(recarga.comprobante),
     };
   }
 
@@ -319,7 +321,7 @@ export class SaldoService {
       include: { comprobante: true },
     });
     if (!recarga?.comprobante) throw Errores.noEncontrado('El comprobante');
-    const contenido = await this.almacen.leer(recarga.comprobante);
+    const entrega = await this.almacen.entregar(recarga.comprobante);
     await this.auditoria.registrar({
       actorId: auth.usuario.id,
       accion: 'recarga.comprobante_consultado',
@@ -327,7 +329,7 @@ export class SaldoService {
       entidadId: id,
       cliente,
     });
-    return { archivo: recarga.comprobante, contenido };
+    return { archivo: recarga.comprobante, entrega };
   }
 
   async movimientos(revendedorId: string, filtro: ListarMovimientosEntrada) {
@@ -491,9 +493,9 @@ export class SaldoService {
  * Los servicios que una recarga renovará al confirmarse tienen que ser de su
  * cartera y poder renovarse ahora (el saldo se comprueba al confirmar).
  */
-async function exigirRenovables(tx: Tx, r: Revendedor, ids: string[]) {
+async function exigirRenovables(tx: Tx, r: Revendedor, cifrador: Cifrador, ids: string[]) {
   const encontrados = new Map(
-    (await serviciosRenovables(tx, r, ids)).map((x) => [x.suscripcion.id, x.servicio]),
+    (await serviciosRenovables(tx, r, cifrador, ids)).map((x) => [x.suscripcion.id, x.servicio]),
   );
   const malos = ids.filter((id) => (encontrados.get(id)?.precioUsd ?? null) === null);
   if (malos.length > 0) {

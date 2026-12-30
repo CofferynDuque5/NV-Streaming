@@ -1,4 +1,5 @@
 import { ETIQUETAS_ROL, limitadoACartera, type SesionActual } from '@nv/shared';
+import { headers } from 'next/headers';
 import Link from 'next/link';
 import { type ReactNode, Suspense } from 'react';
 import { LogoTienda } from '@/componentes/logo';
@@ -6,6 +7,7 @@ import { Avatar, iniciales } from '@/componentes/panel/avatar';
 import { SalirCuenta } from '@/componentes/panel/menu-cuenta';
 import { Sello } from '@/componentes/panel/piezas-marco';
 import { colaEquipo, pendientesPorModulo } from '@/lib/equipo';
+import { CABECERA_NONCE } from '@/lib/csp';
 import { leerLicencia } from '@/lib/licencia';
 import { destinosBuscador, menuEquipo, pestanasSecciones } from '@/lib/navegacion';
 import { leerCentro } from '@/lib/panel-equipo';
@@ -81,13 +83,24 @@ async function Licencia() {
  * Los pendientes y la licencia se cargan aparte (Suspense): la página se ve
  * enseguida y las cifras del menú llegan cuando están listas.
  */
-export function MarcoEquipo({ sesion, children }: { sesion: SesionActual; children: ReactNode }) {
+export async function MarcoEquipo({
+  sesion,
+  children,
+}: {
+  sesion: SesionActual;
+  children: ReactNode;
+}) {
   const { usuario, permisos } = sesion;
+  const nonce = (await headers()).get(CABECERA_NONCE) ?? undefined;
 
   return (
     <div className="min-h-dvh">
       {/* Menú plegado: se aplica antes de pintar para que no salte. */}
-      <script dangerouslySetInnerHTML={{ __html: SCRIPT_RIEL }} />
+      <script
+        nonce={nonce}
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: SCRIPT_RIEL }}
+      />
       <a
         href="#contenido"
         className="sr-only z-50 rounded-lg bg-superficie px-4 py-2 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"

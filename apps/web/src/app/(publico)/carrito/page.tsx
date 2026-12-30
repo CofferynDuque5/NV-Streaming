@@ -56,10 +56,9 @@ async function cuentaDe(sesion: SesionTienda | null): Promise<CuentaCarrito> {
 
 export default async function Carrito({ searchParams }: { searchParams: Promise<Parametros> }) {
   const parametros = await searchParams;
-  const pedida = typeof parametros.moneda === 'string' ? parametros.moneda : undefined;
   const [catalogo, moneda, tema, sesion] = await Promise.all([
     catalogoTienda(),
-    monedaTienda(pedida),
+    monedaTienda(),
     leerTemaPublico(),
     sesionTienda(),
   ]);

@@ -31,9 +31,9 @@ import { COOKIE_MONEDA } from './ubicacion.js';
  * por definir.
  */
 export const POLITICAS = {
-  version: '1.4',
+  version: '1.5',
   /** Fecha (AAAA-MM-DD, hora de Venezuela) desde la que rige esta versión. */
-  vigenteDesde: '2026-10-26',
+  vigenteDesde: '2026-12-30',
 } as const;
 
 export const RUTA_POLITICAS = '/politicas';
@@ -216,7 +216,9 @@ export function textoPoliticas(datos: {
       elementos: [
         'Activaciones, códigos y tarjetas de regalo de **distribuidores oficiales**, nuestro servicio propio con licencia y **perfiles de cuentas que administramos**, siempre de servicios autorizados para reventa.',
         'Según el servicio, se activa en **tu propia cuenta** (la que ya usas o una que creas gratis en su página) o te damos un **perfil** en una cuenta que administramos.',
-        'Los datos de un perfil (correo, clave y PIN) los ves en **Mis accesos** y quedan cifrados. Nunca te pediremos la contraseña de tu propia cuenta.',
+        'Los datos de un perfil (correo, clave y PIN) los ves en **Mis accesos** y quedan cifrados.',
+        'Solo los planes de **activación en tu correo** piden el correo y la contraseña de tu cuenta en ese servicio. Los escribes tú al comprar, en la página del plan; nunca te los pediremos por WhatsApp, por correo ni por teléfono.',
+        'La contraseña de tu cuenta de NV Streaming **no te la pediremos nunca**, por ningún medio.',
       ],
     },
     { tipo: 'subtitulo', texto: 'Tu cuenta' },
@@ -293,6 +295,11 @@ export function textoPoliticas(datos: {
             'Se guarda protegida con un algoritmo que no permite leerla (Argon2id). Nadie del equipo puede verla.',
         },
         {
+          termino: 'Datos de activación (solo si el plan los pide)',
+          detalle:
+            'El correo y la contraseña de tu cuenta en ese servicio, o los datos que pida tu recarga, para hacer la activación. La contraseña se guarda cifrada, solo la abre el equipo autorizado y cada vez queda registrado. Te recomendamos cambiarla cuando tu servicio esté activo.',
+        },
+        {
           termino: 'WhatsApp (opcional)',
           detalle:
             'Solo te escribimos por WhatsApp si aceptas recibir mensajes. Guardamos la fecha en que aceptaste.',
@@ -328,8 +335,9 @@ export function textoPoliticas(datos: {
       elementos: [
         `**Pasarelas de pago** (${paypal.nombre} y ${mercadoPago.nombre}) cuando pagas en línea.`,
         '**Servicios de envío**: el de correo y, si aceptaste WhatsApp, WhatsApp Business de Meta, para enviarte avisos.',
-        '**Distribuidores oficiales** que activan el servicio de forma automática: reciben el plan y, solo si ese proveedor lo necesita, tu correo.',
-        '**Asistente de IA del equipo**: viene apagado y solo lo usa el equipo. Puede funcionar en nuestro servidor o con un proveedor externo (Anthropic); antes de enviarle algo, un filtro oculta contraseñas, claves y números de tarjeta.',
+        '**Distribuidores oficiales** que activan el servicio de forma automática: reciben el plan y, solo si ese proveedor lo necesita, tu correo o el ID de tu recarga. Nunca una contraseña.',
+        '**Registro de errores** (si está activo): un servicio externo recibe los datos técnicos de un fallo de la web, sin tus datos personales.',
+        '**Asistente de IA del equipo**: viene apagado y solo lo usa el equipo. Puede funcionar en nuestro servidor o con un proveedor externo (Anthropic, Google Gemini o Groq); antes de enviarle algo, un filtro oculta contraseñas, claves y números de tarjeta.',
       ],
     },
     { tipo: 'subtitulo', texto: 'Lo que puedes hacer' },
@@ -443,7 +451,7 @@ export function textoPoliticas(datos: {
         'La ves en **Mis accesos**, en tu panel. Los códigos se guardan cifrados y se muestran uno por uno al tocar «Mostrar»; cada vez queda registrado.',
         'Si tu servicio es un perfil, en **Mis accesos** ves el correo, la clave y el PIN de tu perfil al tocar «Mostrar los datos»; el equipo también puede enviártelos por WhatsApp o correo. Se muestran solo mientras tu suscripción está vigente y cada vez queda registrado.',
         'Los datos de un perfil son personales: úsalos solo en tu perfil y **no cambies la clave, el correo ni los otros perfiles**. Si la cuenta cambia, te damos los datos nuevos.',
-        'Tus códigos son personales: trátalos como una contraseña y no los compartas. Nunca te pediremos tu contraseña.',
+        'Tus códigos son personales: trátalos como una contraseña y no los compartas. Nadie del equipo te pedirá un código ni la contraseña de tu cuenta de NV Streaming.',
         'Cuando la suscripción termina (cancelada o vencida), las activaciones automáticas del proveedor se revocan. Los códigos ya entregados quedan como están.',
         `Tiempo de entrega: ${pd('tiempoEntrega')}`,
         `Si un código no funciona: ${pd('codigoFalla')}`,
@@ -502,7 +510,7 @@ export function textoPoliticas(datos: {
     {
       tipo: 'parrafo',
       texto:
-        'Para sugerirte una moneda usamos el país de tu conexión o el idioma de tu navegador. Nunca tu ubicación exacta, y no guardamos tu IP para esto.',
+        'Para sugerirte una moneda usamos el país de tu conexión, que buscamos en nuestro propio servidor con la base de datos gratuita de DB-IP.com. Nunca tu ubicación exacta, y no guardamos tu IP para esto.',
     },
     {
       tipo: 'parrafo',

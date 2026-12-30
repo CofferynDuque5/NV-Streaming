@@ -504,6 +504,20 @@ describe('asistente de IA', () => {
     expect((await preguntar(admin.n, 'Hola')).estado).toBe(200);
   });
 
+  it('la base admite los motores gratuitos en la nube, que no suman gasto', async () => {
+    const admin = await equipo('admin');
+    for (const proveedor of ['gemini', 'groq']) {
+      await ctx.prisma.configuracionAsistente.upsert({
+        where: { id: 1 },
+        create: { id: 1, proveedor },
+        update: { proveedor },
+      });
+      const c = await admin.n.get('/asistente/configuracion');
+      expect(c.cuerpo).toMatchObject({ proveedor });
+      expect(c.cuerpo.proveedores).toContainEqual(expect.objectContaining({ proveedor }));
+    }
+  });
+
   it('Claude: cuenta tokens y costo, y el tope mensual lo bloquea', async () => {
     const admin = await equipo('admin');
     const op = await equipo('operador');

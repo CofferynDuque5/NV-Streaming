@@ -1,0 +1,53 @@
+# Excepciones del escaneo de vulnerabilidades (OSV-Scanner). Solo herramientas de
+# desarrollo: nada de esto llega a los servidores (`pnpm audit --prod` da 0 avisos).
+# Cada excepción caduca: al vencer, CI vuelve a fallar y hay que revisarla.
+
+# ── @lhci/cli (Lighthouse en CI): sin versión nueva que lo arregle ──────────────
+[[IgnoredVulns]]
+id = "GHSA-7pqw-9j4j-h8q3"
+ignoreUntil = 2027-04-01
+reason = "extract-zip: sin parche publicado. Lo usa puppeteer, dentro de @lhci/cli."
+[[IgnoredVulns]]
+id = "GHSA-jmr9-qjv8-65gv"
+ignoreUntil = 2027-04-01
+reason = "extract-zip: sin parche publicado. Lo usa puppeteer, dentro de @lhci/cli."
+[[IgnoredVulns]]
+id = "GHSA-c475-qrg2-pj4r"
+ignoreUntil = 2027-04-01
+reason = "basic-ftp: el parche es otra versión mayor. Solo @lhci/cli, sin usar FTP."
+[[IgnoredVulns]]
+id = "GHSA-r4jh-29pc-gfqr"
+ignoreUntil = 2027-04-01
+reason = "basic-ftp: el parche es otra versión mayor. Solo @lhci/cli, sin usar FTP."
+[[IgnoredVulns]]
+id = "GHSA-5pm8-86m8-9m6r"
+ignoreUntil = 2027-04-01
+reason = "basic-ftp: el parche es otra versión mayor. Solo @lhci/cli, sin usar FTP."
+[[IgnoredVulns]]
+id = "GHSA-ph9p-34f9-6g65"
+ignoreUntil = 2027-04-01
+reason = "tmp: el parche es otra versión mayor (0.2). Solo @lhci/cli."
+[[IgnoredVulns]]
+id = "GHSA-52f5-9888-hmc6"
+ignoreUntil = 2027-04-01
+reason = "tmp: el parche es otra versión mayor (0.2). Solo @lhci/cli."
+[[IgnoredVulns]]
+id = "GHSA-w5hq-g745-h8pq"
+ignoreUntil = 2027-04-01
+reason = "uuid: el parche es otra versión mayor. Solo @lhci/cli."
+
+# ── Copias viejas dentro de herramientas (la copia que usa NV sí está al día) ───
+[[PackageOverrides]]
+name = "zod"
+version = "3.25.76"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2027-04-01
+reason = "zod 3 solo lo trae @lhci/cli; NV usa zod 4 ya corregido."
+[[PackageOverrides]]
+name = "minimatch"
+version = "10.2.6"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2027-04-01
+reason = "minimatch 10 solo lo trae typescript-eslint (lint); el parche es otra versión mayor."

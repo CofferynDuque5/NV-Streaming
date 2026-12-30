@@ -33,6 +33,36 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
+  seguridad:
+    name: Seguridad (dependencias y secretos)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Herramientas gratuitas y de código abierto, con la versión fija.
+      GITLEAKS_VERSION: v8.30.1
+      OSV_SCANNER_VERSION: v2.8.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Todo el historial: un secreto borrado en otro commit sigue expuesto.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Secretos en el código y en el historial (Gitleaks)
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo "ghcr.io/gitleaks/gitleaks:$GITLEAKS_VERSION" \
+            git --redact --no-banner -v .
+      - name: Dependencias de producción (pnpm audit)
+        if: always()
+        run: pnpm audit --prod
+      - name: Todas las dependencias (OSV-Scanner; excepciones en osv-scanner.toml)
+        if: always()
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo "ghcr.io/google/osv-scanner:$OSV_SCANNER_VERSION" \
+            scan source --lockfile pnpm-lock.yaml
+
   integracion:
     name: Pruebas de integración (API + PostgreSQL)
     runs-on: ubuntu-latest
@@ -209,6 +239,25 @@ jobs:
           test "$migraciones" -eq "$esperadas"
           salida="$(bash infra/crear-admin.sh ci@nv-streaming.dev "Administración CI")"
           grep -q '/invitacion?token=' <<<"$salida"
+          # Sesión real a través de Caddy: atributos de la cookie, varias peticiones a la vez y
+          # reinicio de la API sin que se cierre. Falta el 2FA, así que /panel lleva a configurarlo.
+          token="$(grep -oE 'token=[A-Za-z0-9_-]+' <<<"$salida" | head -n 1 | cut -d= -f2)"
+          json() { curl -fsSk -H 'Origin: https://localhost' -H 'content-type: application/json' "$@"; }
+          json -o /dev/null -d "{\"token\":\"$token\",\"nombre\":\"CI\",\"contrasena\":\"Clave-De-Humo-2026\"}" \
+            https://localhost/api/v1/auth/invitacion/aceptar
+          galleta="$(json -o /dev/null -D - -d '{"correo":"ci@nv-streaming.dev","contrasena":"Clave-De-Humo-2026"}' \
+            https://localhost/api/v1/auth/inicio-sesion | tr -d '\r' | grep -i '^set-cookie:')"
+          for atributo in '__Host-nv_sesion=' 'Max-Age=2592000' 'Path=/' 'HttpOnly' 'Secure' 'SameSite=Lax'; do
+            grep -qF "$atributo" <<<"$galleta" || { echo "A la cookie le falta $atributo"; exit 1; }
+          done
+          ! grep -qi 'domain=' <<<"$galleta"
+          valor_cookie="$(grep -oE '__Host-nv_sesion=[^;]+' <<<"$galleta")"
+          en_sesion() { test "$(curl -sk --max-redirs 0 -o /dev/null -w '%{redirect_url}' -H "Cookie: $valor_cookie" https://localhost/panel)" = https://localhost/configurar-2fa; }
+          en_sesion
+          seq 20 | xargs -P 10 -I{} curl -fsSk -o /dev/null -H "Cookie: $valor_cookie" https://localhost/api/v1/auth/sesion
+          dc restart api
+          curl -fsSk --retry 20 --retry-delay 2 --retry-all-errors https://localhost/api/v1/salud | grep -q '"ok"'
+          en_sesion
           # Comprobantes antes de la copia: uno subido como lo hace la API y otro de antes de
           # que fueran legibles por su grupo (0600), que actualizar.sh repara. La copia corre
           # con el usuario del runner, no con el de la API.

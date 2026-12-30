@@ -21,6 +21,7 @@ import { TasasService } from '../../dinero/tasas.service.js';
 import { MetricasService } from '../../metricas/metricas.service.js';
 import { TicketsService } from '../../soporte/tickets.service.js';
 import { SuscripcionesService } from '../../suscripciones/suscripciones.service.js';
+import { ContratacionService } from '../../suscripciones/contratacion.service.js';
 import { entregasDeSuscripcion } from '../../entregas/registro.js';
 import { fechaCaracas } from '../fechas.js';
 import type { HerramientaOfrecida } from '../proveedores/proveedor.js';
@@ -78,6 +79,7 @@ export class HerramientasAsistenteService {
     @Inject(PRISMA) private readonly prisma: PrismaClient,
     @Inject(ClientesService) private readonly clientes: ClientesService,
     @Inject(SuscripcionesService) private readonly suscripciones: SuscripcionesService,
+    @Inject(ContratacionService) private readonly contratacion: ContratacionService,
     @Inject(FacturasService) private readonly facturas: FacturasService,
     @Inject(PagosService) private readonly pagos: PagosService,
     @Inject(TicketsService) private readonly tickets: TicketsService,
@@ -483,7 +485,7 @@ export class HerramientasAsistenteService {
       }
       case 'emitir_renovacion': {
         const p = PARAMETROS_HERRAMIENTA.emitir_renovacion.parse(parametros);
-        const r = await this.suscripciones.renovar(auth, p.suscripcionId, {}, cliente);
+        const r = await this.contratacion.renovar(auth, p.suscripcionId, {}, cliente);
         return `Factura ${r.factura.numero} emitida para ${r.suscripcion.cliente.nombre}.`;
       }
       case 'responder_ticket': {

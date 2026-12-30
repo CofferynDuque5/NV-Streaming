@@ -18,7 +18,7 @@ import { type TrabajoReclamado, TrabajosService } from '../automatizaciones/trab
 import { NotificacionesService } from '../avisos/notificaciones.service.js';
 import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
 import { Cifrador } from '../comun/cripto.js';
-import { esDatoCifrado, valoresDeDatos } from '../comun/datos-cliente.js';
+import { abrirDatosPrivados, esDatoCifrado } from '../comun/datos-cliente.js';
 import { ErrorApp, Errores } from '../comun/errores.js';
 import { iso } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
@@ -71,8 +71,16 @@ const INCLUIR_CONTEXTO = {
  * Valores {clave: valor} guardados en la suscripción. La contraseña cifrada de
  * la cuenta del cliente no sale hacia proveedores: esa activación es manual.
  */
-function valoresGuardados(v: unknown): Record<string, string> {
-  return Object.fromEntries(Object.entries(valoresDeDatos(v)).filter(([, x]) => !esDatoCifrado(x)));
+function valoresParaProveedor(
+  cifrador: Cifrador,
+  clienteId: string,
+  guardados: unknown,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(abrirDatosPrivados(cifrador, clienteId, guardados)).filter(
+      ([, x]) => !esDatoCifrado(x),
+    ),
+  );
 }
 
 type EntregaConContexto = Prisma.EntregaGetPayload<{ include: typeof INCLUIR_CONTEXTO }>;
@@ -726,7 +734,7 @@ export class EntregasService implements OnModuleInit {
         actorTipo: r.actorTipo,
       })),
     ];
-    return entregaDetalle(e, historial);
+    return entregaDetalle(e, historial, this.cifrador);
   }
 
   // ── Avisos ─────────────────────────────────────────────────────────────
@@ -874,7 +882,11 @@ export class EntregasService implements OnModuleInit {
         servicio: plan.servicio.nombre,
       },
       cliente: { id: cliente.id, correo: cliente.correo },
-      datosCliente: valoresGuardados((suscripcion ?? compraRevendedor?.suscripcion)?.datosCliente),
+      datosCliente: valoresParaProveedor(
+        this.cifrador,
+        e.clienteId,
+        (suscripcion ?? compraRevendedor?.suscripcion)?.datosCliente,
+      ),
       secreto,
     };
   }

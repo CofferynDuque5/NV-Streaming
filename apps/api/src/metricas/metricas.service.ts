@@ -11,6 +11,7 @@ import type { ContextoAuth } from '../comun/contexto.js';
 import { PRISMA } from '../comun/tokens.js';
 import { CERO, type Dec, mensualUsd, redondear } from '../dinero/dinero.js';
 import { TasasService } from '../dinero/tasas.service.js';
+import { Cifrador } from '../comun/cripto.js';
 import { INCLUIR_SUSCRIPCION, suscripcionPublica } from '../suscripciones/presentacion.js';
 
 @Injectable()
@@ -18,6 +19,7 @@ export class MetricasService {
   constructor(
     @Inject(PRISMA) private readonly prisma: PrismaClient,
     @Inject(TasasService) private readonly tasas: TasasService,
+    @Inject(Cifrador) private readonly cifrador: Cifrador,
   ) {}
 
   async panel(auth: ContextoAuth, ahora = new Date()): Promise<MetricasPanel> {
@@ -124,7 +126,7 @@ export class MetricasService {
       facturasVencidas,
       ticketsAbiertos,
       ticketsSlaIncumplido: ticketsSla,
-      proximosVencimientos: proximos.map(suscripcionPublica),
+      proximosVencimientos: proximos.map((s) => suscripcionPublica(s, this.cifrador)),
       tasasFaltantes,
     };
   }

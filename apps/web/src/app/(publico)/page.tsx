@@ -25,12 +25,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return { ...metadatosPagina(p), title: { absolute: p.titulo } };
 }
 
-export default async function Inicio({
-  searchParams,
-}: {
-  searchParams: Promise<{ moneda?: string | string[] }>;
-}) {
-  const [pagina, { moneda }] = await Promise.all([paginaInicio(), searchParams]);
-  const contexto = await contextoPublico(pagina, typeof moneda === 'string' ? moneda : undefined);
+export default async function Inicio() {
+  const pagina = await paginaInicio();
+  const contexto = await contextoPublico(pagina);
   return <BloquesSitio bloques={pagina.bloques} titulo={pagina.titulo} contexto={contexto} />;
 }

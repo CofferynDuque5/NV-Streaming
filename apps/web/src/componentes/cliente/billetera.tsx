@@ -44,6 +44,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { ImagenMarca } from '@/componentes/logo';
 import { Bandera } from '@/componentes/tienda/iconos';
 import { Boton } from '@/componentes/ui/boton';
 import { useNotificar } from '@/componentes/ui/notificaciones';
@@ -237,7 +238,7 @@ export function TarjetaSaldo({
         <small className="text-[0.66rem] font-bold tracking-[0.16em] uppercase opacity-80">
           {titulo}
         </small>
-        <img src="/marca/marca.webp" alt="" width={39} height={30} className="h-7.5 w-auto" />
+        <ImagenMarca archivo="marca" width={39} height={30} className="h-7.5 w-auto" />
       </div>
       <div className="grid gap-1">
         <strong
@@ -1346,8 +1347,8 @@ export function VistaBilletera({ datos }: { datos: DatosBilletera }) {
   const monedas = [...new Set(metodos.map((m) => m.moneda))].filter((m) => tasaDe(m, tasas));
   const monedaInicial = monedas.includes(datos.monedaSugerida)
     ? datos.monedaSugerida
-    : monedas.includes('VES')
-      ? 'VES'
+    : monedas.includes('USD')
+      ? 'USD'
       : (monedas[0] ?? 'USD');
   const renovar = datos.renovar ?? null;
   const faltante = pedido

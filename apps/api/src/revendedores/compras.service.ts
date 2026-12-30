@@ -22,6 +22,7 @@ import { PRISMA } from '../comun/tokens.js';
 import { solicitarRevocacion } from '../entregas/registro.js';
 import { CERO, D, type Dec, redondear } from '../dinero/dinero.js';
 import { TasasService } from '../dinero/tasas.service.js';
+import { Cifrador } from '../comun/cripto.js';
 import { INCLUIR_SUSCRIPCION, suscripcionPublica } from '../suscripciones/presentacion.js';
 import { SuscripcionesService } from '../suscripciones/suscripciones.service.js';
 import {
@@ -63,6 +64,7 @@ export class ComprasService implements OnModuleInit {
     @Inject(SuscripcionesService) private readonly suscripciones: SuscripcionesService,
     @Inject(RevendedoresService) private readonly revendedores: RevendedoresService,
     @Inject(TrabajosService) private readonly trabajos: TrabajosService,
+    @Inject(Cifrador) private readonly cifrador: Cifrador,
   ) {}
 
   onModuleInit(): void {
@@ -107,7 +109,7 @@ export class ComprasService implements OnModuleInit {
             datosCifrados: { not: null },
           },
         }),
-        serviciosRenovables(this.prisma, propio),
+        serviciosRenovables(this.prisma, propio, this.cifrador),
       ]);
     return {
       revendedor,
@@ -120,7 +122,7 @@ export class ComprasService implements OnModuleInit {
       renovacionesUrgentes: juntarPerfiles(
         renovables.filter((x) => x.servicio.precioUsd !== null && urgente(x.suscripcion, ahora)),
       ).length,
-      proximosVencimientos: proximos.map(suscripcionPublica),
+      proximosVencimientos: proximos.map((s) => suscripcionPublica(s, this.cifrador)),
     };
   }
 
@@ -344,7 +346,10 @@ export class ComprasService implements OnModuleInit {
   /** Comprueba todo el lote antes de cobrar la primera renovación. */
   private async validarLote(tx: Tx, r: Revendedor, ids: string[]) {
     const encontrados = new Map(
-      (await serviciosRenovables(tx, r, ids)).map((x) => [x.suscripcion.id, x.servicio]),
+      (await serviciosRenovables(tx, r, this.cifrador, ids)).map((x) => [
+        x.suscripcion.id,
+        x.servicio,
+      ]),
     );
     const ajenos = ids.filter((id) => !encontrados.has(id));
     if (ajenos.length > 0) {

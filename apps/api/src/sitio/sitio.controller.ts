@@ -232,6 +232,13 @@ export class SitioPublicoController {
     return this.sitio.publicada(consulta.ruta);
   }
 
+  /** Direcciones publicadas, para el mapa del sitio de la web. */
+  @Get('paginas')
+  @Publica()
+  paginas() {
+    return this.sitio.rutasPublicadas();
+  }
+
   @Get('tema')
   @Publica()
   tema() {

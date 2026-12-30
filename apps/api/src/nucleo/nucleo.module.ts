@@ -26,7 +26,7 @@ export class NucleoModule implements OnApplicationShutdown {
         },
         {
           provide: Cifrador,
-          useFactory: () => new Cifrador(Buffer.from(entorno.CLAVE_CIFRADO, 'base64')),
+          useFactory: () => Cifrador.desdeEntorno(entorno),
         },
         ...servicios,
       ],

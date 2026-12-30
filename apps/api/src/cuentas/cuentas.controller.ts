@@ -45,6 +45,8 @@ import { DocConsulta, DocCuerpo } from '../comun/documentacion.js';
 import { validar } from '../comun/zod.pipe.js';
 import { AltaPerfilService } from './alta-perfil.service.js';
 import { CuentasService } from './cuentas.service.js';
+import { AsignacionPerfilesService } from './asignacion-perfiles.service.js';
+import { ReposicionPerfilesService } from './reposicion-perfiles.service.js';
 import { ImportarCuentasService } from './importar-cuentas.service.js';
 import { ImportarGestorService } from './importar-gestor.service.js';
 import { ReporteCaidasService } from './reporte-caidas.service.js';
@@ -61,6 +63,8 @@ const SIN_CACHE = 'private, no-store, max-age=0';
 export class CuentasController {
   constructor(
     @Inject(CuentasService) private readonly cuentas: CuentasService,
+    @Inject(AsignacionPerfilesService) private readonly asignacion: AsignacionPerfilesService,
+    @Inject(ReposicionPerfilesService) private readonly reposicion: ReposicionPerfilesService,
     @Inject(PerfilesClienteService) private readonly perfiles: PerfilesClienteService,
     @Inject(InventarioCuentasService) private readonly inventario: InventarioCuentasService,
     @Inject(ReporteCaidasService) private readonly caidas: ReporteCaidasService,
@@ -89,7 +93,7 @@ export class CuentasController {
   @RequierePermiso('cuentas.ver')
   @Header('Cache-Control', SIN_CACHE)
   entregaWeb(@Auth() auth: ContextoAuth, @Cliente() cliente: InfoCliente) {
-    return this.cuentas.entregaWeb(auth, cliente);
+    return this.asignacion.entregaWeb(auth, cliente);
   }
 
   /** Marca o desmarca lugares libres como aptos para la entrega web (revisión manual). */
@@ -102,7 +106,7 @@ export class CuentasController {
     @Body(validar(marcarAptosSchema)) cuerpo: z.output<typeof marcarAptosSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.cuentas.marcarAptos(auth, cuerpo, cliente);
+    return this.asignacion.marcarAptos(auth, cuerpo, cliente);
   }
 
   /** Una plataforma con sus cuentas completas e individuales, como en el Gestor. */
@@ -135,7 +139,7 @@ export class CuentasController {
   @Get('reposicion')
   @RequierePermiso('cuentas.ver')
   porReponer() {
-    return this.cuentas.porReponer();
+    return this.reposicion.porReponer();
   }
 
   @Post('reposicion/:perfilId')
@@ -148,7 +152,7 @@ export class CuentasController {
     @Body(validar(reponerPerfilSchema)) cuerpo: z.output<typeof reponerPerfilSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.cuentas.reponer(auth, perfilId, cuerpo, cliente);
+    return this.reposicion.reponer(auth, perfilId, cuerpo, cliente);
   }
 
   @Get(':id')
@@ -212,7 +216,7 @@ export class CuentasController {
     @Param('id', idValido) id: string,
     @Query(validar(buscarAsignablesSchema)) q: z.output<typeof buscarAsignablesSchema>,
   ) {
-    return this.cuentas.asignables(id, q.busqueda);
+    return this.asignacion.asignables(id, q.busqueda);
   }
 
   @Patch(':id/perfiles/:perfilId')
@@ -238,7 +242,7 @@ export class CuentasController {
     @Body(validar(asignarPerfilSchema)) cuerpo: z.output<typeof asignarPerfilSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.cuentas.asignar(auth, id, perfilId, cuerpo.suscripcionId, cliente);
+    return this.asignacion.asignar(auth, id, perfilId, cuerpo.suscripcionId, cliente);
   }
 
   /** Alta en 3 pasos desde un perfil libre (como en el Gestor). */
@@ -281,7 +285,7 @@ export class CuentasController {
     @Body(validar(liberarPerfilSchema)) cuerpo: z.output<typeof liberarPerfilSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.cuentas.liberar(auth, id, perfilId, cuerpo, cliente);
+    return this.asignacion.liberar(auth, id, perfilId, cuerpo, cliente);
   }
 
   /** Cambia el orden (número) de los perfiles, con sus clientes y PIN. */
@@ -308,7 +312,7 @@ export class CuentasController {
     @Param('perfilId', idValido) perfilId: string,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.cuentas.destinos(auth, id, perfilId, cliente);
+    return this.reposicion.destinos(auth, id, perfilId, cliente);
   }
 
   @Post(':id/perfiles/:perfilId/mover')
@@ -322,7 +326,7 @@ export class CuentasController {
     @Body(validar(moverPerfilSchema)) cuerpo: z.output<typeof moverPerfilSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.cuentas.mover(auth, id, perfilId, cuerpo, cliente);
+    return this.reposicion.mover(auth, id, perfilId, cuerpo, cliente);
   }
 
   /** Un mensaje por cliente con los datos de la cuenta, para avisar a mano. Cuenta como ver credenciales. */

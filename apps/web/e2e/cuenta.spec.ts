@@ -6,6 +6,7 @@ import {
   enlaceDelCorreo,
   ingresar,
   reiniciarLimiteIngreso,
+  irConMoneda,
 } from './ayudas';
 
 // Cuenta del cliente (ventana 8): un cliente nuevo, solo para estas pruebas.
@@ -375,20 +376,20 @@ test('la renovación que paga su revendedor se informa sin pedirle el pago, la t
       page.evaluate((v) => localStorage.setItem('nv-carrito', JSON.stringify(v)), planes);
     const sugerencias = page.locator('section[aria-labelledby="sugerencias-carrito"]');
     await llenar([]);
-    await page.goto('/carrito?moneda=USD');
+    await irConMoneda(page, '/carrito', 'USD');
     await expect(sugerencias.getByRole('heading', { name: 'Lo más pedido' })).toBeVisible();
     await expect(sugerencias.getByRole('article', { name: 'NV Originals' })).toBeVisible();
     for (const nombre of ['NV Cine', 'NV Música'])
       await expect(sugerencias.getByRole('article', { name: nombre })).toHaveCount(0);
     // Con el Anual de NV Cine en el carrito: «Complétalo» tampoco ofrece NV Música.
     await llenar([anual]);
-    await page.goto('/carrito?moneda=USD');
+    await irConMoneda(page, '/carrito', 'USD');
     await expect(sugerencias.getByRole('heading', { name: 'Complétalo' })).toBeVisible();
     await expect(sugerencias.getByRole('article', { name: 'NV Originals' })).toBeVisible();
     await expect(sugerencias.getByRole('article', { name: 'NV Música' })).toHaveCount(0);
 
     // El carrito lateral, igual: con el Anual y, al quitarlo, vacío.
-    await page.goto('/catalogo?moneda=USD');
+    await irConMoneda(page, '/catalogo', 'USD');
     await page.getByRole('button', { name: 'Carrito, 1 plan' }).click();
     const lateral = page.getByRole('dialog', { name: 'Tu carrito' });
     await expect(lateral.getByText('Complétalo')).toBeVisible();
@@ -421,7 +422,7 @@ test('la renovación que paga su revendedor se informa sin pedirle el pago, la t
       })
     ).newPage();
     try {
-      await telefono.goto('/catalogo?moneda=USD');
+      await irConMoneda(telefono, '/catalogo', 'USD');
       const barra = telefono.getByRole('navigation', { name: 'Accesos rápidos' });
       const billetera = barra.getByRole('link', { name: `Billetera: saldo ${saldo}` });
       await expect(billetera).toBeVisible();

@@ -41,6 +41,12 @@ else
   fi
 fi
 
+# Valores que ponía el instalador hasta diciembre de 2026: cierran la sesión a cada rato.
+if [[ "$(valor SESION_DURACION_HORAS)" == 12 && "$(valor SESION_INACTIVIDAD_MINUTOS)" == 120 ]]; then
+  aviso "Las sesiones se cierran tras 2 horas sin uso y siempre a las 12 horas. Para que duren más, pon en"
+  aviso "$ENTORNO SESION_DURACION_HORAS=720 y SESION_INACTIVIDAD_MINUTOS=10080, y repite este comando."
+fi
+
 paso "Permisos de los comprobantes para las copias de seguridad"
 reparar_permisos_almacen || fallo "No se pudieron ajustar los permisos de los comprobantes."
 # El servicio de copias toma la configuración nueva (grupo de la API) antes de copiar.

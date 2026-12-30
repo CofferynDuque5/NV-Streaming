@@ -33,7 +33,10 @@ import type { z } from 'zod';
 import { OrigenExterno, Publica } from '../comun/contexto.js';
 import { Errores } from '../comun/errores.js';
 import { validar } from '../comun/zod.pipe.js';
-import { GestionAutomaticaService } from './gestion-automatica.service.js';
+import { PanelPcService } from './panel-pc.service.js';
+import { PcsRobotService } from './pcs-robot.service.js';
+import { ResultadoTareasService } from './resultado-tareas.service.js';
+import { TareasPcService } from './tareas-pc.service.js';
 import { LLAVE_PC } from './pc/protocolo.js';
 
 const idValido = validar(uuidSchema);
@@ -53,11 +56,14 @@ const PROGRAMA = new URL('../robot-pc/nv-robot.mjs', import.meta.url);
 @Controller('robot-pc')
 export class RobotPcController {
   constructor(
-    @Inject(GestionAutomaticaService) private readonly gestion: GestionAutomaticaService,
+    @Inject(PanelPcService) private readonly panelPc: PanelPcService,
+    @Inject(PcsRobotService) private readonly pcsRobot: PcsRobotService,
+    @Inject(ResultadoTareasService) private readonly resultados: ResultadoTareasService,
+    @Inject(TareasPcService) private readonly tareasPc: TareasPcService,
   ) {}
 
   private pc(llave: string | string[] | undefined) {
-    return this.gestion.pcDeLlave(typeof llave === 'string' ? llave : undefined);
+    return this.pcsRobot.pcDeLlave(typeof llave === 'string' ? llave : undefined);
   }
 
   /** El programa para la PC (no lleva datos: sin la llave no hace nada). */
@@ -90,7 +96,7 @@ export class RobotPcController {
   ) {
     const pc = await this.pc(h[LLAVE_PC]);
     // `max`: NV ACCESS sabe cuántas puede hacer a la vez (los paneles viejos no lo dicen: una).
-    return { tarea: await this.gestion.tomarPc(pc, cuerpo.enCurso), max: MAX_TAREAS_PC };
+    return { tarea: await this.tareasPc.tomarPc(pc, cuerpo.enCurso), max: MAX_TAREAS_PC };
   }
 
   @Get('tareas/:id/estado')
@@ -99,7 +105,7 @@ export class RobotPcController {
     @Headers_() h: Record<string, string | string[] | undefined>,
     @Param('id', idValido) id: string,
   ) {
-    return this.gestion.estadoPc(await this.pc(h[LLAVE_PC]), id);
+    return this.tareasPc.estadoPc(await this.pc(h[LLAVE_PC]), id);
   }
 
   /** El robot espera a la persona frente a la PC (o ya siguió). */
@@ -110,7 +116,7 @@ export class RobotPcController {
     @Param('id', idValido) id: string,
     @Body(validar(ayudaPcSchema)) cuerpo: z.output<typeof ayudaPcSchema>,
   ) {
-    return this.gestion.ayudaPc(await this.pc(h[LLAVE_PC]), id, cuerpo.mensaje, true);
+    return this.tareasPc.ayudaPc(await this.pc(h[LLAVE_PC]), id, cuerpo.mensaje, true);
   }
 
   @Post('tareas/:id/seguir')
@@ -119,7 +125,7 @@ export class RobotPcController {
     @Headers_() h: Record<string, string | string[] | undefined>,
     @Param('id', idValido) id: string,
   ) {
-    return this.gestion.ayudaPc(await this.pc(h[LLAVE_PC]), id, '', false);
+    return this.tareasPc.ayudaPc(await this.pc(h[LLAVE_PC]), id, '', false);
   }
 
   /** Código que mandó la plataforma (de tus buzones o del proveedor). */
@@ -131,7 +137,7 @@ export class RobotPcController {
     @Param('id', idValido) id: string,
     @Body(validar(codigoPcSchema)) cuerpo: z.output<typeof codigoPcSchema>,
   ) {
-    return this.gestion.codigoPc(await this.pc(h[LLAVE_PC]), id, new Date(cuerpo.desde));
+    return this.tareasPc.codigoPc(await this.pc(h[LLAVE_PC]), id, new Date(cuerpo.desde));
   }
 
   /** Corte de Spotify o clave de Netflix: el enlace para crear la contraseña nueva (de tus buzones). */
@@ -143,7 +149,7 @@ export class RobotPcController {
     @Param('id', idValido) id: string,
     @Body(validar(codigoPcSchema)) cuerpo: z.output<typeof codigoPcSchema>,
   ) {
-    return this.gestion.enlacePc(await this.pc(h[LLAVE_PC]), id, new Date(cuerpo.desde));
+    return this.tareasPc.enlacePc(await this.pc(h[LLAVE_PC]), id, new Date(cuerpo.desde));
   }
 
   @Post('tareas/:id/aprender')
@@ -153,7 +159,7 @@ export class RobotPcController {
     @Param('id', idValido) id: string,
     @Body(validar(aprenderPcSchema)) cuerpo: z.output<typeof aprenderPcSchema>,
   ) {
-    return this.gestion.aprenderPc(await this.pc(h[LLAVE_PC]), id, cuerpo.paso, cuerpo.texto);
+    return this.tareasPc.aprenderPc(await this.pc(h[LLAVE_PC]), id, cuerpo.paso, cuerpo.texto);
   }
 
   // ── NV Cuentas: NV ACCESS busca cuentas del panel y pide tareas ────────────
@@ -165,7 +171,7 @@ export class RobotPcController {
     @Headers_() h: Record<string, string | string[] | undefined>,
     @Query(validar(buscarCuentaPcSchema)) q: z.output<typeof buscarCuentaPcSchema>,
   ) {
-    return { cuenta: await this.gestion.cuentaPc(await this.pc(h[LLAVE_PC]), q.correo) };
+    return { cuenta: await this.panelPc.cuentaPc(await this.pc(h[LLAVE_PC]), q.correo) };
   }
 
   @Post('cuentas/:id/tareas')
@@ -176,7 +182,7 @@ export class RobotPcController {
     @Param('id', idValido) id: string,
     @Body(validar(pedirTareaPcSchema)) cuerpo: z.output<typeof pedirTareaPcSchema>,
   ) {
-    return { tarea: await this.gestion.pedirPc(await this.pc(h[LLAVE_PC]), id, cuerpo) };
+    return { tarea: await this.panelPc.pedirPc(await this.pc(h[LLAVE_PC]), id, cuerpo) };
   }
 
   /** Las cuentas de una plataforma (con dominio, solo las de ese correo). */
@@ -187,7 +193,7 @@ export class RobotPcController {
     @Query(validar(listaCuentasPcSchema)) q: z.output<typeof listaCuentasPcSchema>,
   ) {
     return {
-      cuentas: await this.gestion.listaPc(await this.pc(h[LLAVE_PC]), q.plataforma, q.dominio),
+      cuentas: await this.panelPc.listaPc(await this.pc(h[LLAVE_PC]), q.plataforma, q.dominio),
     };
   }
 
@@ -199,7 +205,7 @@ export class RobotPcController {
     @Headers_() h: Record<string, string | string[] | undefined>,
     @Body(validar(revisarCuentasPcSchema)) cuerpo: z.output<typeof revisarCuentasPcSchema>,
   ) {
-    return this.gestion.revisarPc(await this.pc(h[LLAVE_PC]), cuerpo.cuentaIds);
+    return this.panelPc.revisarPc(await this.pc(h[LLAVE_PC]), cuerpo.cuentaIds);
   }
 
   /** Cancela una tarea, o todas las que esperan en la cola. */
@@ -210,7 +216,7 @@ export class RobotPcController {
     @Headers_() h: Record<string, string | string[] | undefined>,
     @Body(validar(cancelarPcSchema)) cuerpo: z.output<typeof cancelarPcSchema>,
   ) {
-    return this.gestion.cancelarPc(await this.pc(h[LLAVE_PC]), cuerpo);
+    return this.panelPc.cancelarPc(await this.pc(h[LLAVE_PC]), cuerpo);
   }
 
   /** Pone la fecha de renovación de la cuenta (la persona lo pidió con un botón). */
@@ -222,7 +228,7 @@ export class RobotPcController {
     @Param('id', idValido) id: string,
     @Body(validar(fechaCuentaPcSchema)) cuerpo: z.output<typeof fechaCuentaPcSchema>,
   ) {
-    return this.gestion.fechaPc(await this.pc(h[LLAVE_PC]), id, cuerpo.fecha);
+    return this.panelPc.fechaPc(await this.pc(h[LLAVE_PC]), id, cuerpo.fecha);
   }
 
   /** Cómo va una tarea (para mostrar el avance en NV ACCESS). */
@@ -232,7 +238,7 @@ export class RobotPcController {
     @Headers_() h: Record<string, string | string[] | undefined>,
     @Param('id', idValido) id: string,
   ) {
-    return { tarea: await this.gestion.verTareaPc(await this.pc(h[LLAVE_PC]), id) };
+    return { tarea: await this.panelPc.verTareaPc(await this.pc(h[LLAVE_PC]), id) };
   }
 
   /** Cómo terminó: el resultado y la sesión, o el error. */
@@ -243,6 +249,6 @@ export class RobotPcController {
     @Param('id', idValido) id: string,
     @Body(validar(finTareaPcSchema)) cuerpo: z.output<typeof finTareaPcSchema>,
   ) {
-    return this.gestion.finPc(await this.pc(h[LLAVE_PC]), id, cuerpo);
+    return this.resultados.finPc(await this.pc(h[LLAVE_PC]), id, cuerpo);
   }
 }

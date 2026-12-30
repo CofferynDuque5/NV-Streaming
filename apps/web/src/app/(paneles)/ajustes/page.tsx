@@ -26,6 +26,7 @@ import { leerApi } from '@/lib/api-servidor';
 import { haceCuanto, nombrePais } from '@/lib/formato';
 import { leerResumenRevendedor } from '@/lib/panel-revendedor';
 import { requerirSesion } from '@/lib/sesion';
+import { monedaTienda } from '@/lib/tienda';
 
 export const metadata: Metadata = { title: 'Perfil y seguridad' };
 
@@ -148,7 +149,7 @@ export default async function Ajustes() {
                 correo: sesion.usuario.correo,
                 documento: cliente.documento,
                 pais: cliente.pais,
-                monedaPreferida: cliente.monedaPreferida,
+                moneda: await monedaTienda(),
                 whatsapp: whatsapp?.valor ?? null,
                 aceptaWhatsapp: Boolean(whatsapp?.consentimientoEn),
               }}

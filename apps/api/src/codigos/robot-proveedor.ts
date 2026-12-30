@@ -136,8 +136,6 @@ export class RobotProveedor implements OnModuleDestroy {
   private temporizador: NodeJS.Timeout | null = null;
   /** Un solo pedido a la vez: el panel y la memoria del servidor lo agradecen. */
   private cola: Promise<unknown> = Promise.resolve();
-  /** Trabajos que usan el navegador fuera de la cola (ver usarNavegadorAparte). */
-  private aparte = 0;
   private abriendo: Promise<Browser> | null = null;
 
   async onModuleDestroy() {
@@ -147,11 +145,6 @@ export class RobotProveedor implements OnModuleDestroy {
   private async cerrar() {
     if (this.temporizador) clearTimeout(this.temporizador);
     this.temporizador = null;
-    // Si otro robot lo está usando fuera de la cola, se cierra después.
-    if (this.aparte > 0) {
-      this.programarCierre();
-      return;
-    }
     const n = this.navegador;
     this.navegador = null;
     this.caliente = null;
@@ -161,7 +154,7 @@ export class RobotProveedor implements OnModuleDestroy {
   private abrir(): Promise<Browser> {
     if (this.temporizador) clearTimeout(this.temporizador);
     if (this.navegador?.isConnected()) return Promise.resolve(this.navegador);
-    // Dos pedidos a la vez (uno en la cola y otro aparte) comparten el mismo arranque.
+    // Dos aperturas a la vez comparten el mismo arranque.
     this.abriendo ??= this.lanzar().finally(() => {
       this.abriendo = null;
     });
@@ -201,28 +194,6 @@ export class RobotProveedor implements OnModuleDestroy {
     const r = this.cola.then(fn, fn);
     this.cola = r.catch(() => undefined);
     return r.finally(() => this.programarCierre());
-  }
-
-  /**
-   * El mismo navegador, pero sin hacer fila: para trabajos que pueden quedarse
-   * esperando a una persona (resolver un captcha) sin trancar los códigos del proveedor.
-   */
-  async usarNavegadorAparte<T>(fn: (navegador: Browser) => Promise<T>): Promise<T> {
-    this.aparte++;
-    try {
-      return await fn(await this.abrir());
-    } finally {
-      this.aparte--;
-      this.programarCierre();
-    }
-  }
-
-  /**
-   * El mismo navegador y la misma cola (un trabajo a la vez) para otro robot,
-   * como el que revisa las cuentas de Spotify.
-   */
-  usarNavegador<T>(fn: (navegador: Browser) => Promise<T>): Promise<T> {
-    return this.enCola(async () => fn(await this.abrir()));
   }
 
   /** El contexto caliente si sirve para este pedido; si no, uno nuevo que queda caliente. */

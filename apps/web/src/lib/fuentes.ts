@@ -15,9 +15,9 @@ export const fuenteTexto = localFont({
   src: '../fuentes/dm-sans-latin-400-800.woff2',
   variable: '--fuente-texto',
   weight: '400 800',
-  // "optional": si la fuente no llega a tiempo en la primera visita se usa la del sistema
-  // (con métricas ajustadas) y no se vuelve a pintar el texto. Mejora el LCP en móviles lentos.
-  display: 'optional',
+  // "swap" en las dos: el texto se lee desde el primer momento con la letra del sistema (con
+  // métricas ajustadas, no mueve la página) y cambia a la de la marca en cuanto llega.
+  display: 'swap',
 });
 
 // Títulos en Exo 2 (800), la letra de la marca NV.

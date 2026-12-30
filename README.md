@@ -1,36 +1,60 @@
 # NV Streaming
 
-Plataforma para vender **servicios de streaming autorizados**: panel de administración, panel de revendedor, panel del cliente, cobros por pasarelas oficiales, soporte y un asistente con IA con permisos estrictos. Todo en español.
+Tienda y sistema de gestión para vender **perfiles y cuentas de streaming, recargas de juegos, tarjetas y servicios digitales**: tienda pública, panel del cliente, panel de revendedor, panel del equipo, cobros manuales y en línea, soporte por WhatsApp y un robot que mantiene las cuentas. Todo en español, con software gratuito y de código abierto.
 
-> Esta versión reemplaza por completo a la anterior (ver [auditoría](docs/auditoria/INFORME-AUDITORIA.md)). La versión anterior sigue disponible en el historial de git.
+> Vender perfiles de cuentas de terceros puede chocar con los términos de esas plataformas. La revisión legal está **pendiente** (`REVISION_LEGAL_PENDIENTE = true` en `packages/shared/src/politicas.ts`) y la página de políticas lo dice.
 
-## Estado
+## Qué hace hoy
 
-| Fase                            | Contenido                                                                                                                                                | Estado |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| 0. Cimientos                    | Monorepo, base de datos y migraciones, acceso completo con 2FA, roles y permisos, auditoría inalterable, sistema de diseño NV, CI con metas de velocidad | ✅     |
-| 1. MVP operativo                | Clientes, planes y catálogo, suscripciones, cobros manuales con conciliación, soporte                                                                    | ✅     |
-| 2. Revendedores y editor visual | Saldo prepagado, precios mayoristas por nivel, editor de páginas por bloques                                                                             | ✅     |
-| 3. Automatizaciones             | Trabajador con cola en PostgreSQL, recordatorios, avisos, escalados y tasa del bolívar                                                                   | ✅     |
-| 4. Pagos en línea               | PayPal y Mercado Pago, cobro automático con autorización expresa, devoluciones                                                                           | ✅     |
-| 5. Asistente de IA              | Consultas con los permisos de quien pregunta, acciones con confirmación y auditoría                                                                      | ✅     |
-| 6. Proveedores y producción     | Entregas por proveedor (manual, códigos, webhook firmado), Docker, HTTPS, respaldos, monitoreo y guía de instalación                                     | ✅     |
+| Módulo                         | Dónde                                                  | Qué hace                                                                                                                                                                                                 |
+| ------------------------------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Tienda**                     | `/`, `/planes`                                         | Catálogo con precios en varias monedas, carrito, combos, cupones y portada editable por bloques (`/editor`)                                                                                              |
+| **Entrega de perfiles**        | `/cuenta/accesos`, `/admin/cuentas/entrega-web`        | Al confirmarse el pago asigna un perfil libre de una cuenta vigente y entrega **correo, contraseña, perfil y PIN**. Se guardan cifrados y solo se muestran al dueño, con límite de consultas y auditoría |
+| **Activación en tu correo**    | Planes de tipo «activación»                            | El servicio se activa en la cuenta del propio cliente. Son los únicos planes que piden el correo y, si hace falta, la contraseña de esa cuenta; se escriben al comprar y se guardan cifrados             |
+| **Recargas de juegos**         | Categoría «juegos» de la tienda, `/admin/entregas`     | Venta única con el ID del jugador (y servidor si aplica). El equipo la completa en Entregas                                                                                                              |
+| **Tarjetas y códigos**         | `/admin/inventario`                                    | Lotes cifrados; cada venta toma un código distinto y avisa cuando quedan pocos                                                                                                                           |
+| **Combos y cupones**           | `/admin/catalogo`, `/admin/cupones`                    | Combo de precio fijo que se aplica solo si todos sus planes están en el carrito; cupones con límites                                                                                                     |
+| **Gestor de cuentas**          | `/admin/plataformas`, `/admin/cuentas`                 | Inventario por plataforma, cupos, clientes, PIN, cortar, mover, reponer caídas, cuentas por pagar, papelera e importación del Gestor anterior                                                            |
+| **Códigos por correo**         | `/admin/codigos`                                       | Lee por IMAP los códigos de inicio de sesión y los muestra al equipo y al cliente dueño del perfil                                                                                                       |
+| **Gestión automática (robot)** | `/admin/automatizaciones/gestion_automatica`           | Cola de tareas (revisar, cambiar contraseña, PIN, perfiles, dispositivos) que hace **NV ACCESS** en una PC vinculada. El servidor nunca entra a las plataformas. [Contrato](docs/CONTRATO-NV-ACCESS.md)  |
+| **Revendedores**               | `/revendedor`, `/admin/revendedores`                   | Precio mayorista por nivel, saldo prepagado, ventas, renovaciones y accesos de sus clientes                                                                                                              |
+| **Cobros**                     | `/admin/cobros`, `/cuenta/facturas`                    | Facturas, comprobantes con conciliación, billetera del cliente, devoluciones                                                                                                                             |
+| **Pagos en línea**             | `/admin/pagos-en-linea`                                | PayPal y Mercado Pago por API; **Binance Pay** y **PayPal personal** confirmados con el correo firmado que envía cada servicio                                                                           |
+| **Caja y balance**             | `/admin/caja`, `/admin/balance`                        | Cierre diario por moneda; ingresos frente a lo pagado a proveedores                                                                                                                                      |
+| **Soporte y WhatsApp**         | `/admin/soporte`                                       | Tickets y bandeja de WhatsApp con el número de la empresa vinculado por **código QR** o por la Cloud API de Meta                                                                                         |
+| **Automatizaciones**           | `/admin/automatizaciones`                              | Recordatorios, facturas de renovación, avisos, tasa del bolívar y alertas al equipo                                                                                                                      |
+| **Asistente de IA**            | `/admin/asistente`                                     | Consultas con los permisos de quien pregunta y acciones con confirmación. Desactivado por defecto                                                                                                        |
+| **Equipo y control**           | `/admin/equipo`, `/admin/auditoria`, `/admin/licencia` | Roles y permisos, auditoría inalterable y licencia para instalar el sistema en otro negocio                                                                                                              |
 
-Detalle en la [propuesta de arquitectura](docs/arquitectura/PROPUESTA-ARQUITECTURA.md).
+**Todavía sin comprobar con dinero real:** PayPal y Mercado Pago por API están completos y probados contra servidores simulados; falta un pago, un aviso y una devolución con credenciales reales.
+
+## Documentación
+
+| Documento                                                                | Para qué                                                      |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| [CLAUDE.md](CLAUDE.md)                                                   | Arquitectura, convenciones y reglas para cambiar el código    |
+| [SECURITY.md](SECURITY.md)                                               | Avisar de una vulnerabilidad y manejar secretos               |
+| [docs/INSTALACION.md](docs/INSTALACION.md)                               | Poner el sistema en producción                                |
+| [docs/OPERACION.md](docs/OPERACION.md)                                   | Rutina diaria, semanal y mensual                              |
+| [docs/FALLBACK-MANUAL.md](docs/FALLBACK-MANUAL.md)                       | Qué hacer a mano si falla una plataforma, el robot o WhatsApp |
+| [docs/CONTRATO-NV-ACCESS.md](docs/CONTRATO-NV-ACCESS.md)                 | API que usa el programa NV ACCESS                             |
+| [docs/MIGRACION-GESTOR.md](docs/MIGRACION-GESTOR.md)                     | Traer los datos del Gestor anterior                           |
+| [docs/MIGRAR-A-SUPABASE.md](docs/MIGRAR-A-SUPABASE.md)                   | Cambiar la base de datos a Supabase                           |
+| [Propuesta de arquitectura](docs/arquitectura/PROPUESTA-ARQUITECTURA.md) | Diseño inicial (histórico)                                    |
+| [Auditoría de la versión anterior](docs/auditoria/INFORME-AUDITORIA.md)  | Por qué se rehízo (histórico)                                 |
 
 ## Estructura
 
 ```
 apps/
-  api/        API REST (NestJS + Fastify). Documentación OpenAPI en /api/docs
-  web/        Web (Next.js): sitio público, acceso y paneles por rol
+  api/        API REST y trabajador (NestJS + Fastify). OpenAPI en /api/docs
+  web/        Web (Next.js): tienda, acceso y paneles por rol
 packages/
   db/         Esquema de PostgreSQL (Prisma), migraciones y datos de demostración
   shared/     Roles, permisos, validaciones y tipos compartidos por la API y la web
-docs/         Auditoría de la versión anterior y arquitectura
+infra/        Instalación, actualización, copias, cifrado, Caddy y prueba de carga
+docs/         Guías y documentos históricos
 ```
-
-Todo el stack es gratuito y de código abierto: Node.js, PostgreSQL, NestJS, Next.js, Prisma, Tailwind, Playwright y Lighthouse CI.
 
 ## Puesta en marcha local
 
@@ -75,7 +99,7 @@ cd ~/nv-streaming && bash infra/instalar.sh
 ```
 
 - `docker-compose.prod.yml`: PostgreSQL (sin exponer), migraciones, API, trabajador, web, Caddy (80/443), Uptime Kuma (solo por túnel SSH), copias de seguridad y Ollama opcional (perfil `ia`). Imágenes en `apps/api/Dockerfile` (API y trabajador, destino `migrar` para Prisma) y `apps/web/Dockerfile` (Next.js autónomo), para amd64 y arm64.
-- `infra/`: `instalar.sh`, `actualizar.sh`, `estado.sh`, `respaldar.sh`, `restaurar.sh`, `crear-admin.sh` (primera cuenta de administración con enlace de invitación y 2FA obligatorio; nunca datos de demostración), la configuración de Caddy y la prueba de carga con k6.
+- `infra/`: `instalar.sh`, `actualizar.sh`, `estado.sh`, `respaldar.sh`, `restaurar.sh`, `rotar-clave.sh` (cambia la clave de cifrado), `crear-admin.sh` (primera cuenta de administración con enlace de invitación y 2FA obligatorio; nunca datos de demostración), la configuración de Caddy y la prueba de carga con k6.
 - Las claves se generan en el servidor (`.env.produccion`, fuera de git).
 
 ## Automatizaciones y trabajador
@@ -93,13 +117,22 @@ pnpm start:trabajador       # node apps/api/dist/trabajador.js (en desarrollo lo
 - El trabajador también **pasa los vencimientos** cada `VENCIMIENTOS_CADA_MINUTOS`. Si no puedes ejecutarlo, `VENCIMIENTOS_EN_API=true` deja que la API lo haga (los avisos esperarán en cola).
 - El panel muestra si el trabajador está en marcha (latido cada 30 s en `latidos_trabajador`). Se detiene limpio con `SIGTERM`.
 
-**WhatsApp** (`WHATSAPP_PROVEEDOR=cloud_api`): usa la WhatsApp Cloud API oficial de Meta. Meta exige **plantillas aprobadas** para los mensajes que inicia la empresa; los nombres y parámetros están en `apps/api/src/avisos/whatsapp.ts`. En producción la API no arranca con `cloud_api` sin `WHATSAPP_TOKEN` y `WHATSAPP_TELEFONO_ID`.
+**WhatsApp por QR (gratis)**: en **Soporte → WhatsApp** se vincula el número de la empresa escaneando un código, como en WhatsApp Web. Sirve para **leer y responder** en la bandeja; los avisos automáticos no salen por ahí. La sesión se guarda cifrada y solo un proceso puede llevarla (`WHATSAPP_QR_EN_ESTE_PROCESO`). No es un canal oficial de Meta: el número puede desvincularse o ser bloqueado ([qué hacer](docs/FALLBACK-MANUAL.md#4-whatsapp-por-qr-desconectado)).
+
+**WhatsApp oficial** (`WHATSAPP_PROVEEDOR=cloud_api`): envía los avisos automáticos y usa la WhatsApp Cloud API oficial de Meta. Meta exige **plantillas aprobadas** para los mensajes que inicia la empresa; los nombres y parámetros están en `apps/api/src/avisos/whatsapp.ts`. En producción la API no arranca con `cloud_api` sin `WHATSAPP_TOKEN` y `WHATSAPP_TELEFONO_ID`.
 
 **Tasa automática**: lee el dólar de la página oficial del BCV (`TASA_BCV_URL`) o de un JSON propio (`TASA_JSON_URL` + `TASA_JSON_CAMPO`), siempre por https, con tiempo y tamaño máximos y sin seguir redirecciones a otro sitio. Si el valor cambia más del porcentaje configurado respecto de la tasa vigente, no se aplica y se avisa a administración. Viene desactivada: actívala en el panel tras probar la fuente con el botón «Probar».
 
 ## Pagos en línea
 
 Los clientes pagan sus facturas en la pasarela oficial (NV Streaming nunca ve datos de tarjeta). Las credenciales van solo en el entorno del servidor; el estado de cada pasarela y la **URL de avisos (webhook)** que hay que registrar se ven en `/admin/pagos-en-linea`. Los bolívares (VES) siguen con pago manual.
+
+### Binance Pay y PayPal personal (sin API)
+
+Ninguno de los dos ofrece una API gratuita para cobros entre personas, así que NV los confirma con el **correo de «pago recibido»** que envían. En `/admin/pagos-en-linea` se configura el buzón IMAP donde llegan (la contraseña se guarda cifrada).
+
+- Solo cuenta un correo con **firma DKIM válida** de Binance o de PayPal. Se empareja con lo que declaró el cliente: usuario y monto en Binance; referencia en la nota o nombre y monto exacto en PayPal.
+- Solo streaming, música, IA y software se entregan solos. Con juegos, nube u otra cosa en la factura, o si el emparejamiento es dudoso, el pago queda **en revisión** para el equipo.
 
 ### PayPal
 
@@ -137,13 +170,17 @@ Detalles:
 
 ## Asistente de IA
 
-Asistente para el equipo (administración, operación y ventas) en `/admin/asistente`. **Viene desactivado**: una persona con rol de administración lo activa, elige el motor y fija los límites en **/admin/asistente** (configuración). Hay dos motores reales y uno de pruebas:
+Asistente para el equipo (administración, operación y ventas) en `/admin/asistente`. **Viene desactivado**: una persona con rol de administración lo activa, elige el motor y fija los límites en **/admin/asistente** (configuración). Hay cuatro motores reales y uno de pruebas:
 
-| Motor                  | Costo                       | Dónde corren los datos                                               |
-| ---------------------- | --------------------------- | -------------------------------------------------------------------- |
-| **Local (Ollama)**     | Gratis                      | En tu servidor: nada sale de la máquina                              |
-| **Claude (Anthropic)** | Por token, con tope mensual | En la API de Anthropic                                               |
-| Pruebas (sandbox)      | —                           | Respuestas fijas; solo desarrollo y pruebas, prohibido en producción |
+| Motor                  | Costo                       | Dónde corren los datos                                                                       |
+| ---------------------- | --------------------------- | -------------------------------------------------------------------------------------------- |
+| **Local (Ollama)**     | Gratis                      | En tu servidor: nada sale de la máquina                                                      |
+| **Gemini (Google)**    | Plan gratuito con límites   | En Google. En el plan gratuito **Google puede usar los mensajes para mejorar sus productos** |
+| **Groq**               | Plan gratuito con límites   | En Groq                                                                                      |
+| **Claude (Anthropic)** | Por token, con tope mensual | En la API de Anthropic                                                                       |
+| Pruebas (sandbox)      | —                           | Respuestas fijas; solo desarrollo y pruebas, prohibido en producción                         |
+
+Gemini se activa con `GEMINI_API_KEY` ([Google AI Studio](https://aistudio.google.com/apikey)) y Groq con `GROQ_API_KEY` ([consola de Groq](https://console.groq.com/keys)); el modelo se cambia con `GEMINI_MODELO` y `GROQ_MODELO`.
 
 ### Qué puede hacer y qué no
 
@@ -174,13 +211,16 @@ La VM Ampere A1 del nivel Always Free (hasta 4 OCPU y 24 GB de RAM) alcanza para
 
 ## Entregas y proveedores
 
-NV solo vende **servicios autorizados**: su servicio propio con licencia y la reventa como **distribuidor oficial**. **NV nunca entrega usuarios ni contraseñas de cuentas de terceros, ni cuentas compartidas**: lo que recibe el cliente es un código de canje, una tarjeta o un enlace de activación oficial, o los pasos para activar su propia cuenta. La API rechaza cualquier texto que parezca una credencial (al completar a mano, al subir códigos, en las instrucciones y en las respuestas de los proveedores).
+Hay dos caminos, según el plan:
+
+1. **Perfiles y cuentas del Gestor.** Si el servicio tiene cuentas en **Plataformas**, el stock de la tienda son sus perfiles libres en cuentas activas y sin vencer. Al confirmarse el pago se asigna uno y el cliente ve en **Mis accesos** el correo, la contraseña, el perfil y el PIN. Sin stock, la tienda ofrece «Pedir por WhatsApp».
+2. **Entregas por proveedor.** Todo lo demás (recargas de juegos, tarjetas, activaciones, servicio propio o distribuidores con API) crea una **entrega** con uno de los adaptadores de abajo. Por este camino **no pasan contraseñas**: la API rechaza cualquier texto que parezca una credencial (al completar a mano, al subir códigos, en las instrucciones y en las respuestas de los proveedores).
 
 Cuando se confirma el pago de un alta o de una renovación, o un revendedor compra una activación, se crea una **entrega** en la misma transacción (una por pago, sin duplicados) y el trabajador la procesa con el **adaptador** de su proveedor. Se elige en **Catálogo → proveedor → Entrega** (`/admin/catalogo/proveedores/<id>`):
 
 | Adaptador                 | Para qué                                              | Cómo funciona                                                                                                                                                                                                                                                                                                                                                           |
 | ------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Manual**                | Servicio propio o acuerdos sin integración            | La entrega queda pendiente y se avisa al equipo con `entregas.gestionar`. Alguien la completa en `/admin/entregas` con los pasos para activar y, si hace falta, un enlace oficial (https) o un código.                                                                                                                                                                  |
+| **Manual**                | Recargas de juegos, activaciones, servicio propio     | La entrega queda pendiente y se avisa al equipo con `entregas.gestionar`. Alguien la completa en `/admin/entregas` con los pasos para activar y, si hace falta, un enlace oficial (https) o un código.                                                                                                                                                                  |
 | **Códigos de inventario** | Tarjetas o códigos de canje comprados al distribuidor | Se suben lotes por plan en `/admin/inventario` (pegados o en .txt/.csv). Cada código se guarda **cifrado** (AES-256-GCM) con una huella para descartar repetidos, y nunca se vuelve a mostrar al equipo. Cada entrega toma uno con `FOR UPDATE SKIP LOCKED` (nunca el mismo dos veces). Sin existencias, la entrega espera y se reintenta al subir un lote o cada hora. |
 | **Webhook firmado**       | Plataforma propia o API de un distribuidor oficial    | NV llama a la URL del proveedor con el contrato de abajo; lo que responda (código, enlace, instrucciones) se guarda cifrado para el cliente.                                                                                                                                                                                                                            |
 
@@ -262,7 +302,7 @@ Los datos de demostración incluyen **NV Originals** (servicio propio, entrega m
 ## Pruebas
 
 ```bash
-pnpm lint && pnpm typecheck
+pnpm format:check && pnpm lint && pnpm typecheck
 pnpm test                 # unitarias
 pnpm test:integration     # API contra PostgreSQL real (usa DATABASE_URL_PRUEBAS y la vacía)
 pnpm test:e2e             # navegador con cada rol (usa DATABASE_URL_E2E o DATABASE_URL_PRUEBAS)
@@ -271,16 +311,21 @@ pnpm --filter @nv/web lighthouse   # velocidad en móvil; requiere la web en :31
 
 Las pruebas nunca usan la base de desarrollo: se niegan a arrancar si `DATABASE_URL_PRUEBAS` es igual a `DATABASE_URL`, y el vaciado previo a las e2e solo actúa sobre bases que terminan en `_test` o `_e2e`. Para las e2e locales con un Chromium ya instalado: `NAVEGADOR_E2E=/ruta/al/chromium pnpm test:e2e`.
 
-La CI (GitHub Actions) ejecuta todo lo anterior en cada PR y exige en móvil: rendimiento ≥ 90, accesibilidad ≥ 95, LCP ≤ 3 s, CLS ≤ 0,1 y TBT ≤ 300 ms.
+La CI (GitHub Actions) ejecuta todo lo anterior en cada PR, además de `pnpm audit --prod`, OSV-Scanner, Gitleaks y la prueba de humo de las imágenes Docker, y exige en móvil: rendimiento ≥ 90, accesibilidad ≥ 95, LCP ≤ 3 s, CLS ≤ 0,1 y TBT ≤ 300 ms.
 
 ## Seguridad (resumen)
 
+Cómo avisar de un problema y cómo se manejan los secretos: [SECURITY.md](SECURITY.md).
+
 - **Contraseñas** con Argon2id; mensajes que no revelan si un correo existe; límites de intentos guardados en PostgreSQL.
-- **Sesiones** en base de datos con cookie `httpOnly` + `SameSite=Lax` (prefijo `__Host-` con HTTPS). Solo se guarda el hash del token; caducan por tiempo total e inactividad y se pueden cerrar a distancia.
+- **Sesiones** en base de datos con cookie `httpOnly` + `SameSite=Lax` (prefijo `__Host-` con HTTPS). Solo se guarda el hash del token; caducan tras 7 días sin uso (`SESION_INACTIVIDAD_MINUTOS`, se renueva con cada uso) o a los 30 días de entrar (`SESION_DURACION_HORAS`), y se pueden cerrar a distancia.
 - **Verificación en dos pasos** obligatoria para administración, operación, ventas y revendedores. Secreto cifrado con AES-256-GCM, códigos no reutilizables y 10 códigos de respaldo de un solo uso. La sesión cambia de token al completar el segundo factor.
 - **Permisos** comprobados en la API en cada petición con el rol actual de la base de datos. Nadie puede cambiar su propio rol ni dejar el sistema sin administradores.
 - **CSRF**: toda escritura exige la cabecera `Origin` de la web.
 - **Auditoría** de cada acción sensible (quién, qué, antes/después, IP e id de petición). Un disparador de PostgreSQL impide modificarla o borrarla.
+- **Datos sensibles** (contraseñas y PIN de cuentas, datos de activación, buzones, tokens) cifrados con AES-256-GCM. `CLAVE_CIFRADO` se cambia con `bash infra/rotar-clave.sh` ([guía](docs/OPERACION.md#cambiar-la-clave-de-cifrado)).
+- **Política de contenido (CSP)** con nonce por petición: sin scripts en línea.
+- **Errores** en Sentry o GlitchTip solo si defines `SENTRY_DSN`, sin datos personales.
 - La API **no arranca en producción** con valores de ejemplo (clave, base de datos, correo sandbox, HTTP).
 
 ## API

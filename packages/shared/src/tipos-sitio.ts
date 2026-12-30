@@ -51,6 +51,9 @@ export interface PaginaPublicada {
   publicadaEn: string;
 }
 
+/** Página publicada, solo su dirección y fecha (mapa del sitio). */
+export type RutaPublicada = Pick<PaginaPublicada, 'ruta' | 'publicadaEn'>;
+
 export interface MedioSitio {
   id: string;
   /** Dirección pública de la imagen (mismo origen que la web). */

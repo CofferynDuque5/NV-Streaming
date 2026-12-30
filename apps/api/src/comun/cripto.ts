@@ -23,6 +23,13 @@ export function codigoRespaldo(): string {
   return texto;
 }
 
+/** Clave activa y claves anteriores, tal como llegan de la configuración. */
+export interface ClavesCifrado {
+  CLAVE_CIFRADO: string;
+  CLAVE_CIFRADO_ID: string;
+  CLAVES_CIFRADO_ANTERIORES: Record<string, string>;
+}
+
 /**
  * Cifrado simétrico AES-256-GCM con identificador de clave para poder rotarla.
  * Formato: `v1.<idClave>.<iv>.<tag>.<cifrado>` (base64url).
@@ -39,16 +46,41 @@ export class Cifrador {
     this.claves = new Map([...Object.entries(anteriores), [idClaveActiva, claveActiva]]);
   }
 
+  /** Cifrador con la clave activa y las anteriores (que solo sirven para leer). */
+  static desdeEntorno(e: ClavesCifrado): Cifrador {
+    return new Cifrador(
+      Buffer.from(e.CLAVE_CIFRADO, 'base64'),
+      e.CLAVE_CIFRADO_ID,
+      Object.fromEntries(
+        Object.entries(e.CLAVES_CIFRADO_ANTERIORES).map(([id, clave]) => [
+          id,
+          Buffer.from(clave, 'base64'),
+        ]),
+      ),
+    );
+  }
+
+  /** ¿El valor ya está cifrado con la clave activa? */
+  esActual(valor: string): boolean {
+    return valor.startsWith(`v1.${this.idClaveActiva}.`);
+  }
+
+  /** Vuelve a cifrar con la clave activa un valor de una clave anterior. */
+  recifrar(valor: string, contexto: string): string {
+    return this.esActual(valor) ? valor : this.cifrar(this.descifrar(valor, contexto), contexto);
+  }
+
   /**
    * Huella HMAC-SHA256 (hex) de un valor, con una clave derivada de la clave
    * activa y del contexto. Sirve para buscar o rechazar repetidos (p. ej. los
    * códigos de inventario) sin descifrar nada. Si se rota la clave activa, las
-   * huellas viejas dejan de coincidir: hay que recalcularlas.
+   * huellas viejas dejan de coincidir: las recalcula `dist/rotar-cifrado.js`,
+   * que para reconocerlas pide la huella con la clave con la que se hicieron.
    */
-  huella(valor: string, contexto: string): string {
-    const clave = createHmac('sha256', this.claves.get(this.idClaveActiva)!)
-      .update(`nv:huella:${contexto}`, 'utf8')
-      .digest();
+  huella(valor: string, contexto: string, idClave = this.idClaveActiva): string {
+    const base = this.claves.get(idClave);
+    if (!base) throw new Error(`Clave de cifrado desconocida: ${idClave}`);
+    const clave = createHmac('sha256', base).update(`nv:huella:${contexto}`, 'utf8').digest();
     return createHmac('sha256', clave).update(valor, 'utf8').digest('hex');
   }
 

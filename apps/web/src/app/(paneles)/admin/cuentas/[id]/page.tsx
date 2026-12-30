@@ -17,7 +17,7 @@ import {
   PasarAIndividuales,
   VerCredenciales,
 } from '@/componentes/admin/cuentas';
-import { AvisarDatos } from '@/componentes/admin/cuentas-gestor';
+import { AvisarDatos } from '@/componentes/admin/gestor/avisar-datos';
 import { AnularPagoCuenta, RegistrarPagoCuenta } from '@/componentes/admin/pagos-cuenta';
 import { Volver } from '@/componentes/admin/piezas-crm';
 import { Alerta } from '@/componentes/ui/alerta';

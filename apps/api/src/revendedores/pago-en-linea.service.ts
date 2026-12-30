@@ -12,6 +12,7 @@ import type { ArchivoRecibido } from '../almacen/almacen.service.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { ClientesService } from '../clientes/clientes.service.js';
 import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
+import { Cifrador } from '../comun/cripto.js';
 import { ErrorApp, Errores } from '../comun/errores.js';
 import { PRISMA } from '../comun/tokens.js';
 import { D, redondear } from '../dinero/dinero.js';
@@ -74,6 +75,7 @@ export class PagoEnLineaRevendedorService {
     @Inject(CorreosPaypalService) private readonly paypal: CorreosPaypalService,
     @Inject(ComprobantesPaypalService) private readonly capturas: ComprobantesPaypalService,
     @Inject(ComprasService) private readonly compras: ComprasService,
+    @Inject(Cifrador) private readonly cifrador: Cifrador,
   ) {}
 
   /** Métodos en línea activos (Binance Pay, PayPal…). Bolívares siempre a mano. */
@@ -123,7 +125,7 @@ export class PagoEnLineaRevendedorService {
         });
       }
       const encontrados = new Map(
-        (await serviciosRenovables(tx, r, e.suscripcionIds)).map((x) => [
+        (await serviciosRenovables(tx, r, this.cifrador, e.suscripcionIds)).map((x) => [
           x.suscripcion.id,
           x.servicio,
         ]),

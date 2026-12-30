@@ -27,11 +27,15 @@ async function tituloBajoCabecera(page: Page, id: string) {
       }, id),
     )
     .toBeGreaterThanOrEqual(0);
-  const distancia = await page.evaluate((id) => {
-    const cab = document.querySelector('[data-cabecera-tienda]')!.getBoundingClientRect();
-    return document.querySelector(`#${id} h2`)!.getBoundingClientRect().top - cab.bottom;
-  }, id);
-  expect(distancia).toBeLessThan(140);
+  // Con espera: antes de que el salto termine, el título todavía está muy abajo.
+  await expect
+    .poll(() =>
+      page.evaluate((id) => {
+        const cab = document.querySelector('[data-cabecera-tienda]')!.getBoundingClientRect();
+        return document.querySelector(`#${id} h2`)!.getBoundingClientRect().top - cab.bottom;
+      }, id),
+    )
+    .toBeLessThan(140);
 }
 
 test('políticas: versión, resumen, siete secciones, plazos reales y datos por definir', async ({
@@ -52,7 +56,7 @@ test('políticas: versión, resumen, siete secciones, plazos reales y datos por 
   const main = page.getByRole('main');
   await expect(main.getByRole('heading', { level: 1 })).toHaveText('Políticas y términos');
   await expect(main.getByText(`Versión ${POLITICAS.version} · vigente desde`)).toBeVisible();
-  await expect(main.getByText('26 de octubre de 2026')).toBeVisible();
+  await expect(main.getByText('30 de diciembre de 2026')).toBeVisible();
   const borrador = main.getByRole('note');
   await expect(borrador).toContainText(
     'Borrador: este texto debe revisarlo un abogado antes de publicarlo.',
@@ -93,9 +97,14 @@ test('políticas: versión, resumen, siete secciones, plazos reales y datos por 
   );
   const cookies = main.locator('#cookies code');
   // Sin HTTPS (pruebas) la API usa la cookie sin el prefijo __Host-.
-  await expect(cookies).toHaveText(['nv_sesion', 'nv_moneda', 'nv_aviso_tasa', 'nv-carrito']);
+  await expect(cookies).toHaveText([
+    'nv_sesion',
+    'nv_moneda_elegida',
+    'nv_aviso_tasa',
+    'nv-carrito',
+  ]);
   await expect(main.locator('#cookies')).toContainText(
-    'Hasta 12 horas; se cierra tras 2 horas sin actividad',
+    'Hasta 30 días; se cierra tras 7 días sin actividad',
   );
   await expect(main.locator('#privacidad')).toContainText('imagen o PDF de hasta 5 MB');
   await expect(main.locator('#reembolsos')).toContainText(

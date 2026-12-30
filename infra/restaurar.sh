@@ -19,7 +19,15 @@ requiere_entorno
 
 orden="${1:-}"
 case "$orden" in
-  listar | probar | descargar | entorno)
+  descargar)
+    # Las copias cifradas con age piden la clave privada; va por la entrada estándar.
+    identidad=""
+    if [[ -n "$(valor RESPALDO_AGE_DESTINATARIO)" ]]; then
+      identidad="$(preguntar_secreto "Clave privada de age (AGE-SECRET-KEY-…; vacía si la copia es anterior a age)")"
+    fi
+    dc exec -T respaldos restaurar "$@" <<<"$identidad"
+    ;;
+  listar | probar | entorno)
     dc exec -T respaldos restaurar "$@"
     ;;
   real)

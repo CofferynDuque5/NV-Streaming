@@ -7,6 +7,10 @@ import {
   aMensajesAnthropic,
   ProveedorAnthropic,
 } from '../../src/asistente/proveedores/anthropic.proveedor.js';
+import {
+  ProveedorGemini,
+  ProveedorGroq,
+} from '../../src/asistente/proveedores/compatible-openai.proveedor.js';
 import { ProveedorOllama } from '../../src/asistente/proveedores/ollama.proveedor.js';
 import { type EntradaModelo, ErrorProveedorIa } from '../../src/asistente/proveedores/proveedor.js';
 import { ProveedorSandboxIa } from '../../src/asistente/proveedores/sandbox.proveedor.js';
@@ -263,6 +267,133 @@ describe('motor local (Ollama)', () => {
     expect((await ollama.comprobar()).motivo).toMatch(/ollama pull qwen2.5:7b-instruct/);
     const caido = new ProveedorOllama(entorno({ OLLAMA_URL: 'http://127.0.0.1:9' }));
     expect((await caido.comprobar()).ok).toBe(false);
+  });
+});
+
+describe('Gemini y Groq (API compatible con OpenAI)', () => {
+  const variables = {
+    GEMINI_API_KEY: CLAVE,
+    GEMINI_MODELO: 'gemini-prueba',
+    GROQ_API_KEY: CLAVE,
+    GROQ_MODELO: 'abierto/prueba',
+  };
+  const conBase = () => entorno({ ...variables, GEMINI_API_URL: base, GROQ_API_URL: base });
+
+  it('sin clave no se ofrecen; con clave, sí', () => {
+    expect(new ProveedorGemini(entorno()).disponible().motivo).toMatch(/GEMINI_API_KEY/);
+    expect(new ProveedorGroq(entorno()).disponible().motivo).toMatch(/GROQ_API_KEY/);
+    expect(new ProveedorGemini(entorno(variables)).disponible().ok).toBe(true);
+    expect(new ProveedorGroq(entorno(variables)).disponible().ok).toBe(true);
+  });
+
+  it('ida y vuelta con herramientas: devuelve a Gemini la firma de cada llamada', async () => {
+    const gemini = new ProveedorGemini(conBase());
+    const firma = { google: { thought_signature: 'firma-opaca' } };
+    falso.respuestas.push({
+      estado: 200,
+      cuerpo: {
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [
+                {
+                  id: 'call_1',
+                  type: 'function',
+                  function: { name: 'tickets_abiertos', arguments: '{"soloMios":false}' },
+                  extra_content: firma,
+                },
+              ],
+            },
+          },
+        ],
+        usage: { prompt_tokens: 700, completion_tokens: 20 },
+      },
+    });
+    const r = await gemini.responder(entrada);
+    expect(r).toEqual({
+      texto: '',
+      llamadas: [
+        { id: 'call_1', nombre: 'tickets_abiertos', argumentos: { soloMios: false }, firma },
+      ],
+      tokensEntrada: 700,
+      tokensSalida: 20,
+      detenido: 'herramientas',
+    });
+    const p = falso.peticiones[0]!;
+    expect(p.ruta).toBe('/chat/completions');
+    expect(p.cabeceras.authorization).toBe(`Bearer ${CLAVE}`);
+    expect(p.cuerpo).toMatchObject({
+      model: 'gemini-prueba',
+      tools: [{ type: 'function', function: { name: 'tickets_abiertos' } }],
+    });
+    expect(p.cuerpo.messages[0]).toEqual({ role: 'system', content: 'Instrucciones de prueba' });
+
+    falso.respuestas.push({
+      estado: 200,
+      cuerpo: { choices: [{ finish_reason: 'stop', message: { content: ' No hay tickets. ' } }] },
+    });
+    const r2 = await gemini.responder({
+      ...entrada,
+      mensajes: [
+        ...entrada.mensajes,
+        { rol: 'asistente', texto: r.texto, llamadas: r.llamadas },
+        {
+          rol: 'herramienta',
+          resultados: [
+            { id: 'call_1', nombre: 'tickets_abiertos', contenido: '{"total":0}', error: false },
+          ],
+        },
+      ],
+    });
+    expect(r2).toMatchObject({ texto: 'No hay tickets.', detenido: 'fin' });
+    expect(falso.peticiones[1]!.cuerpo.messages.slice(-2)).toEqual([
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          {
+            id: 'call_1',
+            type: 'function',
+            function: { name: 'tickets_abiertos', arguments: '{"soloMios":false}' },
+            extra_content: firma,
+          },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'call_1', content: '{"total":0}' },
+    ]);
+  });
+
+  it('Groq usa su propio límite de tokens y avisa cuando se corta', async () => {
+    falso.respuestas.push({
+      estado: 200,
+      cuerpo: { choices: [{ finish_reason: 'length', message: { content: 'Corto' } }] },
+    });
+    const r = await new ProveedorGroq(conBase()).responder(entrada);
+    expect(r).toMatchObject({ texto: 'Corto', detenido: 'limite' });
+    expect(falso.peticiones[0]!.cuerpo).toMatchObject({ max_completion_tokens: 1024 });
+  });
+
+  it('errores en español y sin secretos ni el cuerpo de la respuesta', async () => {
+    const groq = new ProveedorGroq(conBase());
+    const casos: [number, RegExp][] = [
+      [401, /rechazó la clave \(401\)/],
+      [404, /no reconoce el modelo/],
+      [429, /límite del plan gratuito/],
+      [503, /no pudo responder \(503: tipo_x\)/],
+      [400, /rechazó la petición \(400: tipo_x\)/],
+    ];
+    for (const [estado, patron] of casos) {
+      const cuerpo = { error: { type: 'tipo_x', message: `detalle con ${CLAVE}` } };
+      falso.respuestas.push({ estado, cuerpo: estado === 400 ? [cuerpo] : cuerpo });
+      const e = await capturarError(groq.responder(entrada));
+      expect(e).toBeInstanceOf(ErrorProveedorIa);
+      expect(e.message).toMatch(patron);
+      expect(e.message).not.toContain(CLAVE);
+      expect(e.message).not.toContain('detalle');
+    }
   });
 });
 

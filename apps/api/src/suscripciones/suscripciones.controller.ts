@@ -34,6 +34,8 @@ import { DocConsulta, DocCuerpo } from '../comun/documentacion.js';
 import { validar } from '../comun/zod.pipe.js';
 import { RenovacionPagadaService } from './renovacion-pagada.service.js';
 import { SuscripcionesService } from './suscripciones.service.js';
+import { ContratacionService } from './contratacion.service.js';
+import { CortesService } from './cortes.service.js';
 
 const idValido = validar(uuidSchema);
 const SIN_CACHE = 'private, no-store, max-age=0';
@@ -43,6 +45,8 @@ const SIN_CACHE = 'private, no-store, max-age=0';
 export class SuscripcionesController {
   constructor(
     @Inject(SuscripcionesService) private readonly suscripciones: SuscripcionesService,
+    @Inject(ContratacionService) private readonly contratacion: ContratacionService,
+    @Inject(CortesService) private readonly cortes: CortesService,
     @Inject(RenovacionPagadaService) private readonly renovacionPagada: RenovacionPagadaService,
   ) {}
 
@@ -64,7 +68,7 @@ export class SuscripcionesController {
     @Body(validar(crearSuscripcionSchema)) cuerpo: z.output<typeof crearSuscripcionSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.suscripciones.crear(auth, cuerpo, cliente);
+    return this.contratacion.crear(auth, cuerpo, cliente);
   }
 
   @Post('cotizar')
@@ -75,20 +79,20 @@ export class SuscripcionesController {
     @Auth() auth: ContextoAuth,
     @Body(validar(crearSuscripcionSchema)) cuerpo: z.output<typeof crearSuscripcionSchema>,
   ) {
-    return this.suscripciones.cotizar(auth, cuerpo);
+    return this.contratacion.cotizar(auth, cuerpo);
   }
 
   @Get('vencimientos')
   @RequierePermiso('suscripciones.ver')
   vencimientos(@Auth() auth: ContextoAuth) {
-    return this.suscripciones.vencimientos(auth);
+    return this.cortes.vencimientos(auth);
   }
 
   /** Cobros → Vencimientos (hoy y mañana) y Cortes (vencidos que ocupan un lugar). */
   @Get('vencimientos-cortes')
   @RequierePermiso('suscripciones.ver')
   vencimientosCortes(@Auth() auth: ContextoAuth) {
-    return this.suscripciones.vencimientosCortes(auth);
+    return this.cortes.vencimientosCortes(auth);
   }
 
   /**
@@ -119,7 +123,7 @@ export class SuscripcionesController {
     @Body(validar(marcarCobradoSchema)) cuerpo: z.output<typeof marcarCobradoSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.suscripciones.marcarCobrado(auth, id, cuerpo.canal, cliente);
+    return this.cortes.marcarCobrado(auth, id, cuerpo.canal, cliente);
   }
 
   /** Cortar a quien no renovó: libera su perfil o cupo (clave y PIN nuevos opcionales). */
@@ -133,7 +137,7 @@ export class SuscripcionesController {
     @Body(validar(cortarSuscripcionSchema)) cuerpo: z.output<typeof cortarSuscripcionSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.suscripciones.cortar(auth, id, cuerpo, cliente);
+    return this.cortes.cortar(auth, id, cuerpo, cliente);
   }
 
   /**
@@ -151,7 +155,7 @@ export class SuscripcionesController {
     @Body(validar(cortarSuscripcionSchema)) cuerpo: z.output<typeof cortarSuscripcionSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.suscripciones.eliminarDelLugar(auth, id, cuerpo, cliente);
+    return this.cortes.eliminarDelLugar(auth, id, cuerpo, cliente);
   }
 
   /** Cuánto devolver si se cancela hoy (proporcional a los días que le quedan). */
@@ -190,7 +194,7 @@ export class SuscripcionesController {
     @Body(validar(renovarSchema)) cuerpo: z.output<typeof renovarSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.suscripciones.renovar(auth, id, cuerpo, cliente);
+    return this.contratacion.renovar(auth, id, cuerpo, cliente);
   }
 
   @Post(':id/pausar')

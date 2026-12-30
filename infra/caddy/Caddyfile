@@ -79,6 +79,7 @@ www.{$DOMINIO} {
 	redir https://{$DOMINIO}{uri} permanent
 }
 
-n8n.nvcorx.com {
-	reverse_proxy n8n:5678
-}
+# Otros sitios que viven en ESTE servidor pero no son parte de NV Streaming (n8n, etc.):
+# un archivo por sitio en extras/, que no se sube al repositorio. Hay un ejemplo en
+# extras/n8n.caddy.ejemplo. Si no hay ninguno, esta línea no hace nada.
+import extras/*.caddy

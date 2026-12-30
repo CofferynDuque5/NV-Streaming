@@ -64,6 +64,18 @@ describe('Políticas y términos', () => {
     expect(pendientesPorDefinir(doc)).toBe(faltan);
   });
 
+  it('no se contradice sobre las contraseñas: dice qué planes las piden y por dónde', () => {
+    const texto = todo(doc);
+    expect(texto).not.toMatch(
+      /nunca te pediremos (la contraseña de tu propia cuenta|tu contraseña)/i,
+    );
+    expect(texto).toContain('Solo los planes de **activación en tu correo** piden el correo');
+    expect(texto).toContain('nunca te los pediremos por WhatsApp');
+    expect(texto).toContain(
+      'La contraseña de tu cuenta de NV Streaming **no te la pediremos nunca**',
+    );
+  });
+
   it('lee los plazos de las reglas de cobro', () => {
     const texto = todo(doc);
     expect(texto).toContain(`**${REGLAS_COBRO.diasGracia} días de gracia**`);

@@ -1,5 +1,11 @@
 import { expect, type Page, test } from '@playwright/test';
-import { entrarEquipo, enviarComprobante, ingresar, numeroFacturaEnPago } from './ayudas';
+import {
+  entrarEquipo,
+  enviarComprobante,
+  ingresar,
+  numeroFacturaEnPago,
+  irConMoneda,
+} from './ayudas';
 
 /** PNG mínimo válido de 1×1 píxel, como comprobante de pago. */
 const PNG_1X1 = Buffer.from(
@@ -17,7 +23,7 @@ async function menuMonedas(page: Page) {
 }
 
 test('el catálogo público muestra los precios en la moneda elegida', async ({ page }) => {
-  await page.goto('/catalogo?moneda=VES');
+  await irConMoneda(page, '/catalogo', 'VES');
   await expect(page.getByRole('heading', { name: 'NV Cine' }).first()).toBeVisible();
   const monedas = await menuMonedas(page);
   await expect(monedas.getByRole('link', { name: /^VES/ })).toHaveAttribute('aria-current', 'true');
@@ -40,7 +46,8 @@ test('sin elegir moneda, muestra la del país de la conexión y recuerda la eleg
   await expect(page.getByText('parece que estás en Colombia')).toBeVisible();
 
   await monedas.getByRole('link', { name: /^EUR/ }).click();
-  await expect(page).toHaveURL(/moneda=EUR/);
+  await expect(page).toHaveURL(/\/catalogo$/);
+  await expect(page.getByRole('button', { name: /Moneda: Euro/ })).toBeVisible();
   await page.goto('/catalogo');
   monedas = await menuMonedas(page);
   await expect(monedas.getByRole('link', { name: /^EUR/ })).toHaveAttribute('aria-current', 'true');
@@ -54,7 +61,7 @@ test('el cliente contrata un plan, paga en bolívares y el equipo concilia el pa
   await expect(page).toHaveURL(/\/cuenta$/);
   await expect(page.getByRole('heading', { name: 'Mensual' })).toBeVisible();
 
-  await page.goto('/cuenta/planes?moneda=VES');
+  await irConMoneda(page, '/cuenta/planes', 'VES');
   const plan = page.getByRole('article').filter({
     has: page.getByRole('heading', { name: 'Individual' }),
   });

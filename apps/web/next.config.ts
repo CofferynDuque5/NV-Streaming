@@ -1,29 +1,9 @@
 import type { NextConfig } from 'next';
+import { politicaContenido } from './src/lib/csp';
 
 const API = process.env.API_URL_INTERNA ?? 'http://localhost:4000';
 
-// Política de contenido: todo sale de la propia web (fuentes, imágenes y la API en /api).
-// Next.js escribe scripts en línea para hidratar la página y React usa estilos en línea, por
-// eso 'unsafe-inline'; el modo de desarrollo además necesita eval y el websocket de recarga.
-const desarrollo = process.env.NODE_ENV === 'development';
-const politicaContenido = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${desarrollo ? " 'unsafe-eval'" : ''}`,
-  "style-src 'self' 'unsafe-inline'",
-  // data: para el código QR de la verificación en dos pasos; blob: para la vista previa
-  // de un comprobante o una imagen antes de subirlos.
-  "img-src 'self' data: blob:",
-  "font-src 'self'",
-  `connect-src 'self'${desarrollo ? ' ws: wss:' : ''}`,
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  // Solo la propia tienda puede mostrarse dentro de otra página suya (la vista previa del editor).
-  "frame-ancestors 'self'",
-].join('; ');
-
 const cabecerasSeguridad = [
-  { key: 'Content-Security-Policy', value: politicaContenido },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
@@ -42,6 +22,9 @@ const config: NextConfig = {
   reactStrictMode: true,
   ...(autonomo ? { output: 'standalone' as const } : {}),
   experimental: {
+    // Menos archivos de JavaScript y más grandes: en móviles lentos cada petición extra
+    // retrasa la primera pintura más que unos KB repetidos entre páginas.
+    turbopackChunking: { requestCost: 400_000, minChunkSize: 60_000 },
     // Las reescrituras a /api cortan a los 30 s por defecto; el asistente con el modelo
     // local puede tardar hasta un par de minutos en contestar.
     proxyTimeout: 150_000,
@@ -59,7 +42,15 @@ const config: NextConfig = {
     return [{ source: '/api/:ruta*', destination: `${API}/api/:ruta*` }];
   },
   async headers() {
-    return [{ source: '/:ruta*', headers: cabecerasSeguridad }];
+    return [
+      { source: '/:ruta*', headers: cabecerasSeguridad },
+      // Las páginas reciben su política en src/proxy.ts, con un nonce por visita. Aquí van
+      // las rutas que el proxy no toca (el complemento exacto de su «matcher»).
+      {
+        source: '/:ruta(api/.*|_next/.*|.*\\.[a-z0-9]+)',
+        headers: [{ key: 'Content-Security-Policy', value: politicaContenido() }],
+      },
+    ];
   },
 };
 

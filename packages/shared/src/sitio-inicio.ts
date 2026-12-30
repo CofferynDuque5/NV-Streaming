@@ -235,7 +235,7 @@ export const BLOQUES_INICIO: BloqueSitio[] = [
       {
         pregunta: '¿Me dan una cuenta compartida?',
         respuesta:
-          'No. Solo vendemos servicios autorizados y nunca te pedimos ni te damos contraseñas de otras personas.',
+          'Solo vendemos servicios autorizados para reventa. Según el servicio, te damos un perfil para ti en una cuenta que administramos o lo activamos en tu propia cuenta.',
       },
       {
         pregunta: '¿Cómo recargo mi billetera?',

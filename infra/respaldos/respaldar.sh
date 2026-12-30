@@ -13,7 +13,8 @@
 #
 # Variables: PGHOST, PGUSER, PGPASSWORD, PGDATABASE, RESPALDO_CLAVE,
 #   RESPALDO_COPIAS_LOCALES (7), RESPALDO_REMOTO (p. ej. «oci:nv-respaldos», vacío = no subir),
-#   RESPALDO_DIAS_REMOTO (30), RESPALDO_URL_AVISO (URL «push» de Uptime Kuma, opcional).
+#   RESPALDO_DIAS_REMOTO (30), RESPALDO_AGE_DESTINATARIO (clave pública «age1…», opcional: lo que
+#   sale del servidor va cifrado con age en vez de gpg; la clave privada nunca está aquí), RESPALDO_URL_AVISO (URL «push» de Uptime Kuma, opcional).
 # ─────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 umask 077
@@ -23,6 +24,7 @@ ALMACEN="${ALMACEN_DIR:-/datos/almacen}"
 ENTORNO="${RESPALDO_ENTORNO:-/config/entorno}"
 COPIAS="${RESPALDO_COPIAS_LOCALES:-7}"
 DIAS_REMOTO="${RESPALDO_DIAS_REMOTO:-30}"
+AGE_DESTINATARIO="${RESPALDO_AGE_DESTINATARIO:-}"
 
 registro() { echo "$(date '+%F %T') [respaldo] $*"; }
 fallo() {
@@ -33,6 +35,8 @@ fallo() {
 [[ -n "${RESPALDO_CLAVE:-}" ]] || fallo "Falta RESPALDO_CLAVE en .env.produccion."
 [[ "${#RESPALDO_CLAVE}" -ge 20 ]] || fallo "RESPALDO_CLAVE es demasiado corta (mínimo 20 caracteres)."
 [[ "$COPIAS" =~ ^[1-9][0-9]*$ ]] || fallo "RESPALDO_COPIAS_LOCALES debe ser un número mayor que 0."
+[[ -z "$AGE_DESTINATARIO" || "$AGE_DESTINATARIO" =~ ^age1[a-z0-9]+$ ]] ||
+  fallo "RESPALDO_AGE_DESTINATARIO debe ser la clave PÚBLICA de age (empieza por «age1»), nunca la privada."
 [[ -w "$DESTINO" ]] || fallo "No se puede escribir en $DESTINO."
 mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
 
@@ -40,6 +44,25 @@ mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
 cifrar() {
   gpg --batch --yes --quiet --pinentry-mode loopback --symmetric --cipher-algo AES256 \
     --passphrase-fd 3 --output "$1" 3<<<"$RESPALDO_CLAVE"
+}
+
+descifrar() {
+  gpg --batch --quiet --pinentry-mode loopback --decrypt --passphrase-fd 3 "$1" 3<<<"$RESPALDO_CLAVE"
+}
+
+# Copia para fuera del servidor cifrada con la clave pública de age. Quien entre al servidor
+# (o al bucket) no puede abrir las copias remotas: hace falta la clave privada, que guardas tú.
+# Los datos pasan por una tubería: nada queda sin cifrar en el disco.
+preparar_age() {
+  local origen="$1" salida="$2" archivo
+  # Con «|| return 1»: al llamarla con «|| fallo», bash no aplica set -e aquí dentro.
+  mkdir -p "$salida" || return 1
+  for archivo in "$origen"/*.gpg; do
+    descifrar "$archivo" | age --encrypt --recipient "$AGE_DESTINATARIO" \
+      --output "$salida/$(basename "$archivo" .gpg).age" || return 1
+  done
+  cp "$origen/info.txt" "$salida/" || return 1
+  (cd "$salida" && sha256sum -- *.age info.txt >SHA256SUMS)
 }
 
 nombre="nv-$(date +%Y%m%d-%H%M%S)"
@@ -56,6 +79,9 @@ pg_dump --format=custom --compress=0 --no-owner --no-privileges | gzip -6 | cifr
 # 2) Comprobantes (si la carpeta existe; al principio puede estar vacía).
 if [[ -d "$ALMACEN" ]]; then
   tar -C "$ALMACEN" -czf - . | cifrar "$parcial/almacen.tar.gz.gpg"
+fi
+if [[ "${ALMACEN_PROVEEDOR:-local}" == "s3" ]]; then
+  registro "AVISO: los archivos nuevos están en el bucket S3 (ALMACEN_S3_BUCKET) y no van en esta copia."
 fi
 
 # 3) Configuración (contiene CLAVE_CIFRADO: sin ella no se leen los datos cifrados).
@@ -92,8 +118,18 @@ done
 
 # 6) Copia fuera del servidor (opcional pero muy recomendada).
 if [[ -n "${RESPALDO_REMOTO:-}" ]]; then
-  rclone copy --no-traverse "$DESTINO/$nombre" "$RESPALDO_REMOTO/$nombre" ||
+  subida="$DESTINO/$nombre"
+  if [[ -n "$AGE_DESTINATARIO" ]]; then
+    subida="$DESTINO/.${nombre}.age"
+    trap 'rm -rf "$subida"' EXIT
+    preparar_age "$DESTINO/$nombre" "$subida" || fallo "No se pudo cifrar la copia con age (la copia local sí está)."
+  fi
+  rclone copy --no-traverse "$subida" "$RESPALDO_REMOTO/$nombre" ||
     fallo "No se pudo subir la copia a $RESPALDO_REMOTO (la copia local sí está)."
+  if [[ -n "$AGE_DESTINATARIO" ]]; then
+    rm -rf "$subida"
+    trap - EXIT
+  fi
   registro "Copia subida a $RESPALDO_REMOTO/$nombre"
   if [[ "$DIAS_REMOTO" =~ ^[1-9][0-9]*$ ]]; then
     if ! rclone delete --min-age "${DIAS_REMOTO}d" "$RESPALDO_REMOTO" ||

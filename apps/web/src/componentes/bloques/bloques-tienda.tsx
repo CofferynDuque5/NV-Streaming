@@ -21,6 +21,7 @@ import clsx from 'clsx';
 import { Check, CreditCard, MessageCircle, Wallet } from 'lucide-react';
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
+import { ImagenMarca } from '@/componentes/logo';
 import { ArteServicio } from '@/componentes/tienda/arte';
 import { BotonCarrito } from '@/componentes/tienda/boton-carrito';
 import { Carril, RejillaFiltrable } from '@/componentes/tienda/deslizables';
@@ -497,7 +498,7 @@ function VisualBilletera() {
           <span className="text-[0.68rem] font-bold tracking-[0.2em] text-white/80 uppercase">
             Billetera NV
           </span>
-          <img src="/marca/marca.webp" alt="" width={62} height={48} className="h-8 w-auto" />
+          <ImagenMarca archivo="marca" width={62} height={48} className="h-8 w-auto" />
         </div>
         <div className="relative grid gap-1">
           <span className="font-titulo text-2xl font-extrabold text-white">Tu saldo</span>
@@ -712,9 +713,8 @@ export function PortalServicios({
           {cats.length > 0 ? (
             cats.map((c) => <Orbe key={c.id} categoria={c.id} color={c.color} tamano="xl" />)
           ) : (
-            <img
-              src="/marca/marca.webp"
-              alt=""
+            <ImagenMarca
+              archivo="marca"
               width={124}
               height={96}
               className="col-span-2 h-24 w-auto"

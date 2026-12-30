@@ -19,7 +19,7 @@ import { Cifrador } from '../../comun/cripto.js';
 import { ErrorApp, Errores } from '../../comun/errores.js';
 import { dec2, iso } from '../../comun/formato.js';
 import { PRISMA } from '../../comun/tokens.js';
-import { pistaUsuario } from '../../cuentas/cuentas.service.js';
+import { pistaUsuario } from '../../cuentas/cuentas-comun.js';
 import { D } from '../../dinero/dinero.js';
 import { AvisosEquipoPagosService } from '../avisos-equipo.service.js';
 import { IntentosPagoService } from '../intentos.service.js';
@@ -260,7 +260,7 @@ export class CorreosPaypalService implements OnModuleInit {
       include: { comprobante: true },
     });
     if (!i?.comprobante) throw Errores.noEncontrado('El comprobante');
-    return { archivo: i.comprobante, contenido: await this.almacen.leer(i.comprobante) };
+    return { archivo: i.comprobante, entrega: await this.almacen.entregar(i.comprobante) };
   }
 
   // ── Trabajo periódico ──────────────────────────────────────────────────────
