@@ -15,6 +15,7 @@ import {
   actualizarPerfilSchema,
   cambiarContrasenaSchema,
   cambiarCorreoSchema,
+  elegirMonedaTiendaSchema,
   confirmar2faSchema,
   desactivar2faSchema,
   uuidSchema,
@@ -78,6 +79,18 @@ export class CuentaController {
     @Cliente() cliente: InfoCliente,
   ) {
     return this.cuenta.actualizarPerfil(auth, cuerpo.nombre, cliente);
+  }
+
+  /** Moneda que la persona eligió en el selector de la tienda: la sigue en todos sus equipos. */
+  @Patch('moneda-tienda')
+  @HttpCode(204)
+  @DocCuerpo(elegirMonedaTiendaSchema)
+  async elegirMonedaTienda(
+    @Auth() auth: ContextoAuth,
+    @Body(validar(elegirMonedaTiendaSchema)) cuerpo: z.output<typeof elegirMonedaTiendaSchema>,
+    @Cliente() cliente: InfoCliente,
+  ): Promise<void> {
+    await this.cuenta.elegirMonedaTienda(auth, cuerpo.moneda, cliente);
   }
 
   @Post('contrasena')

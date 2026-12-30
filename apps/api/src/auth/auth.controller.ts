@@ -92,7 +92,7 @@ export class AuthController {
   async sesion(@Auth() auth: ContextoAuth): Promise<SesionActual> {
     return {
       ...sesionActual(auth.usuario, auth.pendiente),
-      monedaTienda: await this.auth.monedaTienda(auth.usuario),
+      monedaTienda: auth.usuario.monedaTienda,
     };
   }
 

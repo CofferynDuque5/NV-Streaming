@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ejecutarSql } from './ayudas';
+import { ejecutarSql, irConMoneda } from './ayudas';
 
 /**
  * Recarga de un juego (ficticio): paquetes agrupados por tipo, datos del
@@ -28,7 +28,7 @@ test.beforeAll(() => {
 });
 
 test('una recarga pide el ID de jugador en la ficha y el carrito lo recuerda', async ({ page }) => {
-  await page.goto('/catalogo/arena-prueba?moneda=USD');
+  await irConMoneda(page, '/catalogo/arena-prueba', 'USD');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Arena Prueba');
 
   // Pestañas por tipo: Monedas, Suministros y Pases; nada de «1 mes».

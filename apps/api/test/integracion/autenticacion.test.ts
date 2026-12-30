@@ -94,16 +94,42 @@ describe('registro y verificación de correo', () => {
         payload: { ...datos, correo },
       });
     await registrar('desde.venezuela@correo.test', { 'cf-ipcountry': 'VE' });
-    await registrar('desde.colombia@correo.test', { 'accept-language': 'es-CO,es;q=0.9' });
-    await registrar('eligio.euro@correo.test', { 'cf-ipcountry': 'AR', cookie: 'nv_moneda=EUR' });
+    // Sin cabecera de la CDN: el país sale de la IP que reenvía Caddy, no del idioma.
+    await registrar('desde.peru@correo.test', {
+      'x-forwarded-for': '190.43.1.1',
+      'accept-language': 'es-ES,es;q=0.9',
+    });
+    await registrar('eligio.euro@correo.test', {
+      'cf-ipcountry': 'AR',
+      cookie: 'nv_moneda_elegida=EUR',
+    });
+    await registrar('sin.pais@correo.test', { 'accept-language': 'es-ES,es;q=0.9' });
     const fichas = await ctx.prisma.cliente.findMany({
-      select: { correo: true, pais: true, monedaPreferida: true },
+      select: {
+        correo: true,
+        pais: true,
+        monedaPreferida: true,
+        usuario: { select: { monedaTienda: true } },
+      },
       orderBy: { correo: 'asc' },
     });
+    // La moneda detectada no queda guardada como elección (última columna).
+    const ficha = (
+      nombre: string,
+      pais: string | null,
+      moneda: string,
+      elegida: string | null,
+    ) => ({
+      correo: `${nombre}@correo.test`,
+      pais,
+      monedaPreferida: moneda,
+      usuario: { monedaTienda: elegida },
+    });
     expect(fichas).toEqual([
-      { correo: 'desde.colombia@correo.test', pais: 'CO', monedaPreferida: 'COP' },
-      { correo: 'desde.venezuela@correo.test', pais: 'VE', monedaPreferida: 'VES' },
-      { correo: 'eligio.euro@correo.test', pais: 'AR', monedaPreferida: 'EUR' },
+      ficha('desde.peru', 'PE', 'PEN', null),
+      ficha('desde.venezuela', 'VE', 'VES', null),
+      ficha('eligio.euro', 'AR', 'EUR', 'EUR'),
+      ficha('sin.pais', null, 'USD', null),
     ]);
   });
 });

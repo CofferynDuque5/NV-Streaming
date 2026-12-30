@@ -91,10 +91,9 @@ export default async function DetalleServicioPagina({
   searchParams: Promise<Parametros>;
 }) {
   const [{ servicio: slug }, parametros] = await Promise.all([params, searchParams]);
-  const pedida = typeof parametros.moneda === 'string' ? parametros.moneda : undefined;
   const [datos, moneda, tema, sesion, preguntas] = await Promise.all([
     servicioDe(slug),
-    monedaTienda(pedida),
+    monedaTienda(),
     leerTemaPublico(),
     sesionTienda(),
     preguntasTienda(),

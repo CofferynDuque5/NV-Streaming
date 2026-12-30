@@ -1,6 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { PrismaClient } from '@nv/db';
-import { exige2fa, type SesionActual, type SesionListada, type UsuarioPublico } from '@nv/shared';
+import {
+  exige2fa,
+  type Moneda,
+  type SesionActual,
+  type SesionListada,
+  type UsuarioPublico,
+} from '@nv/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { hashContrasena, verificarContrasena } from '../auth/contrasenas.js';
 import { DosPasosService } from '../auth/dos-pasos.service.js';
@@ -140,6 +146,37 @@ export class CuentaService {
       return usuario;
     });
     return usuarioPublico(usuario);
+  }
+
+  /** Guarda la moneda elegida en el selector (y, en un cliente, también en su ficha). */
+  async elegirMonedaTienda(
+    auth: ContextoAuth,
+    moneda: Moneda,
+    cliente: InfoCliente,
+  ): Promise<void> {
+    if (auth.usuario.monedaTienda === moneda) return;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.usuario.update({
+        where: { id: auth.usuario.id },
+        data: { monedaTienda: moneda },
+      });
+      await tx.cliente.updateMany({
+        where: { usuarioId: auth.usuario.id },
+        data: { monedaPreferida: moneda },
+      });
+      await this.auditoria.registrar(
+        {
+          actorId: auth.usuario.id,
+          accion: 'usuario.moneda_tienda',
+          entidad: 'usuario',
+          entidadId: auth.usuario.id,
+          antes: { monedaTienda: auth.usuario.monedaTienda },
+          despues: { monedaTienda: moneda },
+          cliente,
+        },
+        tx,
+      );
+    });
   }
 
   /** Cambia la contraseña y cierra las demás sesiones. */

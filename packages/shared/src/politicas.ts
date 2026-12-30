@@ -510,7 +510,7 @@ export function textoPoliticas(datos: {
     {
       tipo: 'parrafo',
       texto:
-        'Para sugerirte una moneda usamos el país de tu conexión o el idioma de tu navegador. Nunca tu ubicación exacta, y no guardamos tu IP para esto.',
+        'Para sugerirte una moneda usamos el país de tu conexión, que buscamos en nuestro propio servidor con la base de datos gratuita de DB-IP.com. Nunca tu ubicación exacta, y no guardamos tu IP para esto.',
     },
     {
       tipo: 'parrafo',

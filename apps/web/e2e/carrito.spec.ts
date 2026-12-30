@@ -1,6 +1,6 @@
 import { formatearMonto } from '@nv/shared';
 import { expect, type Page, test } from '@playwright/test';
-import { CONTRASENA_DEMO, entrarEquipo, reiniciarLimiteIngreso } from './ayudas';
+import { CONTRASENA_DEMO, entrarEquipo, reiniciarLimiteIngreso, irConMoneda } from './ayudas';
 
 /*
  * Página del carrito (/carrito) con la API real: visitante, cotización, cupón
@@ -44,25 +44,25 @@ const resumen = () => cliente.getByRole('complementary', { name: 'Resumen' });
 
 async function llenarCarrito() {
   await cliente.evaluate((ids) => localStorage.setItem('nv-carrito', ids), planes);
-  await cliente.goto('/carrito?moneda=USD');
+  await irConMoneda(cliente, '/carrito', 'USD');
 }
 
 test('sin sesión: vacío, planes con precio de catálogo e ingresar sin perder el carrito', async () => {
-  await cliente.goto('/carrito?moneda=USD');
+  await irConMoneda(cliente, '/carrito', 'USD');
   await expect(cliente.getByRole('heading', { name: 'Tu carrito está vacío' })).toBeVisible();
   await expect(
     cliente.getByRole('main').getByRole('link', { name: 'Ver catálogo' }).first(),
   ).toBeVisible();
 
-  await cliente.goto('/catalogo/nv-cine?moneda=USD');
+  await irConMoneda(cliente, '/catalogo/nv-cine', 'USD');
   await cliente.getByRole('radio', { name: /3 meses/ }).check();
   await cliente.getByRole('button', { name: 'Agregar al carrito' }).click();
-  await cliente.goto('/catalogo/nv-musica?moneda=USD');
+  await irConMoneda(cliente, '/catalogo/nv-musica', 'USD');
   await cliente.getByRole('button', { name: 'Agregar al carrito' }).click();
   await expect(cliente.getByRole('button', { name: 'Carrito, 2 planes' })).toBeVisible();
   planes = await cliente.evaluate(() => localStorage.getItem('nv-carrito') ?? '[]');
 
-  await cliente.goto('/carrito?moneda=USD');
+  await irConMoneda(cliente, '/carrito', 'USD');
   await expect(cliente.getByRole('heading', { name: '2 de 5 planes' })).toBeVisible();
   const cine = cliente.getByRole('listitem').filter({ hasText: 'NV Cine' });
   await expect(cine.getByText(usd(15.99), { exact: true })).toBeVisible();
@@ -86,7 +86,7 @@ test('sin sesión: vacío, planes con precio de catálogo e ingresar sin perder 
 });
 
 test('cotiza en la API y valida el cupón: formato, no válido y válido', async () => {
-  await cliente.goto('/carrito?moneda=USD');
+  await irConMoneda(cliente, '/carrito', 'USD');
   // Total calculado por POST /mi/pedidos/cotizar: 15,99 + 3,49.
   await expect(resumen().getByText(usd(19.48), { exact: true }).last()).toBeVisible();
   await expect(resumen().getByText(/te faltan \$19\.48/)).toBeVisible();

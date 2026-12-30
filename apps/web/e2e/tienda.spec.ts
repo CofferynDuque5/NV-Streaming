@@ -1,6 +1,6 @@
 import { formatearMonto } from '@nv/shared';
 import { expect, type Page, test } from '@playwright/test';
-import { ingresar } from './ayudas';
+import { ingresar, irConMoneda } from './ayudas';
 
 const usd = (v: number) => formatearMonto(v.toFixed(2), 'USD');
 
@@ -12,7 +12,7 @@ async function servicios(page: Page) {
 test('el catálogo filtra por universo, duración y búsqueda, ordena y guarda los filtros en la URL', async ({
   page,
 }) => {
-  await page.goto('/catalogo?moneda=USD');
+  await irConMoneda(page, '/catalogo', 'USD');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Todo el catálogo');
   const universos = page.getByRole('navigation', { name: 'Filtrar por universo' });
   const filtros = page.getByRole('complementary', { name: 'Filtros' });
@@ -60,7 +60,7 @@ test('el catálogo filtra por universo, duración y búsqueda, ordena y guarda l
   await expect(musica).toBeVisible();
 
   // Los filtros de la URL se aplican al abrir la página.
-  await page.goto('/catalogo?moneda=USD&categoria=streaming&vista=lista');
+  await irConMoneda(page, '/catalogo?categoria=streaming&vista=lista', 'USD');
   await expect(universos.getByRole('button', { name: /^Streaming/ })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -79,13 +79,14 @@ test('el catálogo filtra por universo, duración y búsqueda, ordena y guarda l
 });
 
 test('/planes lleva al catálogo con la misma moneda', async ({ page }) => {
-  await page.goto('/planes?moneda=VES');
-  await expect(page).toHaveURL(/\/catalogo\?moneda=VES$/);
+  await irConMoneda(page, '/planes', 'VES');
+  await expect(page).toHaveURL(/\/catalogo$/);
+  await expect(page.getByRole('button', { name: /Moneda: Bol/ })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Todo el catálogo');
 });
 
 test('en el detalle se elige un plan real y se agrega al carrito', async ({ page }) => {
-  await page.goto('/catalogo?moneda=USD');
+  await irConMoneda(page, '/catalogo', 'USD');
   await page
     .getByRole('article')
     .filter({ hasText: 'NV Cine' })
@@ -132,7 +133,7 @@ test('en el detalle se elige un plan real y se agrega al carrito', async ({ page
 });
 
 test('el selector de moneda cambia todos los precios a la moneda elegida', async ({ page }) => {
-  await page.goto('/catalogo/nv-cine?moneda=USD');
+  await irConMoneda(page, '/catalogo/nv-cine', 'USD');
   await expect(page.getByRole('main').getByText(usd(5.99), { exact: true }).first()).toBeVisible();
 
   await page.getByRole('button', { name: /Cambiar moneda/ }).click();
@@ -140,7 +141,7 @@ test('el selector de moneda cambia todos los precios a la moneda elegida', async
   await expect(menu.getByRole('link', { name: /^USD/ })).toHaveAttribute('aria-current', 'true');
   await menu.getByRole('link', { name: /^VES/ }).click();
 
-  await expect(page).toHaveURL(/\/catalogo\/nv-cine\?moneda=VES/);
+  await expect(page).toHaveURL(/\/catalogo\/nv-cine$/);
   // 5,99 USD × 150 = 898,50 Bs (tasa de demostración de la semilla), calculado por la API.
   await expect(
     page.getByRole('main').getByText(formatearMonto('898.50', 'VES'), { exact: true }).first(),
@@ -158,7 +159,7 @@ test('el selector de moneda cambia todos los precios a la moneda elegida', async
 });
 
 test('el carrito lateral se abre desde la cabecera, agrega, quita y deshace', async ({ page }) => {
-  await page.goto('/catalogo?moneda=USD');
+  await irConMoneda(page, '/catalogo', 'USD');
   const carrito = page.getByRole('dialog', { name: 'Tu carrito' });
 
   // Vacío: lleva al catálogo y ofrece lo más pedido.
@@ -192,7 +193,7 @@ test('el carrito lateral se abre desde la cabecera, agrega, quita y deshace', as
   // «Ir a pagar» lleva a la página del carrito; Escape cierra.
   await expect(carrito.getByRole('link', { name: 'Ir a pagar' })).toHaveAttribute(
     'href',
-    '/carrito?moneda=USD',
+    '/carrito',
   );
   await page.keyboard.press('Escape');
   await expect(carrito).toHaveCount(0);
@@ -204,7 +205,7 @@ test('con sesión de cliente, el carrito lateral cotiza en la API y muestra el s
 }) => {
   await ingresar(page, 'cliente@nv.test');
   await expect(page).toHaveURL(/\/cuenta$/);
-  await page.goto('/catalogo/nv-musica?moneda=USD');
+  await irConMoneda(page, '/catalogo/nv-musica', 'USD');
   await page.getByRole('button', { name: 'Agregar al carrito' }).click();
   await page.getByRole('status').getByRole('button', { name: 'Ver carrito' }).click();
   const carrito = page.getByRole('dialog', { name: 'Tu carrito' });

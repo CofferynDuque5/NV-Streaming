@@ -59,23 +59,17 @@ export const leerTemaPublico = cache(async (): Promise<TemaSitioPublico> => {
 export const catalogoTienda = cache(async (): Promise<CatalogoPublico | null> => leerCatalogo());
 
 /**
- * Moneda en la que se muestran los precios: la pedida en la URL, la elegida
- * antes en el selector (cookie), la predeterminada de la persona con sesión o
- * la del país de la visita, entre las que tiene el catálogo.
+ * Única moneda de toda la web para esta petición (catálogo, ficha, carrito, billetera y
+ * pago): la guardada en el perfil de quien tiene sesión, la elegida en este navegador
+ * (cookie), la del país de su conexión o USD, entre las que tiene el catálogo.
  */
-export const monedaTienda = cache(async (pedida?: string): Promise<Moneda> => {
+export const monedaTienda = cache(async (): Promise<Moneda> => {
   const [catalogo, ubicacion, predeterminada] = await Promise.all([
     catalogoTienda(),
     ubicacionVisitante(),
     monedaPredeterminadaTienda(),
   ]);
-  return monedaValida(
-    catalogo?.monedas ?? ['USD'],
-    pedida,
-    ubicacion.origen === 'eleccion' ? ubicacion.moneda : null,
-    predeterminada,
-    ubicacion.moneda,
-  );
+  return monedaValida(catalogo?.monedas ?? ['USD'], predeterminada, ubicacion.moneda);
 });
 
 /** Sesión completa de quien visita (o null), sin redirigir ni fallar. */
@@ -89,9 +83,8 @@ const sesionVisita = cache(async () => {
 });
 
 /**
- * Moneda predeterminada de la persona con sesión: la que le puso administración
- * o, en un cliente, su moneda preferida. Los precios salen en ella mientras la
- * persona no elija otra en el selector. null = sin predeterminada.
+ * Moneda guardada en el perfil de la persona con sesión: la última que eligió en el
+ * selector o en su perfil, o la que le puso administración. null = automática.
  */
 export const monedaPredeterminadaTienda = cache(async (): Promise<Moneda | null> => {
   const [sesion, catalogo] = await Promise.all([sesionVisita(), catalogoTienda()]);

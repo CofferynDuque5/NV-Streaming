@@ -16,7 +16,7 @@ import { AvisosRevendedor, CabeceraPanel, SinResumen } from '@/componentes/reven
 import { leerApi } from '@/lib/api-servidor';
 import { bloqueoCuenta, leerResumenRevendedor } from '@/lib/panel-revendedor';
 import { requerirSesion } from '@/lib/sesion';
-import { ubicacionVisitante } from '@/lib/ubicacion';
+import { monedaTienda } from '@/lib/tienda';
 
 export const metadata: Metadata = { title: 'Saldo y recargas' };
 
@@ -36,7 +36,7 @@ export default async function Saldo({
   const idsRenovar = (typeof pedidos === 'string' ? pedidos.split(',') : [])
     .map((x) => x.trim())
     .filter(Boolean);
-  const [{ estado, datos: resumen }, saldo, recargas, movimientos, metodos, catalogo, ubicacion] =
+  const [{ estado, datos: resumen }, saldo, recargas, movimientos, metodos, catalogo, moneda] =
     await Promise.all([
       leerResumenRevendedor(),
       leerApi<SaldoRevendedor>('/revendedor/saldo').then((r) => r.datos),
@@ -48,7 +48,7 @@ export default async function Saldo({
       ).then((r) => r.datos),
       leerApi<MetodoCobroPublico[]>('/revendedor/metodos-cobro').then((r) => r.datos ?? []),
       leerApi<CatalogoPublico>('/catalogo').then((r) => r.datos),
-      ubicacionVisitante(),
+      monedaTienda(),
     ]);
   const renovables =
     idsRenovar.length > 0
@@ -114,7 +114,7 @@ export default async function Saldo({
           tasas,
           pedido: null,
           renovar,
-          monedaSugerida: ubicacion.moneda,
+          monedaSugerida: moneda,
           nombre: sesion.usuario.nombre,
           maxMb: MAX_MB,
           revendedor: { nombreComercial: r.nombreComercial, bloqueo: bloqueoCuenta(r) },
