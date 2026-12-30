@@ -15,7 +15,8 @@ apps/web/playwright-report/
 apps/web/next-env.d.ts
 
 # Comprobantes subidos en desarrollo (nunca al repositorio)
-almacen/
+/almacen/
+/apps/api/almacen/
 
 # Sitios propios del servidor que no son de NV Streaming (ver infra/caddy/extras)
 infra/caddy/extras/*.caddy

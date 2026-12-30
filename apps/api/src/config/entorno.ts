@@ -122,6 +122,21 @@ const EntornoSchema = z
       .default(120),
     /** Carpeta donde se guardan los comprobantes. Fuera de la carpeta pública de la web. */
     ALMACEN_DIR: z.string().min(1).default('almacen'),
+    /** Dónde van los archivos nuevos: disco (ALMACEN_DIR) o un bucket privado con API de S3. */
+    ALMACEN_PROVEEDOR: z.enum(['local', 's3']).default('local'),
+    /** R2: https://<cuenta>.r2.cloudflarestorage.com. Supabase: https://<ref>.supabase.co/storage/v1/s3 */
+    ALMACEN_S3_ENDPOINT: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || URL.canParse(v), {
+        error: 'ALMACEN_S3_ENDPOINT debe ser una URL válida.',
+      })
+      .default(''),
+    /** «auto» en Cloudflare R2; en los demás, la región del proyecto. */
+    ALMACEN_S3_REGION: z.string().trim().min(1).default('auto'),
+    ALMACEN_S3_BUCKET: z.string().trim().default(''),
+    ALMACEN_S3_CLAVE_ID: z.string().trim().default(''),
+    ALMACEN_S3_CLAVE_SECRETA: z.string().trim().default(''),
     COMPROBANTE_MAX_MB: z.coerce.number().int().min(1).max(20).default(5),
     /**
      * Cada cuántos minutos el trabajador aplica vencimientos, gracia y suspensiones
@@ -357,6 +372,21 @@ const EntornoSchema = z
         message:
           'Con BASE_AHORRO la API no puede revisar las entregas cada 2 segundos: la base nunca se apagaría.',
       });
+    }
+    if (e.ALMACEN_PROVEEDOR === 's3') {
+      for (const variable of [
+        'ALMACEN_S3_ENDPOINT',
+        'ALMACEN_S3_BUCKET',
+        'ALMACEN_S3_CLAVE_ID',
+        'ALMACEN_S3_CLAVE_SECRETA',
+      ] as const) {
+        if (e[variable]) continue;
+        ctx.addIssue({
+          code: 'custom',
+          path: [variable],
+          message: `ALMACEN_PROVEEDOR=s3 necesita ${variable}.`,
+        });
+      }
     }
     if (e.NODE_ENV !== 'production') return;
     if (e.PASARELA_SANDBOX_HABILITADA) {

@@ -202,7 +202,7 @@ export class SaldoService {
     if (!recarga?.comprobante) throw Errores.noEncontrado('El comprobante');
     return {
       archivo: recarga.comprobante,
-      contenido: await this.almacen.leer(recarga.comprobante),
+      entrega: await this.almacen.entregar(recarga.comprobante),
     };
   }
 
@@ -321,7 +321,7 @@ export class SaldoService {
       include: { comprobante: true },
     });
     if (!recarga?.comprobante) throw Errores.noEncontrado('El comprobante');
-    const contenido = await this.almacen.leer(recarga.comprobante);
+    const entrega = await this.almacen.entregar(recarga.comprobante);
     await this.auditoria.registrar({
       actorId: auth.usuario.id,
       accion: 'recarga.comprobante_consultado',
@@ -329,7 +329,7 @@ export class SaldoService {
       entidadId: id,
       cliente,
     });
-    return { archivo: recarga.comprobante, contenido };
+    return { archivo: recarga.comprobante, entrega };
   }
 
   async movimientos(revendedorId: string, filtro: ListarMovimientosEntrada) {

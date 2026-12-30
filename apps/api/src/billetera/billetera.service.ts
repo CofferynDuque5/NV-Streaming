@@ -148,7 +148,7 @@ export class BilleteraService {
       include: { comprobante: true },
     });
     if (!r?.comprobante) throw Errores.noEncontrado('El comprobante');
-    return { archivo: r.comprobante, contenido: await this.almacen.leer(r.comprobante) };
+    return { archivo: r.comprobante, entrega: await this.almacen.entregar(r.comprobante) };
   }
 
   /** El cliente reporta un pago para recargar su billetera. La tasa queda fijada ahora. */
@@ -373,7 +373,7 @@ export class BilleteraService {
       include: { comprobante: true },
     });
     if (!r?.comprobante) throw Errores.noEncontrado('El comprobante');
-    const contenido = await this.almacen.leer(r.comprobante);
+    const entrega = await this.almacen.entregar(r.comprobante);
     await this.auditoria.registrar({
       actorId: auth.usuario.id,
       accion: 'billetera.comprobante_consultado',
@@ -381,7 +381,7 @@ export class BilleteraService {
       entidadId: id,
       cliente,
     });
-    return { archivo: r.comprobante, contenido };
+    return { archivo: r.comprobante, entrega };
   }
 
   /** Saldo y movimientos de la billetera de un cliente (dentro del alcance de quien consulta). */

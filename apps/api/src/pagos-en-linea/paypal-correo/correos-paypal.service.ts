@@ -260,7 +260,7 @@ export class CorreosPaypalService implements OnModuleInit {
       include: { comprobante: true },
     });
     if (!i?.comprobante) throw Errores.noEncontrado('El comprobante');
-    return { archivo: i.comprobante, contenido: await this.almacen.leer(i.comprobante) };
+    return { archivo: i.comprobante, entrega: await this.almacen.entregar(i.comprobante) };
   }
 
   // ── Trabajo periódico ──────────────────────────────────────────────────────

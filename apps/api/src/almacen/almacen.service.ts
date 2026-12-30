@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, resolve } from 'node:path';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Archivo, Prisma } from '@nv/db';
 import { ErrorApp } from '../comun/errores.js';
 import { ENTORNO } from '../comun/tokens.js';
 import type { Entorno } from '../config/entorno.js';
+import type { Deposito } from './deposito.js';
+import { DepositoLocal } from './deposito-local.js';
+import { DepositoS3 } from './deposito-s3.js';
 import { detectarTipo, nombreSeguro, type TipoComprobante } from './tipos-archivo.js';
 
 export interface ArchivoRecibido {
@@ -13,19 +14,36 @@ export interface ArchivoRecibido {
   nombre: string | undefined;
 }
 
+/** Lo que recibe el navegador: los bytes, o un enlace firmado que caduca en segundos. */
+export type EntregaArchivo = { contenido: Buffer } | { url: string };
+
+const CLAVE_VALIDA = /^(comprobantes|medios|whatsapp)\/[0-9a-f-]{36}$/;
+const noEncontrado = () => new ErrorApp(404, 'NO_ENCONTRADO', 'El archivo no existe.');
+
 /**
- * Almacén de archivos en disco local. Guarda con un nombre aleatorio fuera de
- * cualquier carpeta pública; solo se sirve a través de la API con permisos.
- * Un adaptador compatible con S3 (p. ej. Cloudflare R2) puede sustituirlo.
+ * Almacén de archivos. Guarda con un nombre aleatorio y solo se sirve a través de la API
+ * con permisos. Por defecto, en disco (ALMACEN_DIR); con ALMACEN_PROVEEDOR=s3, en un
+ * bucket privado. Al pasar a S3 no hay que mover nada: lo que ya estaba en disco se sigue
+ * leyendo de ahí.
  */
 @Injectable()
 export class AlmacenService {
-  private readonly raiz: string;
+  private readonly logger = new Logger(AlmacenService.name);
+  private readonly local: Deposito;
+  private readonly remoto: Deposito | null;
 
   constructor(@Inject(ENTORNO) private readonly entorno: Entorno) {
-    this.raiz = isAbsolute(entorno.ALMACEN_DIR)
-      ? entorno.ALMACEN_DIR
-      : resolve(process.cwd(), entorno.ALMACEN_DIR);
+    this.local = new DepositoLocal(entorno.ALMACEN_DIR);
+    this.remoto =
+      entorno.ALMACEN_PROVEEDOR === 's3'
+        ? new DepositoS3({
+            endpoint: entorno.ALMACEN_S3_ENDPOINT,
+            region: entorno.ALMACEN_S3_REGION,
+            bucket: entorno.ALMACEN_S3_BUCKET,
+            claveId: entorno.ALMACEN_S3_CLAVE_ID,
+            claveSecreta: entorno.ALMACEN_S3_CLAVE_SECRETA,
+          })
+        : null;
   }
 
   get tamanoMaximo(): number {
@@ -90,10 +108,7 @@ export class AlmacenService {
     nombrePorDefecto?: string,
   ): Promise<Archivo> {
     const clave = `${carpeta}/${randomUUID()}`;
-    // Legibles por el grupo de la API (1000): el servicio de copias de seguridad corre con
-    // otro usuario del servidor y ese grupo. El resto de usuarios no los ve.
-    await mkdir(join(this.raiz, carpeta), { recursive: true, mode: 0o750 });
-    await writeFile(join(this.raiz, clave), archivo.buffer, { mode: 0o640, flag: 'wx' });
+    await this.depositar(clave, archivo.buffer, tipo);
     return tx.archivo.create({
       data: {
         nombreOriginal: nombreSeguro(archivo.nombre, tipo, nombrePorDefecto),
@@ -112,19 +127,60 @@ export class AlmacenService {
    */
   async guardarWhatsApp(contenido: Buffer): Promise<string> {
     const clave = `whatsapp/${randomUUID()}`;
-    await mkdir(join(this.raiz, 'whatsapp'), { recursive: true, mode: 0o750 });
-    await writeFile(join(this.raiz, clave), contenido, { mode: 0o640, flag: 'wx' });
+    await this.depositar(clave, contenido, 'application/octet-stream');
     return clave;
   }
 
   async leer(archivo: Pick<Archivo, 'clave'>): Promise<Buffer> {
-    if (!/^(comprobantes|medios|whatsapp)\/[0-9a-f-]{36}$/.test(archivo.clave)) {
-      throw new ErrorApp(404, 'NO_ENCONTRADO', 'El archivo no existe.');
+    if (!CLAVE_VALIDA.test(archivo.clave)) throw noEncontrado();
+    const { remoto } = this;
+    const contenido =
+      (remoto && (await this.conRemoto(() => remoto.leer(archivo.clave)))) ??
+      (await this.local.leer(archivo.clave));
+    if (!contenido) throw noEncontrado();
+    return contenido;
+  }
+
+  /**
+   * Un comprobante para quien ya pasó el control de permisos. Con S3, un enlace firmado de
+   * un minuto (el archivo no pasa por la API); con disco, los bytes.
+   */
+  async entregar(
+    archivo: Pick<Archivo, 'clave' | 'tipoMime' | 'nombreOriginal'>,
+  ): Promise<EntregaArchivo> {
+    if (!CLAVE_VALIDA.test(archivo.clave)) throw noEncontrado();
+    const { remoto } = this;
+    if (remoto) {
+      const url = await this.conRemoto(() =>
+        remoto.urlFirmada(archivo.clave, {
+          tipoMime: archivo.tipoMime,
+          nombre: archivo.nombreOriginal,
+        }),
+      );
+      if (url) return { url };
     }
+    const contenido = await this.local.leer(archivo.clave);
+    if (!contenido) throw noEncontrado();
+    return { contenido };
+  }
+
+  private async depositar(clave: string, contenido: Buffer, tipoMime: string): Promise<void> {
+    const { remoto } = this;
+    if (remoto) await this.conRemoto(() => remoto.escribir(clave, contenido, tipoMime));
+    else await this.local.escribir(clave, contenido, tipoMime);
+  }
+
+  /** Un fallo del servicio externo no es «no existe»: se avisa para que se reintente. */
+  private async conRemoto<T>(accion: () => Promise<T>): Promise<T> {
     try {
-      return await readFile(join(this.raiz, archivo.clave));
-    } catch {
-      throw new ErrorApp(404, 'NO_ENCONTRADO', 'El archivo no existe.');
+      return await accion();
+    } catch (e) {
+      this.logger.error(`El almacén S3 falló: ${e instanceof Error ? e.name : 'error'}`);
+      throw new ErrorApp(
+        503,
+        'ALMACEN_NO_DISPONIBLE',
+        'No pudimos acceder al archivo en este momento. Inténtalo de nuevo en unos minutos.',
+      );
     }
   }
 }

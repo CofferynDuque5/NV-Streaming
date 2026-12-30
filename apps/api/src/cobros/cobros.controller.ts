@@ -36,6 +36,7 @@ import {
 import { DocConsulta, DocCuerpo } from '../comun/documentacion.js';
 import { leerFormulario } from '../comun/formulario.js';
 import { validar, ZodPipe } from '../comun/zod.pipe.js';
+import type { EntregaArchivo } from '../almacen/almacen.service.js';
 import { MetodosCobroService } from '../dinero/metodos-cobro.service.js';
 import { CuponesService } from './cupones.service.js';
 import { FacturasService } from './facturas.service.js';
@@ -47,8 +48,15 @@ const filtroMetodos = z.object({ moneda: monedaSchema.optional() });
 /** Envía un comprobante sin permitir que el navegador lo interprete como otra cosa. */
 export function enviarComprobante(
   respuesta: FastifyReply,
-  r: { archivo: { tipoMime: string; nombreOriginal: string }; contenido: Buffer },
+  r: { archivo: { tipoMime: string; nombreOriginal: string }; entrega: EntregaArchivo },
 ) {
+  if ('url' in r.entrega) {
+    void respuesta
+      .header('cache-control', 'private, no-store')
+      .header('referrer-policy', 'no-referrer')
+      .redirect(r.entrega.url, 302);
+    return;
+  }
   void respuesta
     .header('content-type', r.archivo.tipoMime)
     .header(
@@ -60,7 +68,7 @@ export function enviarComprobante(
       "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
     )
     .header('cache-control', 'private, no-store')
-    .send(r.contenido);
+    .send(r.entrega.contenido);
 }
 
 @ApiTags('Facturas')
