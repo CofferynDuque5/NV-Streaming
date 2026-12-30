@@ -6,7 +6,7 @@ import { numeroFactura } from '../../comun/formato.js';
 import { PRISMA } from '../../comun/tokens.js';
 import { CorreoService } from '../../correo/correo.service.js';
 import { Plantillas } from '../../correo/plantillas.js';
-import { SuscripcionesService } from '../../suscripciones/suscripciones.service.js';
+import { ContratacionService } from '../../suscripciones/contratacion.service.js';
 import {
   type ConfigAutomatizacion,
   ConfigAutomatizacionesService,
@@ -45,7 +45,7 @@ export class TareasClientesService implements OnModuleInit {
     @Inject(PRISMA) private readonly prisma: PrismaClient,
     @Inject(NotificacionesService) private readonly avisos: NotificacionesService,
     @Inject(CorreoService) private readonly correo: CorreoService,
-    @Inject(SuscripcionesService) private readonly suscripciones: SuscripcionesService,
+    @Inject(ContratacionService) private readonly contratacion: ContratacionService,
     @Inject(ConfigAutomatizacionesService) private readonly config: ConfigAutomatizacionesService,
     @Inject(TrabajosService) private readonly trabajos: TrabajosService,
   ) {}
@@ -280,7 +280,7 @@ export class TareasClientesService implements OnModuleInit {
             const propia = abierta.creadoPorId === null && abierta.concepto === 'renovacion';
             return { factura: propia ? abierta : null, nueva: false };
           }
-          const f = await this.suscripciones.facturarRenovacion(tx, actual, actual.moneda, null);
+          const f = await this.contratacion.facturarRenovacion(tx, actual, actual.moneda, null);
           return { factura: f, nueva: true };
         });
         if (nueva) emitidas += 1;

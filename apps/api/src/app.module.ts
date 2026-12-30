@@ -86,6 +86,8 @@ import { LectorController } from './lector/lector.controller.js';
 import { LectorService } from './lector/lector.service.js';
 import { SuscripcionesController } from './suscripciones/suscripciones.controller.js';
 import { SuscripcionesService } from './suscripciones/suscripciones.service.js';
+import { ContratacionService } from './suscripciones/contratacion.service.js';
+import { CortesService } from './suscripciones/cortes.service.js';
 import { VencimientosService } from './suscripciones/vencimientos.service.js';
 import { FiltroErrores } from './comun/errores.js';
 import { CONTROLADORES_ENTREGAS, PROVEEDORES_ENTREGAS } from './entregas/entregas.js';
@@ -177,6 +179,8 @@ export class AppModule {
         ClientesService,
         FacturacionService,
         SuscripcionesService,
+        ContratacionService,
+        CortesService,
         LectorService,
         VencimientosService,
         FacturasService,

@@ -30,7 +30,7 @@ import { PRISMA } from '../comun/tokens.js';
 import { CorreoService } from '../correo/correo.service.js';
 import { Plantillas } from '../correo/plantillas.js';
 import { D } from '../dinero/dinero.js';
-import { SuscripcionesService } from '../suscripciones/suscripciones.service.js';
+import { ContratacionService } from '../suscripciones/contratacion.service.js';
 import type { ResultadoPago } from './adaptador.js';
 import { AvisosEquipoPagosService } from './avisos-equipo.service.js';
 import { MetodosAutorizadosService, RUTA_METODOS } from './metodos-autorizados.service.js';
@@ -89,7 +89,7 @@ export class CobrosAutomaticosService implements OnModuleInit {
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
     @Inject(RegistroPasarelas) private readonly registro: RegistroPasarelas,
     @Inject(PagosService) private readonly pagos: PagosService,
-    @Inject(SuscripcionesService) private readonly suscripciones: SuscripcionesService,
+    @Inject(ContratacionService) private readonly contratacion: ContratacionService,
     @Inject(FacturacionService) private readonly facturacion: FacturacionService,
     @Inject(MetodosAutorizadosService) private readonly metodos: MetodosAutorizadosService,
     @Inject(NotificacionesService) private readonly avisos: NotificacionesService,
@@ -296,7 +296,7 @@ export class CobrosAutomaticosService implements OnModuleInit {
         orderBy: { creadoEn: 'desc' },
       });
       if (!factura) {
-        factura = await this.suscripciones.facturarRenovacion(tx, s, s.moneda, null);
+        factura = await this.contratacion.facturarRenovacion(tx, s, s.moneda, null);
         if (factura.estado !== 'emitida') return null; // Gratis: ya quedó renovada.
       }
       if (factura.moneda !== m.moneda) {

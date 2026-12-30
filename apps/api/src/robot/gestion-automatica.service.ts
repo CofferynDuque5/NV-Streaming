@@ -44,7 +44,7 @@ import { iso } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
 import { encolarAvisoDatos } from '../cuentas/aviso-datos.js';
 import { inicioDiaCaracas } from '../automatizaciones/horario.js';
-import { SuscripcionesService } from '../suscripciones/suscripciones.service.js';
+import { CortesService } from '../suscripciones/cortes.service.js';
 import {
   contextoClave,
   contextoClaveMiembro,
@@ -184,7 +184,7 @@ export class GestionAutomaticaService implements OnModuleInit {
     @Inject(LectorImap) private readonly lector: LectorImap,
     @Inject(ConectorCodigosService) private readonly conector: ConectorCodigosService,
     @Inject(CuentasService) private readonly cuentas: CuentasService,
-    @Inject(SuscripcionesService) private readonly suscripciones: SuscripcionesService,
+    @Inject(CortesService) private readonly cortes: CortesService,
   ) {}
 
   /** «Gestión automática» apagada en Automatizaciones: NV ACCESS no recibe ni pide tareas. */
@@ -1904,7 +1904,7 @@ export class GestionAutomaticaService implements OnModuleInit {
       pendiente: null,
     } as unknown as ContextoAuth;
     try {
-      await this.suscripciones.cortar(auth, p.suscripcion.id, datos, {
+      await this.cortes.cortar(auth, p.suscripcion.id, datos, {
         ip: null,
         agenteUsuario: 'NV ACCESS (robot)',
         idPeticion: t.id,

@@ -61,7 +61,7 @@ import { validar, ZodPipe } from '../comun/zod.pipe.js';
 import type { PrismaClient } from '@nv/db';
 import { PRISMA } from '../comun/tokens.js';
 import { MetodosCobroService } from '../dinero/metodos-cobro.service.js';
-import { SuscripcionesService } from '../suscripciones/suscripciones.service.js';
+import { CortesService } from '../suscripciones/cortes.service.js';
 import { revendedorPropio } from './libro-mayor.js';
 import { ComprasService } from './compras.service.js';
 import { NivelesService } from './niveles.service.js';
@@ -112,7 +112,7 @@ export class PanelRevendedorController {
     @Inject(SaldoService) private readonly saldo: SaldoService,
     @Inject(MetodosCobroService) private readonly metodos: MetodosCobroService,
     @Inject(VentasService) private readonly ventas: VentasService,
-    @Inject(SuscripcionesService) private readonly suscripciones: SuscripcionesService,
+    @Inject(CortesService) private readonly cortes: CortesService,
     @Inject(PRISMA) private readonly prisma: PrismaClient,
   ) {}
 
@@ -124,7 +124,7 @@ export class PanelRevendedorController {
   @RequierePermiso('reventa.usar')
   async cobros(@Auth() auth: ContextoAuth) {
     const r = await revendedorPropio(auth, this.prisma);
-    const lista = await this.suscripciones.vencimientosCortes(auth, new Date(), {
+    const lista = await this.cortes.vencimientosCortes(auth, new Date(), {
       revendedorId: r.id,
     });
     const sinLugar = <T extends { lugar: unknown }>(f: T) => ({ ...f, lugar: null });
@@ -147,7 +147,7 @@ export class PanelRevendedorController {
     @Cliente() cliente: InfoCliente,
   ) {
     const r = await revendedorPropio(auth, this.prisma);
-    return this.suscripciones.marcarCobrado(auth, id, cuerpo.canal, cliente, new Date(), {
+    return this.cortes.marcarCobrado(auth, id, cuerpo.canal, cliente, new Date(), {
       revendedorId: r.id,
     });
   }

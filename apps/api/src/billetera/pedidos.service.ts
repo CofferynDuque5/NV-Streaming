@@ -23,6 +23,7 @@ import { PRISMA } from '../comun/tokens.js';
 import { LIMITES, LimitesService } from '../limites/limites.service.js';
 import { CERO, type Dec } from '../dinero/dinero.js';
 import { SuscripcionesService } from '../suscripciones/suscripciones.service.js';
+import { ContratacionService } from '../suscripciones/contratacion.service.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { BilleteraService } from './billetera.service.js';
 import { bloquearCliente, exigirBilleteraDisponible, type Tx, usd } from './libro.js';
@@ -57,6 +58,7 @@ export class PedidosService {
     @Inject(ClientesService) private readonly clientes: ClientesService,
     @Inject(FacturacionService) private readonly facturacion: FacturacionService,
     @Inject(SuscripcionesService) private readonly suscripciones: SuscripcionesService,
+    @Inject(ContratacionService) private readonly contratacion: ContratacionService,
     @Inject(BilleteraService) private readonly billetera: BilleteraService,
     @Inject(LimitesService) private readonly limites: LimitesService,
     @Inject(CombosService) private readonly combos: CombosService,
@@ -169,7 +171,7 @@ export class PedidosService {
       const facturas = [];
       for (const { plan, calculo: l } of calculo.lineas) {
         facturas.push(
-          await this.suscripciones.altaDePedido(tx, auth, {
+          await this.contratacion.altaDePedido(tx, auth, {
             clienteId: c.id,
             planId: plan.id,
             moneda: e.moneda,

@@ -48,6 +48,7 @@ import { validar, ZodPipe } from '../comun/zod.pipe.js';
 import { MetodosCobroService } from '../dinero/metodos-cobro.service.js';
 import { TicketsService } from '../soporte/tickets.service.js';
 import { SuscripcionesService } from '../suscripciones/suscripciones.service.js';
+import { ContratacionService } from '../suscripciones/contratacion.service.js';
 
 const idValido = validar(uuidSchema);
 const filtroMetodos = z.object({ moneda: monedaSchema });
@@ -69,6 +70,7 @@ export class AutoservicioController {
   constructor(
     @Inject(ClientesService) private readonly clientes: ClientesService,
     @Inject(SuscripcionesService) private readonly suscripciones: SuscripcionesService,
+    @Inject(ContratacionService) private readonly contratacion: ContratacionService,
     @Inject(FacturasService) private readonly facturas: FacturasService,
     @Inject(PagosService) private readonly pagos: PagosService,
     @Inject(MetodosCobroService) private readonly metodos: MetodosCobroService,
@@ -126,7 +128,7 @@ export class AutoservicioController {
     @Auth() auth: ContextoAuth,
     @Body(validar(contratarSchema)) cuerpo: z.output<typeof contratarSchema>,
   ) {
-    return this.suscripciones.cotizar(auth, cuerpo);
+    return this.contratacion.cotizar(auth, cuerpo);
   }
 
   @Post('suscripciones')
@@ -137,7 +139,7 @@ export class AutoservicioController {
     @Body(validar(contratarSchema)) cuerpo: z.output<typeof contratarSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.suscripciones.crear(auth, cuerpo, cliente);
+    return this.contratacion.crear(auth, cuerpo, cliente);
   }
 
   @Get('suscripciones')
@@ -166,7 +168,7 @@ export class AutoservicioController {
     @Body(validar(renovarSchema)) cuerpo: z.output<typeof renovarSchema>,
     @Cliente() cliente: InfoCliente,
   ) {
-    return this.suscripciones.renovar(auth, id, { moneda: cuerpo.moneda }, cliente);
+    return this.contratacion.renovar(auth, id, { moneda: cuerpo.moneda }, cliente);
   }
 
   /** El cliente programa la cancelación al vencimiento (o la cancela si aún no pagó). */
