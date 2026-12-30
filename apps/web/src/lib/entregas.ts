@@ -57,4 +57,4 @@ export const ESTADO_CODIGO: Etiquetas<EstadoCodigo> = {
 
 /** Recordatorio que acompaña a cada código o enlace mostrado. */
 export const AVISO_NO_COMPARTIR =
-  'No compartas este código ni este enlace: es personal y solo sirve para activar tu servicio. NV Streaming nunca te pedirá contraseñas.';
+  'No compartas este código ni este enlace: es personal y solo sirve para activar tu servicio. Nadie de NV Streaming te lo pedirá.';
