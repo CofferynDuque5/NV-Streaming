@@ -9,7 +9,7 @@ import {
 import type { ReactNode } from 'react';
 import { AyudaFlotante } from '@/componentes/tienda/ayuda-flotante';
 import { CabeceraTienda } from '@/componentes/tienda/cabecera';
-import { CarritoLateralPerezoso } from '@/componentes/tienda/carrito-lateral-perezoso';
+import { CarritoLateral } from '@/componentes/tienda/carrito-lateral';
 import { DecoracionTemporada } from '@/componentes/tienda/decoracion-temporada';
 import { datosMenu } from '@/componentes/tienda/datos-menu';
 import { PieTienda } from '@/componentes/tienda/pie';
@@ -75,7 +75,7 @@ export default async function LayoutPublico({ children }: { children: ReactNode 
         correo={tema.contacto.correo}
         preguntas={preguntas}
       />
-      <CarritoLateralPerezoso
+      <CarritoLateral
         servicios={catalogo ? serviciosTienda(catalogo) : []}
         moneda={moneda}
         cliente={sesion?.rol === 'cliente'}

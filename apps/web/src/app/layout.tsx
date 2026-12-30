@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { connection } from 'next/server';
 import type { ReactNode } from 'react';
-import { InstalarAppDiferido } from '@/componentes/ui/instalar-app-diferido';
+import { InstalarApp } from '@/componentes/ui/instalar-app';
 import { ProveedorNotificaciones } from '@/componentes/ui/notificaciones';
 import { fuenteTexto, fuenteTitulo } from '@/lib/fuentes';
 import './globals.css';
@@ -42,7 +42,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     >
       <body>
         <ProveedorNotificaciones>{children}</ProveedorNotificaciones>
-        <InstalarAppDiferido />
+        <InstalarApp />
       </body>
     </html>
   );
