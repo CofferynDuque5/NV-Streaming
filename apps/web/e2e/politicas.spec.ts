@@ -99,7 +99,7 @@ test('políticas: versión, resumen, siete secciones, plazos reales y datos por 
   // Sin HTTPS (pruebas) la API usa la cookie sin el prefijo __Host-.
   await expect(cookies).toHaveText(['nv_sesion', 'nv_moneda', 'nv_aviso_tasa', 'nv-carrito']);
   await expect(main.locator('#cookies')).toContainText(
-    'Hasta 12 horas; se cierra tras 2 horas sin actividad',
+    'Hasta 30 días; se cierra tras 7 días sin actividad',
   );
   await expect(main.locator('#privacidad')).toContainText('imagen o PDF de hasta 5 MB');
   await expect(main.locator('#reembolsos')).toContainText(

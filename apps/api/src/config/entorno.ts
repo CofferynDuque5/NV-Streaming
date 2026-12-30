@@ -109,18 +109,20 @@ const EntornoSchema = z
       .default('k1'),
     /** Claves que ya no cifran pero aún hacen falta para leer lo guardado con ellas. */
     CLAVES_CIFRADO_ANTERIORES: clavesAnteriores,
+    /** Tope desde que se entra, aunque se use a diario. Es también el Max-Age de la cookie. */
     SESION_DURACION_HORAS: z.coerce
       .number()
       .int()
       .min(1)
       .max(24 * 30)
-      .default(12),
+      .default(24 * 30),
+    /** Cuánto aguanta sin usarse. Cada petición con la sesión vuelve a empezar la cuenta. */
     SESION_INACTIVIDAD_MINUTOS: z.coerce
       .number()
       .int()
       .min(5)
-      .max(24 * 60)
-      .default(120),
+      .max(30 * 24 * 60)
+      .default(7 * 24 * 60),
     /** Carpeta donde se guardan los comprobantes. Fuera de la carpeta pública de la web. */
     ALMACEN_DIR: z.string().min(1).default('almacen'),
     /** Dónde van los archivos nuevos: disco (ALMACEN_DIR) o un bucket privado con API de S3. */
