@@ -1346,8 +1346,8 @@ export function VistaBilletera({ datos }: { datos: DatosBilletera }) {
   const monedas = [...new Set(metodos.map((m) => m.moneda))].filter((m) => tasaDe(m, tasas));
   const monedaInicial = monedas.includes(datos.monedaSugerida)
     ? datos.monedaSugerida
-    : monedas.includes('VES')
-      ? 'VES'
+    : monedas.includes('USD')
+      ? 'USD'
       : (monedas[0] ?? 'USD');
   const renovar = datos.renovar ?? null;
   const faltante = pedido

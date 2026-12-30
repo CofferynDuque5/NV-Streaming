@@ -1,6 +1,6 @@
 import { formatearMonto } from '@nv/shared';
 import { expect, type Page, test } from '@playwright/test';
-import { ejecutarSql, entrarEquipo, ingresar } from './ayudas';
+import { ejecutarSql, entrarEquipo, ingresar, irConMoneda } from './ayudas';
 
 /** PNG mínimo válido de 1×1 píxel, como comprobante de la recarga. */
 const PNG_1X1 = Buffer.from(
@@ -35,7 +35,7 @@ test('el cliente arma un carrito, recarga su billetera y el pedido se paga al co
   // 1. El cliente agrega dos planes al carrito desde el detalle del servicio.
   await ingresar(cliente, 'cliente@nv.test');
   await expect(cliente).toHaveURL(/\/cuenta$/);
-  await cliente.goto('/catalogo/nv-cine?moneda=USD');
+  await irConMoneda(cliente, '/catalogo/nv-cine', 'USD');
   for (const duracion of ['3 meses', '1 año']) {
     await cliente.getByRole('radio', { name: new RegExp(duracion) }).check();
     await cliente.getByRole('button', { name: 'Agregar al carrito' }).click();
@@ -44,7 +44,7 @@ test('el cliente arma un carrito, recarga su billetera y el pedido se paga al co
   await expect(cliente.getByRole('button', { name: 'Carrito, 2 planes' })).toBeVisible();
 
   // 2. En el carrito: sin saldo, elige "recargar y pagar".
-  await cliente.goto('/carrito?moneda=USD');
+  await irConMoneda(cliente, '/carrito', 'USD');
   const total = 15.99 + 54.99;
   await expect(cliente.getByText(usd(total), { exact: true }).first()).toBeVisible();
   // El saldo no se puede elegir: es un botón que abre el aviso para recargar.

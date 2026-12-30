@@ -48,6 +48,14 @@ export async function codigoSinUsar(page: Page, correo: string, secreto: string)
   return generate({ secret: secreto, epoch: paso * (PERIODO_MS / 1000) });
 }
 
+/** Abre una página con la moneda ya elegida, como si se hubiera usado antes el selector. */
+export async function irConMoneda(page: Page, ruta: string, moneda: 'USD' | 'VES') {
+  await page
+    .context()
+    .addCookies([{ name: 'nv_moneda_elegida', value: moneda, domain: 'localhost', path: '/' }]);
+  return page.goto(ruta);
+}
+
 export const CONTRASENA_DEMO = 'NvDemo-2026!';
 
 /** Número de la factura que muestra la página de pago (en su resumen). */

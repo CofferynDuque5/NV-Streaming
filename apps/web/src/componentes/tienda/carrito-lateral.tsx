@@ -556,7 +556,7 @@ export function CarritoLateral({
                 </p>
               )}
               <Link
-                href={`${RUTA_CARRITO}?moneda=${moneda}`}
+                href={RUTA_CARRITO}
                 onClick={cerrar}
                 className={clasesBoton('primario', 'lg', 'w-full')}
               >

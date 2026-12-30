@@ -1,13 +1,17 @@
 import { createParamDecorator, type ExecutionContext, SetMetadata } from '@nestjs/common';
 import {
   COOKIE_MONEDA,
-  detectarUbicacion,
+  ipPublica,
+  ipVisitante,
+  paisDeCabeceras,
   type Permiso,
   type PasoPendiente,
+  resolverUbicacion,
   type Ubicacion,
 } from '@nv/shared';
 import type { FastifyRequest } from 'fastify';
 import type { Sesion, Usuario } from '@nv/db';
+import { paisDeIp } from '../ubicacion/pais-ip.js';
 
 export interface ContextoAuth {
   usuario: Usuario;
@@ -73,12 +77,19 @@ export const Cliente = createParamDecorator((_: unknown, ctx: ExecutionContext):
 });
 
 /**
- * País de la conexión (según la cabecera de la CDN) y moneda sugerida. Solo
- * sirve para proponer valores por defecto: nunca para decisiones de seguridad.
+ * País de una petición: el que indica la CDN o, sin esa cabecera, el de su IP según la
+ * base local. Null si no se puede saber.
+ */
+export function paisDePeticion(p: FastifyRequest): string | null {
+  return paisDeCabeceras(p.headers) ?? paisDeIp(ipVisitante(p.headers) ?? ipPublica(p.ip) ?? null);
+}
+
+/**
+ * País de la conexión y moneda sugerida (o la que eligió en el selector). Solo sirve para proponer valores por defecto: nunca para decisiones de seguridad.
  */
 export const UbicacionVisitante = createParamDecorator(
   (_: unknown, ctx: ExecutionContext): Ubicacion => {
     const p = ctx.switchToHttp().getRequest<FastifyRequest>();
-    return detectarUbicacion(p.headers, p.cookies?.[COOKIE_MONEDA]);
+    return resolverUbicacion(paisDePeticion(p), p.cookies?.[COOKIE_MONEDA]);
   },
 );

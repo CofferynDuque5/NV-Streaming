@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { entrarEquipo, ingresar, numeroFacturaEnPago } from './ayudas';
+import { entrarEquipo, ingresar, numeroFacturaEnPago, irConMoneda } from './ayudas';
 
 // Se ejecuta después de roles.spec.ts (proyecto propio en playwright.config.ts): la
 // administración ya tiene la verificación en dos pasos. La pasarela de pruebas está
@@ -16,7 +16,7 @@ async function entrarAdmin(page: Page) {
 
 /** Contrata un plan en dólares y devuelve el número de la factura emitida. */
 async function contratarEnDolares(page: Page, plan: string): Promise<string> {
-  await page.goto('/cuenta/planes?moneda=USD');
+  await irConMoneda(page, '/cuenta/planes', 'USD');
   const tarjeta = page.getByRole('article').filter({
     has: page.getByRole('heading', { name: plan, exact: true }),
   });

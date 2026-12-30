@@ -93,7 +93,12 @@ test('políticas: versión, resumen, siete secciones, plazos reales y datos por 
   );
   const cookies = main.locator('#cookies code');
   // Sin HTTPS (pruebas) la API usa la cookie sin el prefijo __Host-.
-  await expect(cookies).toHaveText(['nv_sesion', 'nv_moneda', 'nv_aviso_tasa', 'nv-carrito']);
+  await expect(cookies).toHaveText([
+    'nv_sesion',
+    'nv_moneda_elegida',
+    'nv_aviso_tasa',
+    'nv-carrito',
+  ]);
   await expect(main.locator('#cookies')).toContainText(
     'Hasta 12 horas; se cierra tras 2 horas sin actividad',
   );

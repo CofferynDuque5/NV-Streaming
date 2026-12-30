@@ -5,7 +5,7 @@ import {
   type PaginaSitioDetalle,
 } from '@nv/shared';
 import { expect, type Page, test } from '@playwright/test';
-import { entrarEquipo } from './ayudas';
+import { entrarEquipo, irConMoneda } from './ayudas';
 
 /** PNG mínimo válido de 1×1 píxel, como comprobante de la recarga. */
 const PNG_1X1 = Buffer.from(
@@ -174,7 +174,7 @@ test('el revendedor ve sus precios mayoristas en el sitio público; el resto, lo
   expect(publicada.ok()).toBe(true);
 
   // Sin sesión: precios al público y el botón de siempre.
-  await anonimo.goto('/precios-e2e?moneda=USD');
+  await irConMoneda(anonimo, '/precios-e2e', 'USD');
   const mensual = anonimo
     .getByRole('article')
     .filter({ has: anonimo.getByRole('heading', { name: 'Mensual', exact: true }) });
@@ -182,14 +182,14 @@ test('el revendedor ve sus precios mayoristas en el sitio público; el resto, lo
   await expect(mensual.getByRole('link', { name: 'Elegir este plan' })).toBeVisible();
   await expect(anonimo.getByText('Precio mayorista')).toHaveCount(0);
   // En el catálogo y el detalle: precio al público y carrito.
-  await anonimo.goto('/catalogo?moneda=USD');
+  await irConMoneda(anonimo, '/catalogo', 'USD');
   const cineAnonimo = anonimo.getByRole('article').filter({ hasText: 'NV Cine' });
   await expect(cineAnonimo.getByText(usd(5.99))).toBeVisible();
   await expect(
     cineAnonimo.getByRole('button', { name: /Agregar NV Cine .* al carrito/ }),
   ).toBeVisible();
   await expect(anonimo.getByText('Tu precio')).toHaveCount(0);
-  await anonimo.goto('/catalogo/nv-cine?moneda=USD');
+  await irConMoneda(anonimo, '/catalogo/nv-cine', 'USD');
   await expect(anonimo.getByRole('button', { name: 'Agregar al carrito' })).toBeVisible();
   await expect(anonimo.getByRole('link', { name: 'Comprar con saldo' })).toHaveCount(0);
 
@@ -202,7 +202,7 @@ test('el revendedor ve sus precios mayoristas en el sitio público; el resto, lo
   const margen = Number(plan.precioPublicoUsd) - Number(plan.precioUsd);
 
   // Catálogo: su precio en la tarjeta y la compra con saldo en lugar del carrito.
-  await revendedor.goto('/catalogo?moneda=USD');
+  await irConMoneda(revendedor, '/catalogo', 'USD');
   await expect(revendedor.getByText('Tus precios de revendedor · Nivel Plata')).toBeVisible();
   const cine = revendedor.getByRole('article').filter({ hasText: plan.servicio.nombre });
   await expect(cine.getByText('Tu precio')).toBeVisible();
@@ -214,7 +214,7 @@ test('el revendedor ve sus precios mayoristas en el sitio público; el resto, lo
   await expect(cine.getByRole('button', { name: /al carrito/ })).toHaveCount(0);
 
   // Detalle: precio mayorista del plan elegido; el plan anual no se revende.
-  await revendedor.goto('/catalogo/nv-cine?moneda=USD');
+  await irConMoneda(revendedor, '/catalogo/nv-cine', 'USD');
   await expect(
     revendedor
       .getByRole('main')
@@ -231,7 +231,7 @@ test('el revendedor ve sus precios mayoristas en el sitio público; el resto, lo
   await expect(revendedor.getByRole('link', { name: 'Comprar con saldo' })).toHaveCount(0);
 
   for (const ruta of ['/precios-e2e']) {
-    await revendedor.goto(`${ruta}?moneda=USD`);
+    await irConMoneda(revendedor, `${ruta}`, 'USD');
     await expect(revendedor.getByText('Tus precios de revendedor · Nivel Plata')).toBeVisible();
     await expect(revendedor.getByRole('link', { name: /Elegir este plan/ })).toHaveCount(0);
     const tarjeta = revendedor
@@ -252,7 +252,7 @@ test('el revendedor ve sus precios mayoristas en el sitio público; el resto, lo
 
   // En bolívares: el equivalente con la tasa de hoy.
   await revendedor.getByRole('link', { name: 'VES', exact: true }).click();
-  await expect(revendedor).toHaveURL(/moneda=VES/);
+  await expect(revendedor).not.toHaveURL(/moneda=/);
   const tarjetaVes = revendedor
     .getByRole('article')
     .filter({ has: revendedor.getByRole('heading', { name: plan.nombre, exact: true }) });

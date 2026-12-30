@@ -10,8 +10,7 @@ import { type ErrorLlamada, llamarApi } from '@/lib/api-cliente';
 
 /**
  * Moneda predeterminada en la que la persona ve los precios de la tienda. Puede
- * cambiarla con el selector. «Automática» usa la de su país (o, en un cliente,
- * su moneda preferida).
+ * cambiarla con el selector. «Automática» usa la de su país.
  */
 export function MonedaTiendaUsuario({
   id,
@@ -58,7 +57,7 @@ export function MonedaTiendaUsuario({
         <p className="text-sm text-tinta-suave">
           Los precios de la tienda le salen en esta moneda. Puede cambiarla con el selector de la
           tienda.
-          {rol === 'cliente' && ' En «Automática» se usa su moneda preferida.'}
+          {' En «Automática» se usa la del país desde donde se conecta.'}
           {rol === 'cliente' && ' Los clientes ven el precio en esa moneda, sin la tasa del día.'}
         </p>
       </div>

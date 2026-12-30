@@ -50,12 +50,11 @@ export async function leerCatalogo(fresco = false): Promise<CatalogoPublico | nu
  */
 export async function contextoPublico(
   pagina: Pick<PaginaPublicada, 'ruta' | 'bloques'>,
-  monedaPedida: string | undefined,
 ): Promise<ContextoBloques> {
   const [catalogo, tema, moneda] = await Promise.all([
     catalogoTienda(),
     leerTemaPublico(),
-    monedaTienda(monedaPedida),
+    monedaTienda(),
   ]);
   // Revendedor con sesión: sus precios, calculados para esta petición (nunca en caché).
   const mayorista = pagina.bloques.some((b) => TIPOS_CON_PRECIOS.has(b.tipo))

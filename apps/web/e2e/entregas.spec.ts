@@ -5,6 +5,7 @@ import {
   ingresar,
   numeroFacturaEnPago,
   reiniciarLimiteIngreso,
+  irConMoneda,
 } from './ayudas';
 
 /** PNG mínimo válido de 1×1 píxel, como comprobante de pago. */
@@ -31,7 +32,7 @@ test('el cliente paga NV Originals, operación completa la entrega y el cliente 
   // 1. El cliente contrata el pase de NV Originals y reporta el pago.
   await ingresar(page, 'cliente@nv.test');
   await expect(page).toHaveURL(/\/cuenta$/);
-  await page.goto('/cuenta/planes?moneda=VES');
+  await irConMoneda(page, '/cuenta/planes', 'VES');
   const plan = page.getByRole('article').filter({
     has: page.getByRole('heading', { name: 'Pase 30 días' }),
   });

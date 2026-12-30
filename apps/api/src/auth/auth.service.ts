@@ -1,11 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Moneda, PrismaClient, Usuario } from '@nv/db';
+import type { PrismaClient } from '@nv/db';
 import {
   exige2fa,
   type InicioSesionEntrada,
   type RegistroEntrada,
   type SesionActual,
-  MONEDA_PRINCIPAL,
+  MONEDA_SIN_UBICACION,
   POLITICAS,
   type Ubicacion,
 } from '@nv/shared';
@@ -75,6 +75,8 @@ export class AuthService {
           // El registro exige aceptar las Políticas y términos: se guarda qué versión.
           terminosVersion: POLITICAS.version,
           terminosAceptadosEn: new Date(),
+          // Solo la que eligió en el selector: la detectada nunca se guarda como elección.
+          monedaTienda: ubicacion?.origen === 'eleccion' ? ubicacion.moneda : null,
         },
       });
       // Ficha de cliente: si el equipo ya lo tenía registrado sin acceso, se enlaza.
@@ -94,7 +96,7 @@ export class AuthService {
             origen: 'registro_web',
             // Valores iniciales según su conexión; el cliente los cambia en Perfil.
             pais: ubicacion?.pais ?? null,
-            monedaPreferida: ubicacion?.moneda ?? MONEDA_PRINCIPAL,
+            monedaPreferida: ubicacion?.moneda ?? MONEDA_SIN_UBICACION,
           },
         });
       }
@@ -385,19 +387,5 @@ export class AuthService {
         tx,
       );
     });
-  }
-
-  /**
-   * Moneda en la que la persona ve los precios de la tienda: la que le fijó
-   * administración o, en un cliente, su moneda preferida. null = automática.
-   */
-  async monedaTienda(usuario: Usuario): Promise<Moneda | null> {
-    if (usuario.monedaTienda) return usuario.monedaTienda;
-    if (usuario.rol !== 'cliente') return null;
-    const cliente = await this.prisma.cliente.findUnique({
-      where: { usuarioId: usuario.id },
-      select: { monedaPreferida: true },
-    });
-    return cliente?.monedaPreferida ?? null;
   }
 }

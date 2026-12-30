@@ -26,6 +26,8 @@ export const cambiarRolSchema = z.object({ rol: rolSchema });
 
 /** Moneda fija de la tienda para una persona; null vuelve a la automática. */
 export const cambiarMonedaTiendaSchema = z.object({ moneda: monedaSchema.nullable() });
+/** Moneda que elige la propia persona en el selector de la tienda. */
+export const elegirMonedaTiendaSchema = z.object({ moneda: monedaSchema });
 export const cambiarEstadoSchema = z.object({
   estado: estadoUsuarioSchema,
   motivo: z.string().trim().min(3, 'Indica el motivo.').max(500),

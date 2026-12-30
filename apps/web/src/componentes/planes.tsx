@@ -22,7 +22,10 @@ export function agruparPorServicio(planes: PlanPublico[]) {
   return [...grupos.values()];
 }
 
-/** Selector de moneda con enlaces: funciona sin JavaScript y no retrasa la carga. */
+/**
+ * Selector de moneda con enlaces normales (no `Link`, que los precarga): elegir recarga
+ * la página entera, así la cabecera y los precios cambian a la vez.
+ */
 export function SelectorMoneda({
   monedas,
   actual,
@@ -36,10 +39,9 @@ export function SelectorMoneda({
   return (
     <nav aria-label="Moneda" className="flex flex-wrap gap-1.5">
       {monedas.map((m) => (
-        <Link
+        <a
           key={m}
           href={`${ruta}?moneda=${m}`}
-          scroll={false}
           aria-current={m === actual ? 'true' : undefined}
           title={INFO_MONEDA[m].nombre}
           className={clsx(
@@ -50,7 +52,7 @@ export function SelectorMoneda({
           )}
         >
           {m}
-        </Link>
+        </a>
       ))}
     </nav>
   );

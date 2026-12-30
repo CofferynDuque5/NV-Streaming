@@ -29,20 +29,18 @@ type Parametros = Record<string, string | string[] | undefined>;
 
 export default async function Catalogo({ searchParams }: { searchParams: Promise<Parametros> }) {
   const parametros = await searchParams;
-  const pedida = typeof parametros.moneda === 'string' ? parametros.moneda : undefined;
   const [catalogo, moneda, tema, ubicacion, predeterminada] = await Promise.all([
     catalogoTienda(),
-    monedaTienda(pedida),
+    monedaTienda(),
     leerTemaPublico(),
     ubicacionVisitante(),
     monedaPredeterminadaTienda(),
   ]);
   // Si la moneda sale del país de la conexión, se dice por qué (y que se puede cambiar).
   const porUbicacion =
-    !pedida &&
     !predeterminada &&
     moneda === ubicacion.moneda &&
-    (ubicacion.origen === 'conexion' || ubicacion.origen === 'idioma') &&
+    ubicacion.origen === 'conexion' &&
     ubicacion.pais !== null;
   const mayorista = await mayoristaTienda(moneda);
   const servicios = catalogo ? serviciosTienda(catalogo) : [];

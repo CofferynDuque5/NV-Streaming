@@ -6,7 +6,6 @@ import { contextoPublico, leerPaginaPublicada, metadatosPagina } from '@/lib/sit
 
 type Props = {
   params: Promise<{ ruta: string[] }>;
-  searchParams: Promise<{ moneda?: string | string[] }>;
 };
 
 /** Página publicada con el editor visual. Sin publicar, archivada o reservada: 404. */
@@ -24,8 +23,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return metadatosPagina(await cargar(params));
 }
 
-export default async function PaginaSitio({ params, searchParams }: Props) {
-  const [pagina, { moneda }] = await Promise.all([cargar(params), searchParams]);
-  const contexto = await contextoPublico(pagina, typeof moneda === 'string' ? moneda : undefined);
+export default async function PaginaSitio({ params }: Props) {
+  const pagina = await cargar(params);
+  const contexto = await contextoPublico(pagina);
   return <BloquesSitio bloques={pagina.bloques} titulo={pagina.titulo} contexto={contexto} />;
 }

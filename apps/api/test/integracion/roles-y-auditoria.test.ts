@@ -100,7 +100,7 @@ describe('gestión del equipo', () => {
     expect((await nc.get('/auth/sesion')).estado).toBe(401);
   });
 
-  it('fija la moneda de la tienda de una persona; un cliente sin ella usa su moneda preferida', async () => {
+  it('fija la moneda de la tienda de una persona; sin ella es automática (por su país)', async () => {
     const { n } = await adminConectado();
     const usuario = await crearUsuario(ctx.prisma);
     await ctx.prisma.cliente.create({
@@ -108,7 +108,7 @@ describe('gestión del equipo', () => {
     });
     const nc = new Navegador(ctx.app);
     await nc.entrar(usuario.correo);
-    expect((await nc.get('/auth/sesion')).cuerpo.monedaTienda).toBe('COP');
+    expect((await nc.get('/auth/sesion')).cuerpo.monedaTienda).toBeNull();
 
     const r = await n.patch(`/usuarios/${usuario.id}/moneda-tienda`, { moneda: 'VES' });
     expect(r.estado).toBe(200);
@@ -123,9 +123,9 @@ describe('gestión del equipo', () => {
       (await nc.patch(`/usuarios/${usuario.id}/moneda-tienda`, { moneda: 'USD' })).estado,
     ).toBe(403);
 
-    // «Automática»: vuelve a su moneda preferida.
+    // «Automática»: vuelve a la de su país.
     await n.patch(`/usuarios/${usuario.id}/moneda-tienda`, { moneda: null });
-    expect((await nc.get('/auth/sesion')).cuerpo.monedaTienda).toBe('COP');
+    expect((await nc.get('/auth/sesion')).cuerpo.monedaTienda).toBeNull();
     expect(
       await ctx.prisma.auditoria.count({
         where: { accion: 'usuario.moneda_tienda', entidadId: usuario.id },
@@ -137,6 +137,33 @@ describe('gestión del equipo', () => {
     const nv = new Navegador(ctx.app);
     await nv.entrarCompleto(ventas.correo);
     expect((await nv.get('/auth/sesion')).cuerpo.monedaTienda).toBeNull();
+  });
+
+  it('la moneda que elige la propia persona queda en su perfil y en su ficha', async () => {
+    const usuario = await crearUsuario(ctx.prisma);
+    const { id } = await ctx.prisma.cliente.create({
+      data: { nombre: 'Elige moneda', usuarioId: usuario.id, monedaPreferida: 'EUR' },
+    });
+    const n = new Navegador(ctx.app);
+    const elegir = (moneda: string) => n.patch('/cuenta/moneda-tienda', { moneda });
+    expect((await elegir('PEN')).estado).toBe(401);
+
+    await n.entrar(usuario.correo);
+    expect((await elegir('XYZ')).estado).toBe(400);
+    expect((await elegir('PEN')).estado).toBe(204);
+    // Otro equipo de la misma persona ve la misma moneda.
+    const otro = new Navegador(ctx.app);
+    await otro.entrar(usuario.correo);
+    expect((await otro.get('/auth/sesion')).cuerpo.monedaTienda).toBe('PEN');
+    expect((await ctx.prisma.cliente.findUniqueOrThrow({ where: { id } })).monedaPreferida).toBe(
+      'PEN',
+    );
+
+    // Guardar el perfil sin moneda no la toca; con otra moneda, cambia la de la tienda.
+    await n.patch('/mi/perfil', { documento: 'V-1' });
+    expect((await n.get('/auth/sesion')).cuerpo.monedaTienda).toBe('PEN');
+    await n.patch('/mi/perfil', { monedaPreferida: 'COP' });
+    expect((await n.get('/auth/sesion')).cuerpo.monedaTienda).toBe('COP');
   });
 
   it('nadie puede cambiar su propio rol ni estado', async () => {

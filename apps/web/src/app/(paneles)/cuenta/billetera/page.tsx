@@ -14,7 +14,7 @@ import { Alerta } from '@/componentes/ui/alerta';
 import { leerApi } from '@/lib/api-servidor';
 import { faltaDelEnlace } from '@/lib/recarga';
 import { requerirSesion } from '@/lib/sesion';
-import { ubicacionVisitante } from '@/lib/ubicacion';
+import { monedaTienda } from '@/lib/tienda';
 
 export const metadata: Metadata = { title: 'Mi billetera' };
 
@@ -96,7 +96,7 @@ function Preguntas() {
 export default async function Billetera({ searchParams }: { searchParams: Promise<Crudo> }) {
   const sesion = await requerirSesion({ roles: ['cliente'] });
   const crudo = await searchParams;
-  const [{ datos: billetera }, recargas, movimientos, metodos, catalogo, ubicacion] =
+  const [{ datos: billetera }, recargas, movimientos, metodos, catalogo, moneda] =
     await Promise.all([
       leerApi<BilleteraPublica>('/mi/billetera'),
       leerApi<Pagina<RecargaBilleteraPublica>>(
@@ -107,7 +107,7 @@ export default async function Billetera({ searchParams }: { searchParams: Promis
       ).then((r) => r.datos),
       leerApi<MetodoCobroPublico[]>('/mi/billetera/metodos-cobro').then((r) => r.datos ?? []),
       leerApi<CatalogoPublico>('/catalogo').then((r) => r.datos),
-      ubicacionVisitante(),
+      monedaTienda(),
     ]);
 
   if (!billetera || !recargas || !movimientos) {
@@ -152,7 +152,7 @@ export default async function Billetera({ searchParams }: { searchParams: Promis
           pedido,
           // Lo que faltó para pagar el carrito o una factura (aviso de saldo insuficiente).
           faltaUsd: faltaDelEnlace(crudo.falta),
-          monedaSugerida: ubicacion.moneda,
+          monedaSugerida: moneda,
           nombre: sesion.usuario.nombre,
           maxMb: MAX_MB,
         }}
