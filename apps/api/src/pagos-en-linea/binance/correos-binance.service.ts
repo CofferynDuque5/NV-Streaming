@@ -18,7 +18,7 @@ import { Cifrador } from '../../comun/cripto.js';
 import { ErrorApp, Errores } from '../../comun/errores.js';
 import { dec2, iso } from '../../comun/formato.js';
 import { PRISMA } from '../../comun/tokens.js';
-import { pistaUsuario } from '../../cuentas/cuentas.service.js';
+import { pistaUsuario } from '../../cuentas/cuentas-comun.js';
 import { D } from '../../dinero/dinero.js';
 import { AvisosEquipoPagosService } from '../avisos-equipo.service.js';
 import { IntentosPagoService } from '../intentos.service.js';

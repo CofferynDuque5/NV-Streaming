@@ -26,11 +26,11 @@ import {
   contextoMiembro,
   contextoPin,
   contextoUsuario,
-  CuentasService,
   fechaODb,
   huellaRepetidaGestor,
   pistaUsuario,
-} from './cuentas.service.js';
+} from './cuentas-comun.js';
+import { CuentasService } from './cuentas.service.js';
 
 /** Simulaciones e importaciones por persona y hora. */
 export const LIMITE_IMPORTAR_GESTOR = { maximo: 30, ventanaSegundos: 3600 };

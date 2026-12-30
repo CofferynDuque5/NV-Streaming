@@ -21,7 +21,7 @@ import { Cifrador } from '../comun/cripto.js';
 import { ErrorApp, Errores } from '../comun/errores.js';
 import { esUnicoDuplicado, iso } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
-import { contextoUsuario, pistaUsuario } from '../cuentas/cuentas.service.js';
+import { contextoUsuario, pistaUsuario } from '../cuentas/cuentas-comun.js';
 import { LimitesService } from '../limites/limites.service.js';
 import { revendedorPropio } from '../revendedores/libro-mayor.js';
 import { coincideAsunto, leerCorreo } from './extraer.js';

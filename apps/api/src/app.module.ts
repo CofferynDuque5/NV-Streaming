@@ -29,6 +29,8 @@ import {
 import { AltaPerfilService } from './cuentas/alta-perfil.service.js';
 import { RenovacionPagadaService } from './suscripciones/renovacion-pagada.service.js';
 import { CuentasService } from './cuentas/cuentas.service.js';
+import { AsignacionPerfilesService } from './cuentas/asignacion-perfiles.service.js';
+import { ReposicionPerfilesService } from './cuentas/reposicion-perfiles.service.js';
 import { ImportarCuentasService } from './cuentas/importar-cuentas.service.js';
 import { ImportarGestorService } from './cuentas/importar-gestor.service.js';
 import {
@@ -181,6 +183,8 @@ export class AppModule {
         PagosService,
         CuponesService,
         CuentasService,
+        AsignacionPerfilesService,
+        ReposicionPerfilesService,
         AltaPerfilService,
         RenovacionPagadaService,
         PerfilesClienteService,

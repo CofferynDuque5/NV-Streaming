@@ -15,7 +15,7 @@ import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
 import { ErrorApp, Errores } from '../comun/errores.js';
 import { dec2 } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
-import { dia, fechaODb } from '../cuentas/cuentas.service.js';
+import { dia, fechaODb } from '../cuentas/cuentas-comun.js';
 import { CERO, D, type Dec, mensualUsd, sumarDuracion } from '../dinero/dinero.js';
 
 type Tx = Prisma.TransactionClient;

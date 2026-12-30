@@ -42,11 +42,8 @@ import {
 } from '../catalogo/catalogo.service.js';
 import { Cifrador } from '../comun/cripto.js';
 import { descifrarDatosSecretos, valoresDeDatos } from '../comun/datos-cliente.js';
-import {
-  CuentasService,
-  LIMITE_REVELAR_CUENTA,
-  sinLimiteRevelar,
-} from '../cuentas/cuentas.service.js';
+import { AsignacionPerfilesService } from '../cuentas/asignacion-perfiles.service.js';
+import { LIMITE_REVELAR_CUENTA, sinLimiteRevelar } from '../cuentas/cuentas-comun.js';
 import { LimitesService } from '../limites/limites.service.js';
 import { ClientesService } from '../clientes/clientes.service.js';
 import { FacturacionService } from '../cobros/facturacion.service.js';
@@ -153,7 +150,7 @@ export class SuscripcionesService {
     @Inject(ClientesService) private readonly clientes: ClientesService,
     @Inject(Cifrador) private readonly cifrador: Cifrador,
     @Inject(LimitesService) private readonly limites: LimitesService,
-    @Inject(CuentasService) private readonly cuentas: CuentasService,
+    @Inject(AsignacionPerfilesService) private readonly asignacion: AsignacionPerfilesService,
   ) {}
 
   async listar(
@@ -533,7 +530,7 @@ export class SuscripcionesService {
           ...(e.nuevoPin ? { nuevoPin: e.nuevoPin } : {}),
           ...(e.nuevaClave && (miembro || n === 0) ? { nuevaClave: e.nuevaClave } : {}),
         };
-        await this.cuentas.liberarEn(tx, auth, p.cuentaId, l.id, datos, cliente, miembro);
+        await this.asignacion.liberarEn(tx, auth, p.cuentaId, l.id, datos, cliente, miembro);
         if (!sus) continue;
         const suspender = sus.estado === 'activa' || sus.estado === 'en_gracia';
         if (suspender || e.motivo) {
@@ -624,7 +621,7 @@ export class SuscripcionesService {
         ...(e.nuevoPin ? { nuevoPin: e.nuevoPin } : {}),
         ...(e.nuevaClave && !miembro ? { nuevaClave: e.nuevaClave } : {}),
       };
-      await this.cuentas.liberarEn(tx, auth, p.cuentaId, p.id, datos, cliente, false);
+      await this.asignacion.liberarEn(tx, auth, p.cuentaId, p.id, datos, cliente, false);
       const motivo = 'Eliminado de su lugar';
       const cancelar = s.estado !== 'cancelada' && s.estado !== 'vencida';
       if (cancelar) {

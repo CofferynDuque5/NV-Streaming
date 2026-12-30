@@ -10,7 +10,7 @@ import {
 import { fechaCaracas } from '../automatizaciones/horario.js';
 import { dec2, iso } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
-import { dia } from './cuentas.service.js';
+import { dia } from './cuentas-comun.js';
 
 const TERMINADAS: readonly EstadoSuscripcion[] = ['vencida', 'cancelada'];
 const DIA_MS = 86_400_000;

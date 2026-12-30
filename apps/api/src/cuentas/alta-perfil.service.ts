@@ -19,6 +19,7 @@ import { PRISMA } from '../comun/tokens.js';
 import { D, sumarDuracion } from '../dinero/dinero.js';
 import { SuscripcionesService } from '../suscripciones/suscripciones.service.js';
 import { CuentasService } from './cuentas.service.js';
+import { AsignacionPerfilesService } from './asignacion-perfiles.service.js';
 
 /**
  * Alta desde un perfil libre, como en el Gestor: en una sola transacción crea
@@ -30,6 +31,7 @@ export class AltaPerfilService {
   constructor(
     @Inject(PRISMA) private readonly prisma: PrismaClient,
     @Inject(CuentasService) private readonly cuentas: CuentasService,
+    @Inject(AsignacionPerfilesService) private readonly asignacion: AsignacionPerfilesService,
     @Inject(ClientesService) private readonly clientes: ClientesService,
     @Inject(SuscripcionesService) private readonly suscripciones: SuscripcionesService,
     @Inject(FacturacionService) private readonly facturacion: FacturacionService,
@@ -54,7 +56,7 @@ export class AltaPerfilService {
       throw new ErrorApp(403, 'SIN_PERMISO', 'Tu rol no permite hacer esta alta completa.');
     }
     const r = await this.prisma.$transaction(async (tx) => {
-      const p = await this.cuentas.perfilLibre(tx, cuentaId, perfilId);
+      const p = await this.asignacion.perfilLibre(tx, cuentaId, perfilId);
       const cuenta = await tx.cuentaServicio.findUniqueOrThrow({
         where: { id: cuentaId },
         select: { servicioId: true, servicio: { select: { nombre: true } } },
@@ -148,9 +150,14 @@ export class AltaPerfilService {
         facturaId = factura.id;
       }
 
-      await this.cuentas.asignarEnTx(tx, auth, cuentaId, perfilId, s.id, cliente);
+      await this.asignacion.asignarEnTx(tx, auth, cuentaId, perfilId, s.id, cliente);
       if (conMiembro && e.usuarioMiembro) {
-        await this.cuentas.guardarMiembro(tx, perfilId, e.usuarioMiembro, e.claveMiembro ?? null);
+        await this.asignacion.guardarMiembro(
+          tx,
+          perfilId,
+          e.usuarioMiembro,
+          e.claveMiembro ?? null,
+        );
       }
 
       const total = D(e.precio).mul(periodos);
@@ -336,7 +343,7 @@ export class AltaPerfilService {
           }
           facturaId = factura.id;
         }
-        await this.cuentas.asignarEnTx(tx, auth, cuentaId, p.id, s.id, cliente);
+        await this.asignacion.asignarEnTx(tx, auth, cuentaId, p.id, s.id, cliente);
       }
 
       const total = D(e.precio).mul(periodos);

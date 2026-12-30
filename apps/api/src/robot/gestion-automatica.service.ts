@@ -51,9 +51,9 @@ import {
   contextoMiembro,
   contextoPin,
   contextoUsuario,
-  CuentasService,
   dia,
-} from '../cuentas/cuentas.service.js';
+} from '../cuentas/cuentas-comun.js';
+import { CuentasService } from '../cuentas/cuentas.service.js';
 import {
   claveCorte,
   claveNueva,

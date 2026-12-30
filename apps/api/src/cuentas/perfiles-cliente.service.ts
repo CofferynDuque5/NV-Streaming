@@ -37,7 +37,7 @@ import {
   contextoUsuario,
   LIMITE_REVELAR_CUENTA,
   sinLimiteRevelar,
-} from './cuentas.service.js';
+} from './cuentas-comun.js';
 
 /** Cuántas veces por hora un cliente puede ver los datos de sus perfiles. */
 export const LIMITE_REVELAR_PERFIL = { maximo: 15, ventanaSegundos: 3600 };

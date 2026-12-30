@@ -20,7 +20,7 @@ import {
   contextoUsuario,
   huellaRepetidaGestor,
   normalizarUsuario,
-} from '../cuentas/cuentas.service.js';
+} from '../cuentas/cuentas-comun.js';
 import { CONTEXTO_HUELLA_CODIGO, contextoCodigo } from '../entregas/adaptadores/codigos.js';
 import { contextoEntrega } from '../entregas/datos.js';
 import { contextoSecretoWebhook } from '../entregas/firma.js';

@@ -16,7 +16,8 @@ import { ErrorApp, Errores } from '../comun/errores.js';
 import { esUnicoDuplicado } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
 import { LimitesService } from '../limites/limites.service.js';
-import { contextoClave, CuentasService, dia, fechaODb } from './cuentas.service.js';
+import { contextoClave, dia, fechaODb } from './cuentas-comun.js';
+import { CuentasService } from './cuentas.service.js';
 
 /** Revisiones e importaciones por persona y hora (cada revisión compara claves). */
 export const LIMITE_IMPORTAR_CUENTAS = { maximo: 20, ventanaSegundos: 3600 };
