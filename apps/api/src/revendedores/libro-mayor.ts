@@ -72,6 +72,7 @@ export async function moverSaldo(
     montoUsd: Dec;
     recargaId?: string;
     compraId?: string;
+    creditoId?: string;
     motivo?: string | null;
     autorId: string | null;
   },
@@ -93,6 +94,7 @@ export async function moverSaldo(
       saldoResultanteUsd: saldo,
       recargaId: e.recargaId ?? null,
       compraId: e.compraId ?? null,
+      creditoId: e.creditoId ?? null,
       motivo: e.motivo ?? null,
       autorId: e.autorId,
     },
@@ -100,7 +102,8 @@ export async function moverSaldo(
   const antes = revendedor.saldoUsd;
   // El objeto bloqueado queda al día por si la transacción mueve más saldo.
   revendedor.saldoUsd = saldo;
-  if (e.montoUsd.isNegative())
+  // El pago del crédito solo pasa por el saldo: no es que se le esté acabando.
+  if (e.montoUsd.isNegative() && e.tipo !== 'pago_credito')
     await avisarSiCruzaUmbral(tx, revendedor.id, antes, saldo, movimiento.id);
   return { movimiento, saldo };
 }

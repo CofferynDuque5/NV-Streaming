@@ -175,6 +175,46 @@ export class CorteAutomaticoService implements OnModuleInit {
     return r.resultado(`${partes.join(', ')}.`);
   }
 
+  /**
+   * Corta un servicio porque su revendedor no pagó el crédito: aunque no haya vencido y
+   * con el motivo que verá el cliente. Devuelve qué falta por cambiar a mano, o por qué no
+   * se tocó. Sin perfil que liberar (p. ej. un código), solo se suspende.
+   */
+  async cortarPorCredito(
+    id: string,
+    motivo: string,
+    ahora: Date,
+  ): Promise<{ linea: string; porCambiar: string | null; saltado: string | null }> {
+    const s = await this.prisma.suscripcion.findUniqueOrThrow({ where: { id }, select: SELECCION });
+    const linea = s.perfilCuenta
+      ? this.linea(s)
+      : `${s.cliente.nombre} · ${s.plan.servicio.nombre}`;
+    if (s.cliente.notas.length) {
+      return { linea, porCambiar: null, saltado: 'tiene una nota «No cortar»' };
+    }
+    if (!s.perfilCuenta) {
+      await this.prisma.$transaction(async (tx) => {
+        const { count } = await tx.suscripcion.updateMany({
+          where: { id, estado: { in: ['activa', 'en_gracia'] } },
+          data: { estado: 'suspendida', motivoSuspension: motivo },
+        });
+        if (count) {
+          await tx.eventoSuscripcion.create({
+            data: { suscripcionId: id, tipo: 'suspension', motivo, datos: { corte: true } },
+          });
+        }
+      });
+      return {
+        linea,
+        porCambiar: 'no tiene perfil de NV: revisa si hay que quitarle el acceso',
+        saltado: null,
+      };
+    }
+    await this.cortes.cortar(authSistema(), id, { motivo }, infoSistema(AGENTE), ahora, true);
+    const conRobot = (await this.hayRobot()) && (await this.pedirAlRobot(s));
+    return { linea, porCambiar: conRobot ? null : this.queCambiar(s), saltado: null };
+  }
+
   private motivoParaSaltar(s: Fila): string | null {
     if (s.cliente.notas.length) return 'tiene una nota «No cortar»';
     if (s.cliente.pagos.length || s.cliente.recargasBilletera.length) {

@@ -32,6 +32,7 @@ export class PoliticasService {
       venceHoy,
       corte,
       datos,
+      credito,
       whatsappPropio,
     ] = await Promise.all([
       this.config.leer('recordatorio_vencimiento'),
@@ -42,6 +43,7 @@ export class PoliticasService {
       this.config.leer('vence_hoy'),
       this.config.leer('corte_automatico'),
       this.config.leer('aviso_datos_acceso'),
+      this.config.leer('corte_credito_revendedor'),
       this.whatsapp.activo(),
     ]);
     const limite = (l: { maximo: number; ventanaSegundos: number }) => ({
@@ -61,6 +63,7 @@ export class PoliticasService {
       avisoReactivacion: reactivacion.activa,
       avisoVenceHoy: venceHoy.activa,
       corteAutomaticoHora: corte.activa ? corte.parametros.hora : null,
+      creditoRevendedor: credito.activa ? { ...credito.parametros } : null,
       whatsappPropio,
       datosPorWhatsApp:
         whatsappPropio &&

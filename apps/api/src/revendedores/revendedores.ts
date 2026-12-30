@@ -1,5 +1,6 @@
 import type { Provider, Type } from '@nestjs/common';
 import { ComprasService } from './compras.service.js';
+import { CreditoService } from './credito.service.js';
 import { NivelesService } from './niveles.service.js';
 import { PagoEnLineaRevendedorController } from './pago-en-linea.controller.js';
 import { PagoEnLineaRevendedorService } from './pago-en-linea.service.js';
@@ -27,6 +28,7 @@ export const PROVEEDORES_REVENDEDORES: Provider[] = [
   RevendedoresService,
   NivelesService,
   SaldoService,
+  CreditoService,
   ComprasService,
   VentasService,
   PagoEnLineaRevendedorService,

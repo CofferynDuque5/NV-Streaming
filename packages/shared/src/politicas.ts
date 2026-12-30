@@ -13,7 +13,7 @@ import { type ClavePorDefinir, POR_DEFINIR } from './politicas-por-definir.js';
 import { exige2fa } from './roles.js';
 import { NOMBRES_COOKIE_SESION } from './sesion.js';
 import { COOKIE_MONEDA } from './ubicacion.js';
-import { horaTexto } from './whatsapp-avisos.js';
+import { horaTexto } from './horas.js';
 
 /**
  * Políticas y términos de NV Streaming (/politicas): el único lugar donde vive
@@ -78,6 +78,8 @@ export interface CifrasPoliticas {
   avisoVenceHoy: boolean;
   /** Hora (Venezuela) en que se libera el perfil de quien no renovó; `null` si está apagado. */
   corteAutomaticoHora: number | null;
+  /** Línea de crédito de los revendedores: hora del corte y qué se corta; `null` si está apagada. */
+  creditoRevendedor: { hora: number; alcance: 'credito' | 'todas' } | null;
   /** Los avisos por WhatsApp salen de nuestro propio número y no de la API de Meta. */
   whatsappPropio: boolean;
   /** Los datos nuevos de un perfil se envían solos por WhatsApp a quien lo aceptó. */
@@ -490,6 +492,11 @@ export function textoPoliticas(datos: {
           : []),
         'Compras a **precio de mayorista según tu nivel** (por ejemplo Bronce, Plata u Oro). Solo ves los planes que el acuerdo con su proveedor permite revender. Mira [lo que ganas en cada nivel](/revendedores/ganancias).',
         '**Saldo prepagado en dólares**: lo recargas con un pago manual que concilia el equipo y compras al momento. El saldo nunca queda en negativo.',
+        ...(cifras?.creditoRevendedor
+          ? [
+              `**Línea de crédito según tu nivel** (si tu nivel la tiene): compras sin saldo y pagas en un mes como máximo, contado desde tu primera compra a crédito. Antes de usarla ves el monto, el plazo y la hora exacta, y tienes que aceptarlos. **Si no pagas a tiempo, a las ${horaTexto(cifras.creditoRevendedor.hora)} (hora de Venezuela) del último día se cortan de inmediato ${cifras.creditoRevendedor.alcance === 'todas' ? 'todas las cuentas de tus clientes que manejas con NV' : 'todas las cuentas que compraste o renovaste con crédito'}** y se bloquea tu crédito. Al pagar la deuda completa se reactivan las que sigan vigentes. Valen las condiciones que aceptaste, aunque después cambien.`,
+            ]
+          : []),
         'El equipo puede fijar un **límite de compras por día** (el día se cuenta en hora de Venezuela).',
         'Según el servicio, se activa en la **cuenta propia de tu cliente** o en un **perfil de una cuenta que administra NV**; en ese caso el equipo le envía los datos del perfil.',
         'Tú le cobras a tu cliente: NV no le emite facturas ni le hace cobros automáticos.',

@@ -72,6 +72,8 @@ export function programaDe<T extends TipoAutomatizacion>(
 ): Programa | null {
   if (AUTOMATIZACIONES[tipo].disparo !== 'programada') return null;
   const p = parametros as Record<string, unknown>;
+  // La hora límite va escrita en cada crédito: se mira seguido para cortar justo entonces.
+  if (tipo === 'corte_credito_revendedor') return { tipo: 'intervalo', minutos: 5 };
   if (tipo === 'escalado_suspension') return { tipo: 'intervalo', minutos: MINUTOS_ESCALADO };
   if (typeof p['cadaMinutos'] === 'number') return { tipo: 'intervalo', minutos: p['cadaMinutos'] };
   if (Array.isArray(p['horas'])) return { tipo: 'diaria', horas: (p['horas'] as number[]).slice() };

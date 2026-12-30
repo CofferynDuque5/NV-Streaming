@@ -73,6 +73,8 @@ export function nivelPublico(
     beneficios: n.beneficios,
     orden: n.orden,
     activo: n.activo,
+    creditoUsd: dec2(n.creditoUsd),
+    creditoDias: n.creditoDias,
     revendedores: n._count?.revendedores ?? 0,
     descuentoPromedio,
   };

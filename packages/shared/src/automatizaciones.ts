@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ALCANCES_CORTE_CREDITO } from './credito-revendedor.js';
 import { montoSchema } from './esquemas/dinero.js';
 import { PRIORIDADES_TICKET } from './esquemas/soporte.js';
 
@@ -31,6 +32,8 @@ export const TIPOS_AUTOMATIZACION = [
   'vence_hoy',
   'renovacion_guardada',
   'corte_automatico',
+  'aviso_credito_revendedor',
+  'corte_credito_revendedor',
 ] as const;
 export type TipoAutomatizacion = (typeof TIPOS_AUTOMATIZACION)[number];
 
@@ -116,6 +119,18 @@ export const PARAMETROS_AUTOMATIZACION = {
     hora,
     diasAtras: entero(0, 7, 'días'),
     maxPorNoche: entero(1, 300, 'cortes'),
+  }),
+  aviso_credito_revendedor: z.object({
+    diasAntes: listaSinRepetir(
+      z.coerce.number({ error: DIAS_AVISO }).int(DIAS_AVISO).min(1, DIAS_AVISO).max(30, DIAS_AVISO),
+      5,
+      'los días de aviso',
+    ),
+    hora,
+  }),
+  corte_credito_revendedor: z.object({
+    hora,
+    alcance: z.enum(ALCANCES_CORTE_CREDITO, { error: 'Elige qué cuentas se cortan.' }),
   }),
 } as const satisfies Record<TipoAutomatizacion, z.ZodType>;
 
@@ -334,6 +349,30 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
     canales: ['correo'],
     activaPorDefecto: false,
     parametrosPorDefecto: { hora: 22, diasAtras: 2, maxPorNoche: 50 },
+  },
+  aviso_credito_revendedor: {
+    tipo: 'aviso_credito_revendedor',
+    nombre: 'Aviso del crédito por vencer',
+    descripcion:
+      'Le recuerda al revendedor cuánto debe, hasta qué día y hora puede pagar y qué cuentas se cortan si no paga. Sale los días que elijas y siempre el mismo día del vencimiento.',
+    grupo: 'cuentas',
+    disparo: 'programada',
+    canales: ['correo', 'whatsapp'],
+    canalesPorDefecto: ['correo', 'whatsapp'],
+    activaPorDefecto: true,
+    parametrosPorDefecto: { diasAntes: [7, 3, 1], hora: 9 },
+  },
+  corte_credito_revendedor: {
+    tipo: 'corte_credito_revendedor',
+    nombre: 'Línea de crédito de revendedores',
+    descripcion:
+      'Encendida, los revendedores de los niveles con crédito pueden comprar sin saldo, después de aceptar las condiciones. Si no pagan a tiempo, a la hora elegida se cortan sus cuentas y se bloquea su crédito. Lo que ya aceptaron no cambia: la hora y el alcance nuevos valen para los próximos créditos. Apagada, nadie puede usar crédito y no se corta a nadie.',
+    grupo: 'cuentas',
+    disparo: 'programada',
+    canales: ['correo', 'whatsapp'],
+    canalesPorDefecto: ['correo', 'whatsapp'],
+    activaPorDefecto: false,
+    parametrosPorDefecto: { hora: 22, alcance: 'credito' },
   },
 };
 

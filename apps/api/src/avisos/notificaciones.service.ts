@@ -59,6 +59,15 @@ const PLANTILLAS_COBRO_AUTOMATICO: readonly NombrePlantilla[] = [
   'metodoAutorizadoInvalido',
 ];
 
+/** A un revendedor se le escribe por WhatsApp solo si lo aceptó al abrir su crédito. */
+function whatsappRevendedor(
+  r: { telefono: string | null; creditos: { id: string }[] } | null,
+): { numero: string } | { motivo: string } {
+  if (!r?.creditos.length) return { motivo: 'WhatsApp solo se envía a quien lo aceptó.' };
+  const numero = r.telefono ? normalizarTelefono(r.telefono) : null;
+  return numero ? { numero } : { motivo: 'El revendedor no tiene un teléfono válido.' };
+}
+
 interface Destinatario {
   nombre: string;
   clienteId: string | null;
@@ -296,14 +305,21 @@ export class NotificacionesService {
     d: { clienteId: string } | { usuarioId: string },
   ): Promise<Destinatario | null> {
     if ('usuarioId' in d) {
-      const u = await this.prisma.usuario.findUnique({ where: { id: d.usuarioId } });
+      const u = await this.prisma.usuario.findUnique({
+        where: { id: d.usuarioId },
+        include: {
+          revendedor: {
+            select: { telefono: true, creditos: { select: { id: true }, take: 1 } },
+          },
+        },
+      });
       if (!u) return null;
       return {
         nombre: u.nombre,
         clienteId: null,
         usuarioId: u.id,
         correo: u.correo,
-        whatsapp: { motivo: 'WhatsApp solo se envía a clientes.' },
+        whatsapp: whatsappRevendedor(u.revendedor),
         deRevendedor: false,
         recibirRecordatorios: true,
       };

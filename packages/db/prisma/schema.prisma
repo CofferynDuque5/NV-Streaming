@@ -112,6 +112,7 @@ model Usuario {
   movimientosBilletera       MovimientoBilletera[]
   pedidosCreados             Pedido[]
   comprasReembolsadas        CompraRevendedor[]       @relation("CompraReembolsador")
+  creditosAceptados          CreditoRevendedor[]      @relation("CreditoAceptado")
   paginasEditadas            Pagina[]                 @relation("PaginaEditor")
   versionesPublicadas        VersionPagina[]
   mediosSubidos              Medio[]
@@ -1167,6 +1168,23 @@ enum TipoMovimientoSaldo {
   compra
   reembolso
   ajuste
+  /// NV pone lo que falta para una compra.
+  credito
+  /// Lo que entra al saldo y se usa para pagar el crédito.
+  pago_credito
+}
+
+enum EstadoCredito {
+  abierto
+  /// Venció sin pagarse y se cortaron las cuentas.
+  cortado
+  pagado
+}
+
+/// Qué se corta si no se paga: solo lo comprado a crédito o todo lo del revendedor.
+enum AlcanceCorteCredito {
+  credito
+  todas
 }
 
 enum TipoCompra {
@@ -1189,6 +1207,10 @@ model NivelRevendedor {
   /// Beneficios del nivel, uno por renglón (además de sus precios).
   beneficios    String[] @default([])
   orden         Int      @default(0)
+  /// Crédito de cada revendedor del nivel, en USD. 0 = sin crédito.
+  creditoUsd    Decimal  @default(0) @map("credito_usd") @db.Decimal(14, 2)
+  /// Días para pagarlo desde la primera compra a crédito (máximo 30).
+  creditoDias   Int      @default(30) @map("credito_dias")
   activo        Boolean  @default(true)
   creadoEn      DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
   actualizadoEn DateTime @updatedAt @map("actualizado_en") @db.Timestamptz(3)
@@ -1201,25 +1223,28 @@ model NivelRevendedor {
 
 /// Solicitud y ficha de un revendedor. El saldo es un reflejo del libro mayor (`movimientos_saldo`).
 model Revendedor {
-  id                  String           @id @default(uuid()) @db.Uuid
-  usuarioId           String           @unique @map("usuario_id") @db.Uuid
-  estado              EstadoRevendedor @default(solicitud)
-  nivelId             String?          @map("nivel_id") @db.Uuid
-  nombreComercial     String           @map("nombre_comercial") @db.VarChar(120)
-  documento           String?          @db.VarChar(40)
-  telefono            String?          @db.VarChar(20)
-  pais                String?          @db.Char(2)
+  id                   String           @id @default(uuid()) @db.Uuid
+  usuarioId            String           @unique @map("usuario_id") @db.Uuid
+  estado               EstadoRevendedor @default(solicitud)
+  nivelId              String?          @map("nivel_id") @db.Uuid
+  nombreComercial      String           @map("nombre_comercial") @db.VarChar(120)
+  documento            String?          @db.VarChar(40)
+  telefono             String?          @db.VarChar(20)
+  pais                 String?          @db.Char(2)
   /// Presentación que escribe al solicitar.
-  mensaje             String?          @db.VarChar(1000)
+  mensaje              String?          @db.VarChar(1000)
   /// Motivo del rechazo o de la suspensión.
-  motivoEstado        String?          @map("motivo_estado") @db.VarChar(500)
-  saldoUsd            Decimal          @default(0) @map("saldo_usd") @db.Decimal(14, 2)
+  motivoEstado         String?          @map("motivo_estado") @db.VarChar(500)
+  saldoUsd             Decimal          @default(0) @map("saldo_usd") @db.Decimal(14, 2)
   /// Compras permitidas por día; nulo usa el valor general.
-  limiteDiarioCompras Int?             @map("limite_diario_compras")
-  revisadoPorId       String?          @map("revisado_por_id") @db.Uuid
-  revisadoEn          DateTime?        @map("revisado_en") @db.Timestamptz(3)
-  creadoEn            DateTime         @default(now()) @map("creado_en") @db.Timestamptz(3)
-  actualizadoEn       DateTime         @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+  limiteDiarioCompras  Int?             @map("limite_diario_compras")
+  /// No puede pedir más crédito (se pone solo al cortar por falta de pago).
+  creditoBloqueado     Boolean          @default(false) @map("credito_bloqueado")
+  creditoMotivoBloqueo String?          @map("credito_motivo_bloqueo") @db.VarChar(300)
+  revisadoPorId        String?          @map("revisado_por_id") @db.Uuid
+  revisadoEn           DateTime?        @map("revisado_en") @db.Timestamptz(3)
+  creadoEn             DateTime         @default(now()) @map("creado_en") @db.Timestamptz(3)
+  actualizadoEn        DateTime         @updatedAt @map("actualizado_en") @db.Timestamptz(3)
 
   usuario         Usuario                    @relation("RevendedorUsuario", fields: [usuarioId], references: [id], onDelete: Restrict)
   nivel           NivelRevendedor?           @relation(fields: [nivelId], references: [id], onDelete: Restrict)
@@ -1231,6 +1256,7 @@ model Revendedor {
   compras         CompraRevendedor[]
   entregas        Entrega[]
   pagosRenovacion PagoRenovacionRevendedor[]
+  creditos        CreditoRevendedor[]
 
   @@index([estado, creadoEn(sort: Desc)])
   @@index([nivelId])
@@ -1316,6 +1342,40 @@ model PagoRenovacionRevendedor {
 }
 
 /// Libro mayor del saldo: solo se insertan filas (un disparador impide editarlas o borrarlas).
+/// Un ciclo de crédito: se acepta, se usa, y se salda o se corta. Las condiciones quedan
+/// fijas como se aceptaron, aunque después cambien el nivel o la automatización.
+model CreditoRevendedor {
+  id                    String              @id @default(uuid()) @db.Uuid
+  revendedorId          String              @map("revendedor_id") @db.Uuid
+  estado                EstadoCredito       @default(abierto)
+  limiteUsd             Decimal             @map("limite_usd") @db.Decimal(14, 2)
+  dias                  Int
+  horaCorte             Int                 @map("hora_corte") @db.SmallInt
+  alcance               AlcanceCorteCredito
+  usadoUsd              Decimal             @default(0) @map("usado_usd") @db.Decimal(14, 2)
+  pagadoUsd             Decimal             @default(0) @map("pagado_usd") @db.Decimal(14, 2)
+  terminosVersion       String              @map("terminos_version") @db.VarChar(20)
+  aceptadoEn            DateTime            @default(now()) @map("aceptado_en") @db.Timestamptz(3)
+  aceptadoPorId         String              @map("aceptado_por_id") @db.Uuid
+  /// Nulo hasta la primera compra a crédito, que es cuando empieza el plazo.
+  venceEn               DateTime?           @map("vence_en") @db.Timestamptz(3)
+  cortadoEn             DateTime?           @map("cortado_en") @db.Timestamptz(3)
+  pagadoEn              DateTime?           @map("pagado_en") @db.Timestamptz(3)
+  /// Las que cortó la falta de pago: son las que se reactivan al pagar.
+  suscripcionesCortadas String[]            @default([]) @map("suscripciones_cortadas") @db.Uuid
+  creadoEn              DateTime            @default(now()) @map("creado_en") @db.Timestamptz(3)
+  actualizadoEn         DateTime            @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  revendedor  Revendedor         @relation(fields: [revendedorId], references: [id], onDelete: Restrict)
+  aceptadoPor Usuario            @relation("CreditoAceptado", fields: [aceptadoPorId], references: [id], onDelete: Restrict)
+  compras     CompraRevendedor[]
+  movimientos MovimientoSaldo[]
+
+  @@index([revendedorId, creadoEn(sort: Desc)])
+  @@index([estado, venceEn])
+  @@map("creditos_revendedor")
+}
+
 model MovimientoSaldo {
   id                 String              @id @default(uuid()) @db.Uuid
   revendedorId       String              @map("revendedor_id") @db.Uuid
@@ -1325,17 +1385,20 @@ model MovimientoSaldo {
   saldoResultanteUsd Decimal             @map("saldo_resultante_usd") @db.Decimal(14, 2)
   recargaId          String?             @unique @map("recarga_id") @db.Uuid
   compraId           String?             @map("compra_id") @db.Uuid
+  creditoId          String?             @map("credito_id") @db.Uuid
   motivo             String?             @db.VarChar(500)
   autorId            String?             @map("autor_id") @db.Uuid
   creadoEn           DateTime            @default(now()) @map("creado_en") @db.Timestamptz(3)
 
-  revendedor Revendedor        @relation(fields: [revendedorId], references: [id], onDelete: Restrict)
-  recarga    RecargaSaldo?     @relation(fields: [recargaId], references: [id], onDelete: Restrict)
-  compra     CompraRevendedor? @relation(fields: [compraId], references: [id], onDelete: Restrict)
-  autor      Usuario?          @relation(fields: [autorId], references: [id], onDelete: Restrict)
+  revendedor Revendedor         @relation(fields: [revendedorId], references: [id], onDelete: Restrict)
+  recarga    RecargaSaldo?      @relation(fields: [recargaId], references: [id], onDelete: Restrict)
+  compra     CompraRevendedor?  @relation(fields: [compraId], references: [id], onDelete: Restrict)
+  credito    CreditoRevendedor? @relation(fields: [creditoId], references: [id], onDelete: Restrict)
+  autor      Usuario?           @relation(fields: [autorId], references: [id], onDelete: Restrict)
 
   @@index([revendedorId, creadoEn(sort: Desc)])
   @@index([compraId])
+  @@index([creditoId])
   @@map("movimientos_saldo")
 }
 
@@ -1349,6 +1412,8 @@ model CompraRevendedor {
   tipo              TipoCompra
   precioUsd         Decimal      @map("precio_usd") @db.Decimal(14, 2)
   estado            EstadoCompra @default(completada)
+  /// Crédito que cubrió una parte o todo el precio.
+  creditoId         String?      @map("credito_id") @db.Uuid
   /// La envía el panel para que un doble clic no compre dos veces.
   claveIdempotencia String       @map("clave_idempotencia") @db.VarChar(64)
   motivoReembolso   String?      @map("motivo_reembolso") @db.VarChar(500)
@@ -1356,11 +1421,12 @@ model CompraRevendedor {
   reembolsadaEn     DateTime?    @map("reembolsada_en") @db.Timestamptz(3)
   creadoEn          DateTime     @default(now()) @map("creado_en") @db.Timestamptz(3)
 
-  revendedor     Revendedor        @relation(fields: [revendedorId], references: [id], onDelete: Restrict)
-  plan           Plan              @relation(fields: [planId], references: [id], onDelete: Restrict)
-  cliente        Cliente           @relation(fields: [clienteId], references: [id], onDelete: Restrict)
-  suscripcion    Suscripcion       @relation(fields: [suscripcionId], references: [id], onDelete: Restrict)
-  reembolsadaPor Usuario?          @relation("CompraReembolsador", fields: [reembolsadaPorId], references: [id], onDelete: Restrict)
+  revendedor     Revendedor         @relation(fields: [revendedorId], references: [id], onDelete: Restrict)
+  plan           Plan               @relation(fields: [planId], references: [id], onDelete: Restrict)
+  cliente        Cliente            @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  suscripcion    Suscripcion        @relation(fields: [suscripcionId], references: [id], onDelete: Restrict)
+  credito        CreditoRevendedor? @relation(fields: [creditoId], references: [id], onDelete: Restrict)
+  reembolsadaPor Usuario?           @relation("CompraReembolsador", fields: [reembolsadaPorId], references: [id], onDelete: Restrict)
   movimientos    MovimientoSaldo[]
   entregas       Entrega[]
 
@@ -1369,6 +1435,7 @@ model CompraRevendedor {
   @@index([clienteId])
   @@index([suscripcionId])
   @@index([planId])
+  @@index([creditoId])
   @@map("compras_revendedor")
 }
 

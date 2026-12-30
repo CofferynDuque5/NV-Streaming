@@ -25,6 +25,7 @@ import { PRISMA } from '../comun/tokens.js';
 import { aUsd, D } from '../dinero/dinero.js';
 import { TasasService } from '../dinero/tasas.service.js';
 import { LimitesService } from '../limites/limites.service.js';
+import { pagarCredito } from './credito.js';
 import {
   bloquearRevendedor,
   exigirOperativo,
@@ -256,6 +257,10 @@ export class SaldoService {
         recargaId: id,
         autorId: auth.usuario.id,
       });
+      // La que trae servicios para renovar paga el crédito en `renovarPorRecarga`.
+      if (recarga.renovarIds.length === 0) {
+        await pagarCredito(tx, this.auditoria, r, auth.usuario.id, cliente);
+      }
       await this.auditoria.registrar(
         {
           actorId: auth.usuario.id,
@@ -371,6 +376,7 @@ export class SaldoService {
         motivo: e.motivo,
         autorId: auth.usuario.id,
       });
+      await pagarCredito(tx, this.auditoria, r, auth.usuario.id, cliente);
       await this.auditoria.registrar(
         {
           actorId: auth.usuario.id,

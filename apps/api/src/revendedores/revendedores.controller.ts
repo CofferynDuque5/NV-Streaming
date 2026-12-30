@@ -14,7 +14,9 @@ import {
 } from '@nestjs/common';
 import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import {
+  aceptarCreditoSchema,
   actualizarNivelRevendedorSchema,
+  bloqueoCreditoSchema,
   actualizarRevendedorSchema,
   ajusteSaldoSchema,
   aprobarRevendedorSchema,
@@ -64,6 +66,7 @@ import { MetodosCobroService } from '../dinero/metodos-cobro.service.js';
 import { CortesService } from '../suscripciones/cortes.service.js';
 import { revendedorPropio } from './libro-mayor.js';
 import { ComprasService } from './compras.service.js';
+import { CreditoService } from './credito.service.js';
 import { NivelesService } from './niveles.service.js';
 import { RevendedoresService } from './revendedores.service.js';
 import { SaldoService } from './saldo.service.js';
@@ -114,6 +117,7 @@ export class PanelRevendedorController {
     @Inject(VentasService) private readonly ventas: VentasService,
     @Inject(CortesService) private readonly cortes: CortesService,
     @Inject(PRISMA) private readonly prisma: PrismaClient,
+    @Inject(CreditoService) private readonly credito: CreditoService,
   ) {}
 
   /**
@@ -175,6 +179,26 @@ export class PanelRevendedorController {
   @RequierePermiso('reventa.usar')
   saldoPropio(@Auth() auth: ContextoAuth) {
     return this.saldo.miSaldo(auth);
+  }
+
+  /** Su línea de crédito: lo que puede usar, lo que debe y hasta cuándo puede pagar. */
+  @Get('credito')
+  @RequierePermiso('reventa.usar')
+  creditoPropio(@Auth() auth: ContextoAuth) {
+    return this.credito.mio(auth);
+  }
+
+  /** Acepta las condiciones del crédito que acaba de leer. */
+  @Post('credito/aceptar')
+  @RequierePermiso('reventa.usar')
+  @HttpCode(200)
+  @DocCuerpo(aceptarCreditoSchema)
+  aceptarCredito(
+    @Auth() auth: ContextoAuth,
+    @Body(validar(aceptarCreditoSchema)) cuerpo: z.output<typeof aceptarCreditoSchema>,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.credito.aceptar(auth, cuerpo, cliente);
   }
 
   @Get('recargas')
@@ -333,6 +357,7 @@ export class RevendedoresController {
     @Inject(NivelesService) private readonly niveles: NivelesService,
     @Inject(SaldoService) private readonly saldo: SaldoService,
     @Inject(ComprasService) private readonly compras: ComprasService,
+    @Inject(CreditoService) private readonly credito: CreditoService,
   ) {}
 
   @Get()
@@ -412,6 +437,25 @@ export class RevendedoresController {
     @Cliente() cliente: InfoCliente,
   ) {
     return this.compras.reembolsar(auth, id, cuerpo.motivo, cliente);
+  }
+
+  @Get(':id/credito')
+  @RequierePermiso('revendedores.ver')
+  verCredito(@Param('id', idValido) id: string) {
+    return this.credito.ver(id);
+  }
+
+  /** Quita o devuelve a un revendedor la posibilidad de usar crédito. */
+  @Put(':id/credito/bloqueo')
+  @RequierePermiso('revendedores.gestionar')
+  @DocCuerpo(bloqueoCreditoSchema)
+  bloquearCredito(
+    @Auth() auth: ContextoAuth,
+    @Param('id', idValido) id: string,
+    @Body(validar(bloqueoCreditoSchema)) cuerpo: z.output<typeof bloqueoCreditoSchema>,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.credito.bloquear(auth, id, cuerpo, cliente);
   }
 
   @Get('responsables-gestor')

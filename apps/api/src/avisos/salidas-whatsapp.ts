@@ -19,6 +19,9 @@ const PRIORIDADES: Partial<Record<NombrePlantilla, number>> = {
   renovacionConfirmada: 2,
   avisoRecuperacion: 2,
   venceHoy: 3,
+  creditoCortado: 2,
+  creditoPagado: 2,
+  creditoPorVencer: 3,
 };
 export const prioridadDe = (p: NombrePlantilla): number => PRIORIDADES[p] ?? 5;
 
@@ -30,13 +33,22 @@ export async function descartarAvisosDeCobro(
   tx: Prisma.TransactionClient,
   suscripcionId: string,
 ): Promise<void> {
-  const donde: Prisma.SalidaWhatsAppWhereInput = {
-    suscripcionId,
-    estado: 'pendiente',
-    plantilla: { in: [...PLANTILLAS_DE_COBRO] },
-  };
+  await descartar(tx, { suscripcionId, plantilla: { in: [...PLANTILLAS_DE_COBRO] } });
+}
+
+/** Lo mismo para los avisos de algo que no es una suscripción (p. ej. un crédito ya pagado). */
+export const descartarAvisosDeEntidad = (
+  tx: Prisma.TransactionClient,
+  entidad: string,
+  entidadId: string,
+): Promise<void> => descartar(tx, { notificacion: { entidad, entidadId } });
+
+async function descartar(
+  tx: Prisma.TransactionClient,
+  cuales: Prisma.SalidaWhatsAppWhereInput,
+): Promise<void> {
   const filas = await tx.salidaWhatsApp.findMany({
-    where: donde,
+    where: { ...cuales, estado: 'pendiente' },
     select: { id: true, notificacionId: true },
   });
   for (const f of filas) {

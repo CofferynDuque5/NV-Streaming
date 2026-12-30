@@ -1,3 +1,4 @@
+import { creditoVencido, exigirCredito, pagarCredito, usarCredito } from './credito.js';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Cliente, CompraRevendedor, Prisma, PrismaClient, Revendedor, Sesion } from '@nv/db';
 import {
@@ -264,6 +265,7 @@ export class ComprasService implements OnModuleInit {
       select: {
         estado: true,
         renovarIds: true,
+        revendedorId: true,
         renovacionResultado: true,
         revendedor: { include: { usuario: true } },
       },
@@ -277,7 +279,15 @@ export class ComprasService implements OnModuleInit {
       return;
     }
     let resultado: string;
+    let pagado = CERO;
     try {
+      // Con el plazo del crédito vencido la deuda va primero; si no, primero se renueva.
+      pagado = await this.prisma.$transaction(async (tx) => {
+        const r = await bloquearRevendedor(tx, recarga.revendedorId);
+        return (await creditoVencido(tx, r.id, new Date()))
+          ? pagarCredito(tx, this.auditoria, r, auth?.usuario.id ?? null, cliente)
+          : CERO;
+      });
       // Sin quien lo pida (pago en línea confirmado solo), se renueva a nombre del revendedor.
       const actor = auth ?? {
         usuario: recarga.revendedor.usuario,
@@ -297,11 +307,19 @@ export class ComprasService implements OnModuleInit {
           : `Se renovaron ${n} servicios (${usd(D(hecho.totalUsd))}).`;
     } catch (error) {
       if (!(error instanceof ErrorApp)) throw error;
-      resultado = `No se renovó: ${error.message} El saldo quedó acreditado.`.slice(0, 500);
+      const destino = pagado.gt(0)
+        ? `La recarga pagó primero ${usd(pagado)} de tu crédito vencido.`
+        : 'El saldo quedó acreditado.';
+      resultado = `No se renovó: ${error.message} ${destino}`.slice(0, 500);
     }
-    await this.prisma.recargaSaldo.update({
-      where: { id: recargaId },
-      data: { renovacionResultado: resultado },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.recargaSaldo.update({
+        where: { id: recargaId },
+        data: { renovacionResultado: resultado },
+      });
+      // Lo que sobró después de renovar (o todo, si no se pudo) paga su crédito.
+      const r = await bloquearRevendedor(tx, recarga.revendedorId);
+      await pagarCredito(tx, this.auditoria, r, auth?.usuario.id ?? null, cliente);
     });
   }
 
@@ -315,6 +333,7 @@ export class ComprasService implements OnModuleInit {
       tipo: 'renovacion' as const,
       suscripcionId,
       claveIdempotencia: `${e.claveIdempotencia}-${i}`,
+      ...(e.usarCredito ? { usarCredito: true } : {}),
     }));
     const previas = await this.lotePrevio(this.prisma, propio.id, pedidos);
     if (previas) return this.resultadoLote(propio.id, previas, true);
@@ -326,7 +345,7 @@ export class ComprasService implements OnModuleInit {
           exigirOperativo(r);
           const repetidas = await this.lotePrevio(tx, r.id, pedidos);
           if (repetidas) return { ids: repetidas, repetida: true };
-          await this.validarLote(tx, r, e.suscripcionIds);
+          await this.validarLote(tx, r, e.suscripcionIds, e.usarCredito);
           const ids: string[] = [];
           for (const p of pedidos) ids.push(await this.comprarRenovacion(tx, auth, r, p, cliente));
           return { ids, repetida: false };
@@ -344,7 +363,7 @@ export class ComprasService implements OnModuleInit {
   }
 
   /** Comprueba todo el lote antes de cobrar la primera renovación. */
-  private async validarLote(tx: Tx, r: Revendedor, ids: string[]) {
+  private async validarLote(tx: Tx, r: Revendedor, ids: string[], conCredito = false) {
     const encontrados = new Map(
       (await serviciosRenovables(tx, r, this.cifrador, ids)).map((x) => [
         x.suscripcion.id,
@@ -379,7 +398,9 @@ export class ComprasService implements OnModuleInit {
       );
     }
     const total = ids.reduce((t, id) => t.add(encontrados.get(id)!.precioUsd!), CERO);
-    if (r.saldoUsd.lt(total)) {
+    if (r.saldoUsd.lt(total) && conCredito) {
+      await exigirCredito(tx, r, total.sub(r.saldoUsd), new Date());
+    } else if (r.saldoUsd.lt(total)) {
       throw new ErrorApp(
         409,
         'SALDO_INSUFICIENTE',
@@ -462,7 +483,7 @@ export class ComprasService implements OnModuleInit {
     const plan = await this.planDelNivel(tx, r, e.planId);
     await exigirStock(tx, plan.id);
     const precio = plan.precio;
-    this.exigirSaldo(r, precio);
+    const creditoId = await this.asegurarSaldo(tx, auth, r, precio, e.usarCredito);
     let titular: Cliente;
     if (e.clienteId) {
       const existente = await tx.cliente.findFirst({
@@ -531,6 +552,7 @@ export class ComprasService implements OnModuleInit {
         suscripcionId: s.id,
         tipo: 'alta',
         precioUsd: precio,
+        creditoId,
         claveIdempotencia: e.claveIdempotencia,
       },
     });
@@ -589,7 +611,7 @@ export class ComprasService implements OnModuleInit {
       );
     }
     const plan = await this.planDelNivel(tx, r, s.planId);
-    this.exigirSaldo(r, plan.precio);
+    const creditoId = await this.asegurarSaldo(tx, auth, r, plan.precio, e.usarCredito);
     const compra = await tx.compraRevendedor.create({
       data: {
         revendedorId: r.id,
@@ -598,6 +620,7 @@ export class ComprasService implements OnModuleInit {
         suscripcionId: s.id,
         tipo: 'renovacion',
         precioUsd: plan.precio,
+        creditoId,
         claveIdempotencia: e.claveIdempotencia,
       },
     });
@@ -701,6 +724,8 @@ export class ComprasService implements OnModuleInit {
         });
         await solicitarRevocacion(tx, s.id, detalle, ahora);
       }
+      // Si debía, lo devuelto paga su crédito.
+      await pagarCredito(tx, this.auditoria, r, auth.usuario.id, info);
       await this.auditoria.registrar(
         {
           actorId: auth.usuario.id,
@@ -855,7 +880,20 @@ export class ComprasService implements OnModuleInit {
     return { id: plan.id, precio };
   }
 
-  private exigirSaldo(r: Revendedor, precio: Dec) {
+  /**
+   * El saldo alcanza, o lo que falta sale de su crédito si lo pidió. Devuelve el crédito
+   * usado, para saber qué se cortaría si no lo paga.
+   */
+  private async asegurarSaldo(
+    tx: Tx,
+    auth: ContextoAuth,
+    r: Revendedor,
+    precio: Dec,
+    conCredito = false,
+  ): Promise<string | null> {
+    if (r.saldoUsd.lt(precio) && conCredito) {
+      return usarCredito(tx, r, precio.sub(r.saldoUsd), auth.usuario.id, new Date());
+    }
     if (r.saldoUsd.lt(precio)) {
       throw new ErrorApp(
         409,
@@ -863,5 +901,6 @@ export class ComprasService implements OnModuleInit {
         `Tu saldo (${usd(r.saldoUsd)}) no alcanza para esta compra (${usd(precio)}). Recarga saldo e inténtalo de nuevo.`,
       );
     }
+    return null;
   }
 }
