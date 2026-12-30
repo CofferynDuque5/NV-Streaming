@@ -217,7 +217,7 @@ export function MiniaturaServicio({
         alt=""
         width={54}
         height={54}
-        loading="lazy"
+        fetchPriority="low"
         decoding="async"
         className={clsx(
           'shrink-0 rounded-[0.875rem] border border-borde-fuerte object-cover',

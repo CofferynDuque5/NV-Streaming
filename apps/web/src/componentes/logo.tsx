@@ -1,15 +1,34 @@
 import clsx from 'clsx';
 import Link from 'next/link';
 
-/** Isotipo NV: el monograma del logo oficial (archivo de 3 KB, nítido hasta 42 px). */
+/**
+ * Imagen de la marca en AVIF (la mitad de peso), con WebP para navegadores antiguos. Está
+ * en todas las páginas y arriba del todo: lo que pesa retrasa la primera pintura en móviles.
+ */
+export function ImagenMarca({
+  archivo,
+  ...resto
+}: {
+  archivo: 'marca' | 'isotipo';
+  width: number;
+  height: number;
+  className?: string;
+}) {
+  return (
+    <picture className="contents">
+      <source srcSet={`/marca/${archivo}.avif`} type="image/avif" />
+      <img src={`/marca/${archivo}.webp`} alt="" decoding="async" {...resto} />
+    </picture>
+  );
+}
+
+/** Isotipo NV: el monograma del logo oficial (1 KB, nítido hasta 42 px). */
 export function Isotipo({ className }: { className?: string }) {
   return (
-    <img
-      src="/marca/isotipo.webp"
-      alt=""
+    <ImagenMarca
+      archivo="isotipo"
       width={32}
       height={32}
-      decoding="async"
       className={clsx('size-8 shrink-0 rounded-[9px] bg-black ring-1 ring-white/10', className)}
     />
   );
@@ -39,14 +58,7 @@ export function LogoTienda({ className, compacto }: { className?: string; compac
       className={clsx('nv-logo inline-flex shrink-0 items-center gap-2 rounded-lg', className)}
       aria-label="NV Streaming, inicio"
     >
-      <img
-        src="/marca/marca.webp"
-        alt=""
-        width={62}
-        height={48}
-        decoding="async"
-        className="h-10 w-auto nav:h-12"
-      />
+      <ImagenMarca archivo="marca" width={62} height={48} className="h-10 w-auto nav:h-12" />
       <span className="grid leading-none">
         <b
           className={clsx(

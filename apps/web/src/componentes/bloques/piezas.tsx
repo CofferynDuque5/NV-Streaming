@@ -249,8 +249,7 @@ export function ImagenMedio({
         <img
           src={urlMedio(medioId)}
           alt={alt}
-          loading={prioritaria ? 'eager' : 'lazy'}
-          fetchPriority={prioritaria ? 'high' : 'auto'}
+          fetchPriority={prioritaria ? 'high' : 'low'}
           decoding="async"
           className="absolute inset-0 size-full object-cover"
         />

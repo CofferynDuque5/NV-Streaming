@@ -6,7 +6,6 @@ import {
   type ServicioTienda,
   type SuscripcionPublica,
 } from '@nv/shared';
-import clsx from 'clsx';
 
 /*
  * Piezas que comparten el carrito lateral y la página del carrito. Sin
@@ -37,18 +36,6 @@ export function porPopularidad(servicios: ServicioTienda[]): ServicioTienda[] {
         a.i - b.i,
     )
     .map(({ s }) => s);
-}
-
-/** Barra que brilla mientras la API calcula un precio. */
-export function Esqueleto({ ancho = 'w-16' }: { ancho?: string }) {
-  return (
-    <span
-      className={clsx(
-        'inline-block h-4 animate-pulse rounded-md bg-[linear-gradient(90deg,rgb(140_160_255/0.12),rgb(140_160_255/0.28),rgb(140_160_255/0.12))]',
-        ancho,
-      )}
-    />
-  );
 }
 
 /** Nombre de la opción de un plan: su duración (y su nombre si hay dos con la misma). */

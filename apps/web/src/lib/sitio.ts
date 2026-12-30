@@ -1,4 +1,4 @@
-import type { CatalogoPublico, PaginaPublicada } from '@nv/shared';
+import type { CatalogoPublico, PaginaPublicada, RutaPublicada } from '@nv/shared';
 import type { Metadata } from 'next';
 import type { ContextoBloques } from '@/componentes/bloques/bloques';
 import { catalogoTienda, leerTemaPublico, mayoristaTienda, monedaTienda } from './tienda';
@@ -25,6 +25,16 @@ export async function leerPaginaPublicada(
     return r.ok ? ((await r.json()) as PaginaPublicada) : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** Rutas y fechas de las páginas publicadas en el editor, para el mapa del sitio. */
+export async function leerPaginasPublicadas(): Promise<RutaPublicada[]> {
+  try {
+    const r = await fetch(`${API}/api/v1/sitio/publico/paginas`, CACHE_SITIO);
+    return r.ok ? ((await r.json()) as RutaPublicada[]) : [];
+  } catch {
+    return [];
   }
 }
 

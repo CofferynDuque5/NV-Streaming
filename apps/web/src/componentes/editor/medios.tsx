@@ -243,7 +243,7 @@ export function BibliotecaMedios({
                 onClick={() => onElegir(m)}
               >
                 <span className="ed-med-img">
-                  <img src={m.url} alt="" loading="lazy" />
+                  <img src={m.url} alt="" fetchPriority="low" decoding="async" />
                 </span>
                 <b>{m.nombre}</b>
                 <small>{m.textoAlternativo}</small>

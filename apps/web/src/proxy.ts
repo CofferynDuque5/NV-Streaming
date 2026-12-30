@@ -10,6 +10,7 @@ import { CABECERA_NONCE, politicaContenido } from '@/lib/csp';
 /** Rutas de los paneles: sin cookie de sesión se redirige al inicio de sesión. */
 const PANELES = [
   '/admin',
+  '/editor',
   '/revendedor',
   '/cuenta',
   '/ajustes',

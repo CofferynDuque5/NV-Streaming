@@ -22,6 +22,9 @@ const config: NextConfig = {
   reactStrictMode: true,
   ...(autonomo ? { output: 'standalone' as const } : {}),
   experimental: {
+    // Menos archivos de JavaScript y más grandes: en móviles lentos cada petición extra
+    // retrasa la primera pintura más que unos KB repetidos entre páginas.
+    turbopackChunking: { requestCost: 400_000, minChunkSize: 60_000 },
     // Las reescrituras a /api cortan a los 30 s por defecto; el asistente con el modelo
     // local puede tardar hasta un par de minutos en contestar.
     proxyTimeout: 150_000,

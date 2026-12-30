@@ -139,7 +139,7 @@ function TarjetaCartelera({ e }: { e: BloqueDe<'cartelera'>['elementos'][number]
           <img
             src={urlMedio(e.imagen.medioId)}
             alt={e.imagen.alt}
-            loading="lazy"
+            fetchPriority="low"
             decoding="async"
             className="absolute inset-0 -z-10 size-full object-cover"
           />

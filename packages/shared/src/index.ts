@@ -34,6 +34,7 @@ export * from './categorias.js';
 export * from './contrasenas.js';
 export * from './cupones.js';
 export * from './tienda.js';
+export * from './contacto.js';
 export * from './tipos-equipo.js';
 export * from './esquemas/caja.js';
 export * from './tipos-caja.js';

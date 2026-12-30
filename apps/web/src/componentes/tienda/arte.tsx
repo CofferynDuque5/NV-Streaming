@@ -24,7 +24,7 @@ export function ArteServicio({
   categoria: CategoriaServicio | null;
   color: string;
   className?: string;
-  /** La imagen principal de la página: se carga sin esperar. */
+  /** La imagen principal de la página: se descarga antes que las demás. */
   prioridad?: boolean;
   decorativa?: boolean;
   /** Tamaño del orbe cuando no hay imagen (en espacios pequeños, «sm»). */
@@ -59,8 +59,7 @@ export function ArteServicio({
       alt={decorativa ? '' : `Tarjeta de ${nombre}`}
       width={258}
       height={397}
-      loading={prioridad ? 'eager' : 'lazy'}
-      fetchPriority={prioridad ? 'high' : undefined}
+      fetchPriority={prioridad ? 'high' : 'low'}
       decoding="async"
       className={clsx(
         'max-w-full object-contain drop-shadow-[0_18px_30px_rgb(0_0_0/0.55)]',

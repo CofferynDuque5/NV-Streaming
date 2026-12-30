@@ -27,10 +27,10 @@ import {
   useRecienAgregado,
 } from '@/lib/carrito';
 import { precioTexto } from '@/lib/precios';
+import { AroCarga } from '@/componentes/ui/indicador-carga';
 import { ArteServicio } from './arte';
 import { useAgregarAlCarrito } from './boton-carrito';
 import {
-  Esqueleto,
   nombreOpcion,
   porPopularidad,
   RUTA_MIS_SUSCRIPCIONES,
@@ -439,7 +439,7 @@ export function CarritoLateral({
                       <div className="grid justify-items-end gap-1.5">
                         {cotizando ? (
                           <>
-                            <Esqueleto />
+                            <AroCarga />
                             <span className="sr-only">Calculando el precio</span>
                           </>
                         ) : linea ? (
@@ -531,7 +531,7 @@ export function CarritoLateral({
                         </b>
                       </>
                     ) : (
-                      <Esqueleto ancho="w-28" />
+                      <AroCarga />
                     )}
                   </span>
                 </div>

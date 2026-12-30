@@ -327,11 +327,6 @@ export function duracionesCatalogo(
     }));
 }
 
-/** Enlace para abrir un chat de WhatsApp con el número (y un texto opcional). */
-export function enlaceWhatsapp(numero: string, texto?: string): string {
-  return `https://wa.me/${numero}${texto ? `?text=${encodeURIComponent(texto)}` : ''}`;
-}
-
 /**
  * Precio de un combo en una moneda, lo que costaría por separado y el
  * porcentaje que se ahorra (redondeado hacia abajo). null si esa moneda no

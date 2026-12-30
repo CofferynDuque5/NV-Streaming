@@ -8,7 +8,18 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: '*',
       allow: '/',
-      disallow: ['/admin', '/cuenta', '/panel', '/revendedor', '/ajustes', '/api', '/pago-sandbox'],
+      // «/revendedor/» con barra: «/revendedores/ganancias» sí es pública.
+      disallow: [
+        '/admin',
+        '/editor',
+        '/cuenta',
+        '/panel',
+        '/revendedor$',
+        '/revendedor/',
+        '/ajustes',
+        '/api',
+        '/pago-sandbox',
+      ],
     },
     sitemap: `${ORIGEN}/sitemap.xml`,
   };

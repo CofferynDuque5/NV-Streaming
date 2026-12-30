@@ -1,55 +1,40 @@
 import {
   BLOQUES_INICIO,
-  type CatalogoPublico,
   INFO_CATEGORIA,
   planMasBarato,
   REGLAS_COBRO,
   type ServicioTienda,
-  serviciosTienda,
 } from '@nv/shared';
 import clsx from 'clsx';
 import { Globe, Headset, type LucideIcon, Plus, Zap } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { type CSSProperties, cache } from 'react';
+import type { CSSProperties } from 'react';
 import { combosTienda } from '@/componentes/bloques/bloques-tienda';
 import { CarrilCombos } from '@/componentes/bloques/bloques-vitrina';
 import { ArteServicio } from '@/componentes/tienda/arte';
 import { ComentariosServicio } from '@/componentes/tienda/comentarios';
 import { AvisoMayorista } from '@/componentes/tienda/aviso-mayorista';
+import {
+  datosMigas,
+  datosProducto,
+  DatosEstructurados,
+} from '@/componentes/tienda/datos-estructurados';
 import { Carril } from '@/componentes/tienda/deslizables';
 import { CompartirEnlace, DetalleServicio, type SaldoDetalle } from '@/componentes/tienda/detalle';
 import { Migas } from '@/componentes/tienda/migas';
 import { TarjetaServicio } from '@/componentes/tienda/tarjeta-servicio';
-import { leerCatalogo, leerPaginaPublicada } from '@/lib/sitio';
-import {
-  catalogoTienda,
-  leerTemaPublico,
-  mayoristaTienda,
-  monedaTienda,
-  sesionTienda,
-} from '@/lib/tienda';
+import { servicioDe } from '@/lib/servicio-tienda';
+import { leerPaginaPublicada } from '@/lib/sitio';
+import { leerTemaPublico, mayoristaTienda, monedaTienda, sesionTienda } from '@/lib/tienda';
 
 type Parametros = Record<string, string | string[] | undefined>;
 
-async function servicioDe(slug: string): Promise<{
-  item: ServicioTienda;
-  todos: ServicioTienda[];
-  catalogo: CatalogoPublico;
-} | null> {
-  const buscar = (catalogo: CatalogoPublico | null) => {
-    if (!catalogo) return null;
-    const todos = serviciosTienda(catalogo);
-    const item = todos.find((s) => s.servicio.slug === slug);
-    return item ? { item, todos, catalogo } : null;
-  };
-  // Un servicio recién creado aún no está en la copia en caché: se lee de nuevo sin ella.
-  return buscar(await catalogoTienda()) ?? (await catalogoFresco().then(buscar));
-}
-
-/** Catálogo sin caché, una sola vez por petición (lo usan la página y sus metadatos). */
-const catalogoFresco = cache(() => leerCatalogo(true));
+/** Descripción del servicio, o una general si el equipo no escribió la suya. */
+const descripcionDe = (s: ServicioTienda['servicio']) =>
+  s.descripcion ??
+  `${s.nombre} en NV Streaming: elige tu plan, paga en tu moneda y gestiónalo desde tu panel.`;
 
 export async function generateMetadata({
   params,
@@ -59,12 +44,11 @@ export async function generateMetadata({
   const datos = await servicioDe((await params).servicio);
   if (!datos) return { title: 'Servicio no encontrado' };
   const { servicio } = datos.item;
-  const descripcion =
-    servicio.descripcion ??
-    `${servicio.nombre} en NV Streaming: elige tu plan, paga en tu moneda y gestiónalo desde tu panel.`;
+  const descripcion = descripcionDe(servicio);
   return {
     title: servicio.nombre,
     description: descripcion,
+    alternates: { canonical: `/catalogo/${servicio.slug}` },
     openGraph: { title: servicio.nombre, description: descripcion },
   };
 }
@@ -154,8 +138,29 @@ export default async function DetalleServicioPagina({
   const juego = item.planes.length > 0 && item.planes.every((p) => p.tipo !== 'suscripcion');
   const whatsapp = tema.contacto.whatsapp;
 
+  const migas = [
+    { texto: 'Inicio', href: '/' },
+    { texto: 'Catálogo', href: '/catalogo' },
+    ...(categoria && servicio.categoria
+      ? [{ texto: categoria.nombre, href: `/catalogo?categoria=${servicio.categoria}` }]
+      : []),
+    { texto: servicio.nombre },
+  ];
+  // Siempre los precios del público, también si quien mira es un revendedor.
+  const producto = datosProducto({
+    nombre: servicio.nombre,
+    slug: servicio.slug,
+    descripcion: descripcionDe(servicio),
+    imagen: item.arte,
+    categoria: categoria?.nombre ?? null,
+    planes: item.planes,
+    moneda,
+  });
+
   return (
     <div className="@container relative isolate">
+      {producto && <DatosEstructurados datos={producto} />}
+      <DatosEstructurados datos={datosMigas(migas, `/catalogo/${servicio.slug}`)} />
       {v.portada && (
         // Fondo de portada: la escena del servicio detrás de la cabecera, que se funde con la página.
         <div
@@ -176,16 +181,7 @@ export default async function DetalleServicioPagina({
         </div>
       )}
       <div className="contenedor grid gap-7 pt-7 pb-16">
-        <Migas
-          pasos={[
-            { texto: 'Inicio', href: '/' },
-            { texto: 'Catálogo', href: '/catalogo' },
-            ...(categoria && servicio.categoria
-              ? [{ texto: categoria.nombre, href: `/catalogo?categoria=${servicio.categoria}` }]
-              : []),
-            { texto: servicio.nombre },
-          ]}
-        />
+        <Migas pasos={migas} />
         {mayorista && <AvisoMayorista mayorista={mayorista} />}
         <DetalleServicio
           servicioId={servicio.id}
@@ -358,7 +354,7 @@ export default async function DetalleServicioPagina({
                     <img
                       src={e.imagen}
                       alt={e.titulo}
-                      loading="lazy"
+                      fetchPriority="low"
                       decoding="async"
                       className="absolute inset-0 size-full object-cover transition-transform duration-500 hover:scale-105"
                     />

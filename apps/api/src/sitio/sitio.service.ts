@@ -15,6 +15,7 @@ import {
   PALETA_PREDETERMINADA,
   PLANTILLAS_PAGINA,
   type PaginaPublicada,
+  type RutaPublicada,
   type PaginaSitioDetalle,
   type PaginaSitioResumen,
   type PaletaSitio,
@@ -403,6 +404,20 @@ export class SitioService {
       numero: v.numero,
       publicadaEn: iso(v.publicadaEn)!,
     };
+  }
+
+  /** Direcciones que ve el público hoy: sin borradores, archivadas ni reservadas. */
+  async rutasPublicadas(): Promise<RutaPublicada[]> {
+    const paginas = await this.prisma.pagina.findMany({
+      where: { archivada: false, versionPublicada: { isNot: null } },
+      select: { ruta: true, versionPublicada: { select: { publicadaEn: true } } },
+      orderBy: { ruta: 'asc' },
+    });
+    return paginas.flatMap((p) =>
+      p.versionPublicada && !esRutaReservada(p.ruta)
+        ? [{ ruta: p.ruta, publicadaEn: iso(p.versionPublicada.publicadaEn)! }]
+        : [],
+    );
   }
 
   // ---------------------------------------------------------------- Tema
