@@ -1,10 +1,11 @@
 import { type ListaRenovaciones, listarRenovacionesSchema } from '@nv/shared';
 import type { Metadata } from 'next';
+import { AvisoCredito } from '@/componentes/revendedor/credito-piezas';
 import { AvisosRevendedor, CabeceraPanel, Nota, SinResumen } from '@/componentes/revendedor/panel';
 import { Renovaciones } from '@/componentes/revendedor/renovaciones';
 import { leerApi } from '@/lib/api-servidor';
 import { leerFiltro } from '@/lib/consulta';
-import { bloqueoVenta, leerResumenRevendedor } from '@/lib/panel-revendedor';
+import { bloqueoVenta, leerCreditoRevendedor, leerResumenRevendedor } from '@/lib/panel-revendedor';
 import { requerirSesion } from '@/lib/sesion';
 
 export const metadata: Metadata = { title: 'Renovaciones' };
@@ -16,9 +17,10 @@ export default async function PaginaRenovaciones({
 }) {
   await requerirSesion({ roles: ['revendedor'] });
   const { filtro } = leerFiltro(listarRenovacionesSchema, await searchParams);
-  const [{ estado, datos: r }, { datos: lista }] = await Promise.all([
+  const [{ estado, datos: r }, { datos: lista }, credito] = await Promise.all([
     leerResumenRevendedor(),
     leerApi<ListaRenovaciones>(`/revendedor/renovaciones?filtro=${filtro.filtro}`),
+    leerCreditoRevendedor(),
   ]);
   const cabecera = (
     <CabeceraPanel
@@ -38,11 +40,13 @@ export default async function PaginaRenovaciones({
     <>
       {cabecera}
       <AvisosRevendedor revendedor={r.revendedor} soloEstado />
+      <AvisoCredito credito={credito} />
       <Renovaciones
         // Al cambiar de filtro o tras renovar se empieza con la selección vacía.
         key={lista.filtro}
         lista={lista}
         saldoUsd={r.revendedor.saldoUsd}
+        credito={credito}
         bloqueo={bloqueoVenta(r.revendedor)}
       />
       <Nota>

@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import type { Prisma, PrismaClient, Revendedor } from '@nv/db';
+import type { Prisma, PrismaClient, Revendedor, TipoMovimientoSaldo } from '@nv/db';
 import {
   type AjusteSaldoEntrada,
   type ConfirmarRecargaEntrada,
@@ -155,6 +155,8 @@ export class SaldoService {
     const recientes = {
       revendedorId: r.id,
       creadoEn: { gte: new Date(Date.now() - 30 * 24 * 3600_000) },
+      // El crédito no es dinero suyo: ni entra al usarlo ni se gasta al pagarlo.
+      tipo: { notIn: ['credito', 'pago_credito'] as TipoMovimientoSaldo[] },
     };
     const [porEstado, totalMovimientos, entradas, salidas] = await Promise.all([
       this.prisma.recargaSaldo.groupBy({

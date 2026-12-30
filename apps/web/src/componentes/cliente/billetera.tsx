@@ -26,6 +26,7 @@ import {
   Landmark,
   LoaderCircle,
   Plus,
+  CreditCard,
   RotateCcw,
   Send,
   ShoppingCart,
@@ -125,6 +126,7 @@ const rutaSaldo = (revendedor: boolean) => (revendedor ? '/revendedor' : '/mi/bi
 const MONTOS_RAPIDOS = ['5.00', '10.00', '20.00', '50.00'];
 const ID_FORMULARIO = 'recargar';
 const ID_METODO = 'recarga-metodo';
+const ID_MONTO = 'recarga-monto';
 const ID_ACCION = 'recarga-accion';
 const COLORES_METODO = ['#4f8dff', '#22d3ee', '#10b981', '#a855f7', '#f59e0b'];
 
@@ -1178,6 +1180,21 @@ const TIPO_MOVIMIENTO: Record<TipoMovimiento, [string, string, ReactNode]> = {
     'border-exito/40 bg-exito/[0.08] text-exito',
     <RotateCcw key="e" className="size-4" />,
   ],
+  credito: [
+    'Crédito usado',
+    'border-aviso/40 bg-aviso/[0.08] text-aviso',
+    <CreditCard key="k" className="size-4" />,
+  ],
+  pago_credito: [
+    'Pago de tu crédito',
+    'border-peligro/35 bg-peligro/[0.06] text-peligro',
+    <CreditCard key="g" className="size-4" />,
+  ],
+};
+
+const DETALLE_CREDITO: Partial<Record<MovimientoVista['tipo'], string>> = {
+  credito: 'Completó tu compra',
+  pago_credito: 'Baja lo que debes',
 };
 
 /** «Activación · NV Cine · Mensual» para una compra; el nombre del tipo para lo demás. */
@@ -1210,6 +1227,8 @@ function ListaMovimientos({
         ['recarga', 'Recargas'],
         ['compra', 'Compras'],
         ['reembolso', 'Reembolsos'],
+        ['credito', 'Crédito'],
+        ['pago_credito', 'Pagos de crédito'],
         ['ajuste', 'Ajustes'],
       ]
     : [
@@ -1272,7 +1291,7 @@ function ListaMovimientos({
                     ) : m.recarga ? (
                       `Recarga ${m.recarga.referencia}`
                     ) : (
-                      m.motivo
+                      (m.motivo ?? DETALLE_CREDITO[m.tipo])
                     )}
                   </small>
                 </div>
@@ -1374,6 +1393,9 @@ export function VistaBilletera({ datos }: { datos: DatosBilletera }) {
   const tasa = tasaDe(moneda, tasas);
   const deMoneda = metodos.filter((m) => m.moneda === moneda);
   const metodo = deMoneda.find((m) => m.id === metodoId) ?? null;
+  // El revendedor elige primero el método y con eso sabe cuánto paga y en qué moneda.
+  const metodoPrimero = Boolean(revendedor);
+  const conMoneda = !metodoPrimero || metodo !== null;
 
   // Lo que se paga (en la moneda elegida) y lo que se recibe de saldo (USD), estimados.
   let montoUsd: number | null = null;
@@ -1440,9 +1462,12 @@ export function VistaBilletera({ datos }: { datos: DatosBilletera }) {
     if (metodo && metodo.moneda !== m) setMetodoId(null);
   }
 
-  function elegirMetodo(id: string) {
-    setMetodoId(id);
-    if (!window.matchMedia('(min-width: 80rem)').matches) setTimeout(() => irA(ID_ACCION), 60);
+  function elegirMetodo(m: MetodoCobroPublico) {
+    if (m.moneda !== moneda) elegirMoneda(m.moneda);
+    setMetodoId(m.id);
+    if (!window.matchMedia('(min-width: 80rem)').matches) {
+      setTimeout(() => irA(metodoPrimero ? ID_MONTO : ID_ACCION), 60);
+    }
   }
 
   function reenviar(r: RecargaVista) {
@@ -1526,81 +1551,74 @@ export function VistaBilletera({ datos }: { datos: DatosBilletera }) {
         ? [{ v: montoFaltante, falta: true }]
         : []),
     ];
-    formulario = (
-      <div id={ID_FORMULARIO} className="grid scroll-mt-24 gap-4">
-        <header className="grid gap-1">
-          <h2 className="text-[clamp(1.25rem,2.6vw,1.6rem)]">Recargar saldo</h2>
-          <p className="text-[0.85rem] text-tinta-suave">
-            Pagas primero y luego nos envías el comprobante.
-          </p>
-        </header>
-
-        <BloquePago numero={1} titulo="¿Cuánto quieres recargar?">
-          <div
-            role="group"
-            aria-label="Montos rápidos"
-            className="grid grid-cols-3 gap-2 sm:grid-cols-5"
-          >
-            {chips.map(({ v, falta }) => {
-              const elegido = monto.tipo === 'rapido' && monto.usd === v;
-              return (
-                <button
-                  key={v}
-                  type="button"
-                  aria-pressed={elegido}
-                  onClick={() => {
-                    setMonto({ tipo: 'rapido', usd: v });
-                    setErrorMonto(undefined);
-                  }}
+    const bloqueMonto = (
+      <BloquePago numero={metodoPrimero ? 2 : 1} titulo="¿Cuánto quieres recargar?" id={ID_MONTO}>
+        <div
+          role="group"
+          aria-label="Montos rápidos"
+          className="grid grid-cols-3 gap-2 sm:grid-cols-5"
+        >
+          {chips.map(({ v, falta }) => {
+            const elegido = monto.tipo === 'rapido' && monto.usd === v;
+            return (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={elegido}
+                onClick={() => {
+                  setMonto({ tipo: 'rapido', usd: v });
+                  setErrorMonto(undefined);
+                }}
+                className={clsx(
+                  'grid min-w-0 justify-items-center gap-0.5 rounded-[0.875rem] border px-1.5 py-3 transition-colors',
+                  elegido
+                    ? 'border-marca bg-marca-suave shadow-[inset_0_0_0_1px_var(--nv-marca)]'
+                    : falta
+                      ? 'border-aviso/50 bg-hundida/50 hover:border-aviso'
+                      : 'border-borde-fuerte bg-hundida/50 hover:border-marca/60',
+                )}
+              >
+                <b className="font-titulo text-[1.05rem] whitespace-nowrap">{usd(v)}</b>
+                <span
                   className={clsx(
-                    'grid min-w-0 justify-items-center gap-0.5 rounded-[0.875rem] border px-1.5 py-3 transition-colors',
-                    elegido
-                      ? 'border-marca bg-marca-suave shadow-[inset_0_0_0_1px_var(--nv-marca)]'
-                      : falta
-                        ? 'border-aviso/50 bg-hundida/50 hover:border-aviso'
-                        : 'border-borde-fuerte bg-hundida/50 hover:border-marca/60',
+                    'max-w-full truncate text-[0.72rem]',
+                    falta ? 'text-aviso' : 'text-tinta-suave',
                   )}
                 >
-                  <b className="font-titulo text-[1.05rem] whitespace-nowrap">{usd(v)}</b>
-                  <span
-                    className={clsx(
-                      'max-w-full truncate text-[0.72rem]',
-                      falta ? 'text-aviso' : 'text-tinta-suave',
-                    )}
-                  >
-                    {falta
-                      ? 'Lo que falta'
-                      : tasa
-                        ? formatearMonto(aMoneda(Number(v), moneda, tasa), moneda)
-                        : ''}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                  {falta
+                    ? 'Lo que falta'
+                    : tasa && conMoneda
+                      ? formatearMonto(aMoneda(Number(v), moneda, tasa), moneda)
+                      : ''}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-          <div className="grid gap-1.5">
-            <label htmlFor={idMonto} className="text-sm font-semibold">
-              Otro monto en dólares
-            </label>
-            <input
-              id={idMonto}
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder="Ej.: 15"
-              value={monto.tipo === 'otro' ? monto.texto : ''}
-              onChange={(e) => {
-                setMonto({ tipo: 'otro', texto: e.target.value });
-                setErrorMonto(undefined);
-              }}
-              onBlur={() => setTocadoMonto(true)}
-              aria-invalid={eVisible === 'mal' ? true : undefined}
-              aria-describedby={`${idMonto}-m`}
-              className={claseEntrada(monto.tipo === 'otro' || eVisible === 'mal' ? eVisible : '')}
-            />
-            <Mensaje id={`${idMonto}-m`} estado={eVisible} texto={tVisible} />
-          </div>
+        <div className="grid gap-1.5">
+          <label htmlFor={idMonto} className="text-sm font-semibold">
+            Otro monto en dólares
+          </label>
+          <input
+            id={idMonto}
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="Ej.: 15"
+            value={monto.tipo === 'otro' ? monto.texto : ''}
+            onChange={(e) => {
+              setMonto({ tipo: 'otro', texto: e.target.value });
+              setErrorMonto(undefined);
+            }}
+            onBlur={() => setTocadoMonto(true)}
+            aria-invalid={eVisible === 'mal' ? true : undefined}
+            aria-describedby={`${idMonto}-m`}
+            className={claseEntrada(monto.tipo === 'otro' || eVisible === 'mal' ? eVisible : '')}
+          />
+          <Mensaje id={`${idMonto}-m`} estado={eVisible} texto={tVisible} />
+        </div>
 
+        {!metodoPrimero && (
           <div className="grid gap-2">
             <Titulillo>Vas a pagar en</Titulillo>
             <div role="group" aria-label="Moneda del pago" className="flex flex-wrap gap-2">
@@ -1619,77 +1637,86 @@ export function VistaBilletera({ datos }: { datos: DatosBilletera }) {
               ))}
             </div>
           </div>
+        )}
 
-          {montoMoneda && montoUsd !== null && tasa && (
-            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 rounded-[1.125rem] border border-borde-fuerte bg-hundida/60 p-3.5">
-              <div className="grid min-w-0 gap-0.5">
-                <span className="text-xs text-tinta-suave">Pagas</span>
-                <b className="truncate font-titulo text-xl font-extrabold tabular-nums">
-                  {formatearMonto(montoMoneda, moneda)}
-                </b>
-              </div>
-              <span
-                className="grid size-8.5 place-items-center rounded-full border border-borde-fuerte text-cian"
-                aria-hidden="true"
-              >
-                <ArrowRight className="size-4" />
-              </span>
-              <div className="grid min-w-0 gap-0.5">
-                <span className="text-xs text-tinta-suave">Recibes de saldo</span>
-                <b className="truncate font-titulo text-xl font-extrabold text-exito tabular-nums">
-                  +{usd(montoUsd)}
-                </b>
-              </div>
-              <p className="col-span-full text-xs text-tinta-tenue">
-                {moneda === 'USD'
-                  ? 'En dólares recibes lo mismo que pagas cuando el equipo confirma el pago.'
-                  : revendedor
-                    ? `Estimado con la tasa de hoy: 1 USD = ${formatearMonto(tasa, moneda)}. La tasa queda fijada al reportar la recarga.`
-                    : 'El saldo que recibes queda fijado al reportar la recarga.'}
-              </p>
+        {conMoneda && montoMoneda && montoUsd !== null && tasa && (
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 rounded-[1.125rem] border border-borde-fuerte bg-hundida/60 p-3.5">
+            <div className="grid min-w-0 gap-0.5">
+              <span className="text-xs text-tinta-suave">Pagas</span>
+              <b className="truncate font-titulo text-xl font-extrabold tabular-nums">
+                {formatearMonto(montoMoneda, moneda)}
+              </b>
             </div>
-          )}
+            <span
+              className="grid size-8.5 place-items-center rounded-full border border-borde-fuerte text-cian"
+              aria-hidden="true"
+            >
+              <ArrowRight className="size-4" />
+            </span>
+            <div className="grid min-w-0 gap-0.5">
+              <span className="text-xs text-tinta-suave">Recibes de saldo</span>
+              <b className="truncate font-titulo text-xl font-extrabold text-exito tabular-nums">
+                +{usd(montoUsd)}
+              </b>
+            </div>
+            <p className="col-span-full text-xs text-tinta-tenue">
+              {moneda === 'USD'
+                ? 'En dólares recibes lo mismo que pagas cuando el equipo confirma el pago.'
+                : revendedor
+                  ? `Estimado con la tasa de hoy: 1 USD = ${formatearMonto(tasa, moneda)}. La tasa queda fijada al reportar la recarga.`
+                  : 'El saldo que recibes queda fijado al reportar la recarga.'}
+            </p>
+          </div>
+        )}
 
-          {renovar && (
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-[0.875rem] border border-aviso/35 bg-aviso/[0.06] px-3.5 py-3 text-sm">
-              <input
-                type="checkbox"
-                checked={ligar}
-                onChange={(e) => setLigar(e.target.checked)}
-                className="mt-0.5 size-4.5 shrink-0 accent-marca"
-              />
-              <span>
-                Usar esta recarga para renovar{' '}
-                {renovar.cantidad === 1 ? '1 servicio' : `${renovar.cantidad} servicios`} (
-                {usd(renovar.totalUsd)})
-                <small className="block text-[0.8rem] text-tinta-suave">
-                  Cuando el equipo la confirme, se renuevan solos con tu saldo.
-                </small>
-              </span>
-            </label>
-          )}
+        {!conMoneda && (
+          <p className="text-sm text-tinta-suave">
+            Elige primero cómo vas a pagar y te damos el monto exacto en esa moneda.
+          </p>
+        )}
 
-          {pedido && (
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-[0.875rem] border border-aviso/35 bg-aviso/[0.06] px-3.5 py-3 text-sm">
-              <input
-                type="checkbox"
-                checked={ligar}
-                onChange={(e) => setLigar(e.target.checked)}
-                className="mt-0.5 size-4.5 shrink-0 accent-marca"
-              />
-              <span>
-                Usar esta recarga para pagar el pedido {pedido.numero}
-                <small className="block text-[0.8rem] text-tinta-suave">
-                  Cuando el equipo la confirme, pagamos el pedido con tu saldo.
-                </small>
-              </span>
-            </label>
-          )}
-        </BloquePago>
+        {renovar && (
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-[0.875rem] border border-aviso/35 bg-aviso/[0.06] px-3.5 py-3 text-sm">
+            <input
+              type="checkbox"
+              checked={ligar}
+              onChange={(e) => setLigar(e.target.checked)}
+              className="mt-0.5 size-4.5 shrink-0 accent-marca"
+            />
+            <span>
+              Usar esta recarga para renovar{' '}
+              {renovar.cantidad === 1 ? '1 servicio' : `${renovar.cantidad} servicios`} (
+              {usd(renovar.totalUsd)})
+              <small className="block text-[0.8rem] text-tinta-suave">
+                Cuando el equipo la confirme, se renuevan solos con tu saldo.
+              </small>
+            </span>
+          </label>
+        )}
 
-        <BloquePago numero={2} titulo="¿Cómo vas a pagar?" id={ID_METODO}>
-          <div role="radiogroup" aria-label="Método de pago" className="grid gap-2.5">
-            {deMoneda.map((m, i) => (
+        {pedido && (
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-[0.875rem] border border-aviso/35 bg-aviso/[0.06] px-3.5 py-3 text-sm">
+            <input
+              type="checkbox"
+              checked={ligar}
+              onChange={(e) => setLigar(e.target.checked)}
+              className="mt-0.5 size-4.5 shrink-0 accent-marca"
+            />
+            <span>
+              Usar esta recarga para pagar el pedido {pedido.numero}
+              <small className="block text-[0.8rem] text-tinta-suave">
+                Cuando el equipo la confirme, pagamos el pedido con tu saldo.
+              </small>
+            </span>
+          </label>
+        )}
+      </BloquePago>
+    );
+    const bloqueMetodo = (
+      <BloquePago numero={metodoPrimero ? 1 : 2} titulo="¿Cómo vas a pagar?" id={ID_METODO}>
+        <div role="radiogroup" aria-label="Método de pago" className="grid gap-2.5">
+          {(metodoPrimero ? metodos.filter((m) => tasaDe(m.moneda, tasas)) : deMoneda).map(
+            (m, i) => (
               <OpcionMetodo
                 key={m.id}
                 nombre={m.nombre}
@@ -1697,16 +1724,40 @@ export function VistaBilletera({ datos }: { datos: DatosBilletera }) {
                 icono={<Landmark className="size-4.5" />}
                 color={COLORES_METODO[i % COLORES_METODO.length]!}
                 elegido={metodo?.id === m.id}
-                onElegir={() => elegirMetodo(m.id)}
+                onElegir={() => elegirMetodo(m)}
                 descripcion={
-                  m.requiereReferencia
-                    ? 'Pagas y nos envías el comprobante con la referencia'
-                    : 'Pagas y nos envías el comprobante'
+                  metodoPrimero
+                    ? `Pagas en ${INFO_MONEDA[m.moneda].nombre.toLowerCase()}`
+                    : m.requiereReferencia
+                      ? 'Pagas y nos envías el comprobante con la referencia'
+                      : 'Pagas y nos envías el comprobante'
                 }
               />
-            ))}
-          </div>
-        </BloquePago>
+            ),
+          )}
+        </div>
+      </BloquePago>
+    );
+    formulario = (
+      <div id={ID_FORMULARIO} className="grid scroll-mt-24 gap-4">
+        <header className="grid gap-1">
+          <h2 className="text-[clamp(1.25rem,2.6vw,1.6rem)]">Recargar saldo</h2>
+          <p className="text-[0.85rem] text-tinta-suave">
+            Pagas primero y luego nos envías el comprobante.
+          </p>
+        </header>
+
+        {metodoPrimero ? (
+          <>
+            {bloqueMetodo}
+            {bloqueMonto}
+          </>
+        ) : (
+          <>
+            {bloqueMonto}
+            {bloqueMetodo}
+          </>
+        )}
 
         <BloquePago numero={3} titulo="Paga y reporta" id={ID_ACCION}>
           {metodo ? (

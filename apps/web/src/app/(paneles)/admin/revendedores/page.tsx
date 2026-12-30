@@ -439,6 +439,8 @@ async function Precios({
                     {n.revendedores === 1 ? '1 revendedor' : `${n.revendedores} revendedores`}
                     {n.descuentoPromedio !== null &&
                       ` · paga en promedio ${n.descuentoPromedio}% menos que el público`}
+                    {Number(n.creditoUsd) > 0 &&
+                      ` · crédito de ${formatearMonto(n.creditoUsd, 'USD')} a ${n.creditoDias} días`}
                     {n.descripcion ? ` · ${n.descripcion}` : ''}
                   </span>
                   {n.requisito && (

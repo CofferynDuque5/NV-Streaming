@@ -188,6 +188,11 @@ describe('usar el crédito', () => {
       disponibleUsd: '9.00',
       venceEn: vence,
     });
+    // El dólar prestado no cuenta como dinero que entró.
+    expect((await e.n.get('/revendedor/saldo')).cuerpo.ultimos30Dias).toEqual({
+      entradasUsd: '3.00',
+      salidasUsd: '4.00',
+    });
     expect((await comprar(e, 'Beto', true)).estado).toBe(201);
     expect((await comprar(e, 'Caro', true)).estado).toBe(201);
     // Debe 9: la cuarta necesita 4 y solo queda 1.

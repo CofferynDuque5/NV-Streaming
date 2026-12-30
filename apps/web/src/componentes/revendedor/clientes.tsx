@@ -21,6 +21,8 @@ import { Avatar, iniciales } from '@/componentes/panel/avatar';
 import { Boton, BotonEnlace } from '@/componentes/ui/boton';
 import { useNotificar } from '@/componentes/ui/notificaciones';
 import { type ErrorLlamada, llamarApi } from '@/lib/api-cliente';
+import { CasillaCredito } from './credito';
+import { type CreditoCompra, cubreCredito } from './credito-piezas';
 import { Lateral } from './lateral';
 import {
   claseTabla,
@@ -54,6 +56,7 @@ export function TablaClientes({
   dir,
   parametros,
   saldoUsd,
+  credito,
   bloqueo,
   comercial,
 }: {
@@ -62,6 +65,7 @@ export function TablaClientes({
   dir: 'asc' | 'desc';
   parametros: Record<string, string | undefined>;
   saldoUsd: string;
+  credito: CreditoCompra;
   bloqueo: string | null;
   comercial: string;
 }) {
@@ -170,6 +174,7 @@ export function TablaClientes({
       <FichaCliente
         fila={abierto}
         saldoUsd={saldoUsd}
+        credito={credito}
         bloqueo={bloqueo}
         comercial={comercial}
         onCerrar={() => setAbierto(null)}
@@ -182,12 +187,14 @@ export function TablaClientes({
 function FichaCliente({
   fila,
   saldoUsd,
+  credito,
   bloqueo,
   comercial,
   onCerrar,
 }: {
   fila: ClienteCarteraFila | null;
   saldoUsd: string;
+  credito: CreditoCompra;
   bloqueo: string | null;
   comercial: string;
   onCerrar: () => void;
@@ -303,6 +310,7 @@ function FichaCliente({
                         s={s}
                         cliente={ficha.nombre}
                         saldoUsd={saldo}
+                        credito={credito}
                         bloqueo={bloqueo}
                         onRenovado={(nuevo) => {
                           setSaldo(nuevo);
@@ -373,12 +381,14 @@ function FilaServicio({
   s: { suscripcion: s, precioUsd, noRenovable },
   cliente,
   saldoUsd,
+  credito,
   bloqueo,
   onRenovado,
 }: {
   s: ServicioRenovable;
   cliente: string;
   saldoUsd: string;
+  credito: CreditoCompra;
   bloqueo: string | null;
   onRenovado: (saldoUsd: string) => void;
 }) {
@@ -391,6 +401,9 @@ function FilaServicio({
   const [vence, tono] = venceLargo(s);
   const [estado, tonoEstado] = ESTADO_SERVICIO[s.estado];
   const queda = precioUsd ? Number(saldoUsd) - Number(precioUsd) : 0;
+  const conCredito = cubreCredito(credito, -queda);
+  const [usarCredito, setUsarCredito] = useState(false);
+  const aCredito = conCredito && usarCredito;
 
   async function renovar() {
     setCargando(true);
@@ -399,6 +412,7 @@ function FilaServicio({
       tipo: 'renovacion',
       suscripcionId: s.id,
       claveIdempotencia: clave,
+      ...(aCredito ? { usarCredito: true } : {}),
     });
     setCargando(false);
     if (!r.ok) {
@@ -410,6 +424,7 @@ function FilaServicio({
     }
     setClave(claveNueva());
     setConfirmando(false);
+    setUsarCredito(false);
     notificar(`Renovado ${s.plan.servicio} de ${cliente}. Saldo: ${usd(r.datos.saldoUsd)}`);
     onRenovado(r.datos.saldoUsd);
     router.refresh();
@@ -473,9 +488,18 @@ function FilaServicio({
               </>
             )}
           </p>
+          {conCredito && (
+            <CasillaCredito
+              credito={credito}
+              faltaUsd={-queda}
+              marcada={usarCredito}
+              deshabilitada={cargando}
+              onCambiar={setUsarCredito}
+            />
+          )}
           {error && <MensajeError error={error} />}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
-            {queda >= 0 ? (
+            {queda >= 0 || aCredito ? (
               <Boton autoFocus cargando={cargando} onClick={() => void renovar()}>
                 {cargando ? 'Renovando…' : `Renovar por ${usd(precioUsd)}`}
               </Boton>

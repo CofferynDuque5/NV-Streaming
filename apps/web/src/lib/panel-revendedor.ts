@@ -1,4 +1,9 @@
-import type { CatalogoMayorista, ResumenRevendedor, RevendedorDetalle } from '@nv/shared';
+import type {
+  CatalogoMayorista,
+  CreditoRevendedorPublico,
+  ResumenRevendedor,
+  RevendedorDetalle,
+} from '@nv/shared';
 import { cache } from 'react';
 import { leerApi } from './api-servidor';
 
@@ -12,6 +17,12 @@ export const leerResumenRevendedor = cache(() => leerApi<ResumenRevendedor>('/re
 /** Planes y precios del nivel del revendedor. */
 export const leerCatalogoMayorista = cache(async (): Promise<CatalogoMayorista | null> => {
   const { datos } = await leerApi<CatalogoMayorista>('/revendedor/catalogo');
+  return datos;
+});
+
+/** Su línea de crédito, o null si no se pudo leer: sin ella se compra con saldo. */
+export const leerCreditoRevendedor = cache(async (): Promise<CreditoRevendedorPublico | null> => {
+  const { datos } = await leerApi<CreditoRevendedorPublico>('/revendedor/credito');
   return datos;
 });
 

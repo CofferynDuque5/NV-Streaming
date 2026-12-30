@@ -5,7 +5,7 @@ import {
   type PaginaSitioDetalle,
 } from '@nv/shared';
 import { expect, type Page, test } from '@playwright/test';
-import { entrarEquipo, irConMoneda } from './ayudas';
+import { ejecutarSql, entrarEquipo, irConMoneda } from './ayudas';
 
 /** PNG mínimo válido de 1×1 píxel, como comprobante de la recarga. */
 const PNG_1X1 = Buffer.from(
@@ -41,10 +41,10 @@ test('el revendedor recarga saldo, el equipo lo confirma, vende una activación 
 
   await revendedor.getByRole('link', { name: 'Saldo y recargas' }).first().click();
   await expect(revendedor.getByRole('heading', { name: 'Saldo y recargas' })).toBeVisible();
-  await revendedor
-    .getByRole('group', { name: 'Moneda del pago' })
-    .getByRole('button', { name: 'USD' })
-    .click();
+  // Primero elige cómo paga: hasta entonces no se le da un monto en otra moneda.
+  await expect(revendedor.getByText(/Elige primero cómo vas a pagar/)).toBeVisible();
+  await revendedor.getByRole('radio', { name: /Pago Móvil/ }).check();
+  await expect(revendedor.getByRole('button', { name: /Reportar recarga de Bs/ })).toBeVisible();
   await revendedor.getByRole('radio', { name: /Transferencia en dólares/ }).check();
   await revendedor.getByLabel('Referencia (opcional)').fill('E2E-REV-001');
   await revendedor.locator('input[type=file]').setInputFiles({
@@ -291,4 +291,74 @@ test('cualquiera ve lo que gana un revendedor en cada nivel, sin costos', async 
   await expect(page.getByRole('main').getByText(/costo/i)).toHaveCount(0);
   await page.getByRole('link', { name: 'Políticas › Revendedores' }).click();
   await expect(page).toHaveURL(/\/politicas#revendedores$/);
+});
+
+test('el revendedor lee y acepta su crédito, vende sin saldo y ve cuándo tiene que pagar', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const admin = await (await browser.newContext()).newPage();
+  const revendedor = await (await browser.newContext()).newPage();
+  await entrar(admin, 'admin@nv.test', /\/admin$/);
+  await entrar(revendedor, 'revendedor@nv.test', /\/revendedor$/);
+
+  // 1. La administración le pone crédito al nivel y enciende la línea.
+  await admin.goto('/admin/revendedores?vista=precios');
+  const nivel = admin.getByRole('listitem').filter({ hasText: '1 revendedor' }).first();
+  await nivel.getByRole('button', { name: /Editar nivel/ }).click();
+  await nivel.getByLabel('Crédito (USD)').fill('50');
+  await nivel.getByLabel('Días para pagar').fill('15');
+  await nivel.getByRole('button', { name: 'Guardar' }).click();
+  await expect(nivel.getByText(/crédito de .*50\.00.* a 15 días/)).toBeVisible();
+  ejecutarSql(`
+    UPDATE automatizaciones SET activa = true WHERE tipo = 'corte_credito_revendedor';
+    UPDATE revendedores SET saldo_usd = 0;
+  `);
+
+  // 2. Sin leer y aceptar las condiciones no puede usarlo.
+  await revendedor.goto('/revendedor/saldo');
+  await expect(
+    revendedor.getByRole('heading', { name: `Tienes un crédito de hasta ${usd(50)}` }),
+  ).toBeVisible();
+  await expect(revendedor.getByText(/se cortan de inmediato todas las cuentas/)).toBeVisible();
+  const activar = revendedor.getByRole('button', { name: 'Activar mi crédito' });
+  await expect(activar).toBeDisabled();
+  await revendedor.getByLabel(/Entiendo que si no pago a tiempo/).check();
+  await activar.click();
+  await expect(revendedor.getByRole('heading', { name: 'Tu línea de crédito' })).toBeVisible();
+  await expect(revendedor.getByText('No debes nada.')).toBeVisible();
+
+  // 3. Vende sin saldo: el crédito se marca a mano y dice la fecha y la hora límite.
+  await revendedor.goto('/revendedor/catalogo');
+  await revendedor
+    .getByRole('button', { name: /^Vender / })
+    .first()
+    .click();
+  const venta = revendedor.getByRole('dialog', { name: 'Nueva venta' });
+  await venta.getByLabel('Nombre del cliente').fill('Cliente a Crédito E2E');
+  await expect(venta.getByRole('button', { name: /Vender por/ })).toHaveCount(0);
+  await expect(venta.getByText(/Lo pagas antes del .* a las 10 p\. m\./)).toBeVisible();
+  await venta.getByLabel(/Completar .* con mi crédito/).check();
+  await venta.getByRole('button', { name: /Vender por/ }).click();
+  await expect(venta.getByText(/Usaste .* de tu crédito/)).toBeVisible();
+
+  // 4. La deuda y el corte quedan a la vista, y la recarga ya trae lo que debe.
+  await revendedor.goto('/revendedor');
+  await expect(revendedor.getByText(/Debes .* de tu crédito/)).toBeVisible();
+  await expect(revendedor.getByText(/Si no, se cortan de inmediato/)).toBeVisible();
+  await revendedor.goto('/revendedor/saldo');
+  await expect(revendedor.getByRole('button', { name: /Lo que falta/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  // 5. El equipo ve la deuda en su ficha y puede bloquearle el crédito.
+  await admin.goto('/admin/revendedores?vista=revendedores');
+  await admin.getByRole('link', { name: 'Streaming Demo C.A.' }).first().click();
+  await admin.getByRole('button', { name: 'Bloquear crédito' }).click();
+  await admin.getByLabel('Motivo').fill('Pruebas de bloqueo');
+  await admin.getByRole('button', { name: 'Bloquear', exact: true }).click();
+  await expect(admin.getByText('Motivo del bloqueo: Pruebas de bloqueo')).toBeVisible();
+  await revendedor.reload();
+  await expect(revendedor.getByText('Motivo: Pruebas de bloqueo')).toBeVisible();
 });

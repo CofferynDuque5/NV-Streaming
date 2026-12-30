@@ -10,6 +10,8 @@ import { claseEnlace, ESTADO_SERVICIO, Vacio } from '@/componentes/cliente/pieza
 import { Boton, BotonEnlace } from '@/componentes/ui/boton';
 import { useNotificar } from '@/componentes/ui/notificaciones';
 import { llamarApi } from '@/lib/api-cliente';
+import { CasillaCredito } from './credito';
+import { type CreditoCompra, cubreCredito } from './credito-piezas';
 import { CeldaPlan, claseTabla, claseVence, usd, venceCorto } from './panel';
 
 const FILTROS: [FiltroRenovaciones, string][] = [
@@ -57,10 +59,12 @@ function Casilla({
 export function Renovaciones({
   lista,
   saldoUsd,
+  credito,
   bloqueo,
 }: {
   lista: ListaRenovaciones;
   saldoUsd: string;
+  credito: CreditoCompra;
   bloqueo: string | null;
 }) {
   const router = useRouter();
@@ -77,6 +81,10 @@ export function Renovaciones({
   const cantidadSel = idsDe(sel).length;
   const total = sel.reduce((t, x) => t + centavos(x.precioUsd!), 0);
   const queda = centavos(saldoUsd) - total;
+  const falta = -queda / 100;
+  const conCredito = cubreCredito(credito, falta);
+  const [usarCredito, setUsarCredito] = useState(false);
+  const aCredito = conCredito && usarCredito;
   const todos = filas.length > 0 && sel.length === filas.length;
   const deshabilitada = Boolean(bloqueo) || cargando;
 
@@ -98,6 +106,7 @@ export function Renovaciones({
     const r = await llamarApi<ResultadoRenovacionLote>('POST', '/revendedor/renovaciones/lote', {
       suscripcionIds: ids,
       claveIdempotencia: clave,
+      ...(aCredito ? { usarCredito: true } : {}),
     });
     setCargando(false);
     if (!r.ok) {
@@ -113,6 +122,7 @@ export function Renovaciones({
     const n = r.datos.renovadas.length;
     setClave(claveNueva());
     setElegidos(new Set());
+    setUsarCredito(false);
     notificar(
       `Renovaste ${n} ${n === 1 ? 'servicio' : 'servicios'} por ${usd(r.datos.totalUsd)}. Saldo: ${usd(r.datos.saldoUsd)}`,
     );
@@ -247,22 +257,35 @@ export function Renovaciones({
               {queda < 0 ? `Te faltan ${usd(-queda / 100)}` : `Te quedan ${usd(queda / 100)}`}
             </span>
           </div>
-          <div className="flex flex-wrap justify-end gap-2">
+          {conCredito && (
+            <div className="col-span-full">
+              <CasillaCredito
+                credito={credito}
+                faltaUsd={falta}
+                marcada={usarCredito}
+                deshabilitada={cargando}
+                onCambiar={setUsarCredito}
+              />
+            </div>
+          )}
+          <div className="col-start-2 flex flex-wrap justify-end gap-2">
             {/* Pagar con un método (Pago Móvil, Zelle…): al confirmarse el pago se renuevan solos. */}
             <BotonEnlace
               href={`/revendedor/saldo?renovar=${idsDe(sel).join(',')}`}
-              variante={queda < 0 ? 'primario' : 'secundario'}
+              variante={queda < 0 && !aCredito ? 'primario' : 'secundario'}
             >
               {queda < 0 ? 'Pagar y renovar' : 'Pagar con otro método'}
             </BotonEnlace>
-            {queda >= 0 && (
+            {(queda >= 0 || aCredito) && (
               <Boton
                 cargando={cargando}
                 disabled={Boolean(bloqueo)}
                 title={bloqueo ?? undefined}
                 onClick={() => void renovar()}
               >
-                {cargando ? `Renovando ${cantidadSel}…` : `Renovar ${cantidadSel} con saldo`}
+                {cargando
+                  ? `Renovando ${cantidadSel}…`
+                  : `Renovar ${cantidadSel} con ${aCredito ? 'crédito' : 'saldo'}`}
               </Boton>
             )}
           </div>
