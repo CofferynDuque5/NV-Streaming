@@ -20,6 +20,7 @@ import type { z } from 'zod';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { enmascararDestino, esCorreo, normalizarTelefono } from '../avisos/destinos.js';
 import { type CanalWhatsApp, PLANTILLAS_WHATSAPP, WHATSAPP } from '../avisos/whatsapp.js';
+import { WhatsAppPropioService } from '../avisos/whatsapp-propio.service.js';
 import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
 import { ErrorApp } from '../comun/errores.js';
 import { iso } from '../comun/formato.js';
@@ -28,6 +29,7 @@ import type { Entorno } from '../config/entorno.js';
 import { CorreoService, estadoCorreo } from '../correo/correo.service.js';
 import { Plantillas } from '../correo/plantillas.js';
 import { LimitesService } from '../limites/limites.service.js';
+import { WhatsAppQrService } from '../soporte/whatsapp-qr.service.js';
 import { ConfigAutomatizacionesService, interpretar } from './configuracion.service.js';
 import { programaDe, proximaRanura } from './horario.js';
 import { ErrorFuenteTasa } from './tasas/fuentes.js';
@@ -79,6 +81,8 @@ export class PanelAutomatizacionesService {
     @Inject(WHATSAPP) private readonly whatsapp: CanalWhatsApp,
     @Inject(FuentesTasaService) private readonly fuentes: FuentesTasaService,
     @Inject(TasaAutomaticaService) private readonly tasa: TasaAutomaticaService,
+    @Inject(WhatsAppPropioService) private readonly propio: WhatsAppPropioService,
+    @Inject(WhatsAppQrService) private readonly qr: WhatsAppQrService,
   ) {}
 
   async panel(): Promise<PanelAutomatizaciones> {
@@ -106,7 +110,9 @@ export class PanelAutomatizacionesService {
         proveedor: this.entorno.CORREO_PROVEEDOR,
         estado: estadoCorreo(this.entorno),
       },
-      whatsapp: { proveedor: this.whatsapp.proveedor, listo: this.whatsapp.listo },
+      whatsapp: (await this.propio.activo())
+        ? { proveedor: 'numero_propio', listo: this.qr.conectado }
+        : { proveedor: this.whatsapp.proveedor, listo: this.whatsapp.listo },
       fuentesTasa: this.fuentes.configuradas(),
       trabajador: {
         ultimoLatidoEn: iso(latido?.ultimoLatidoEn),
@@ -354,11 +360,11 @@ export class PanelAutomatizacionesService {
           destino: ['Escribe el teléfono en formato internacional, por ejemplo +58 414 1234567.'],
         });
       }
-      if (!this.whatsapp.listo) {
+      if (!this.qr.conectado && !this.whatsapp.listo) {
         throw new ErrorApp(
           409,
           'WHATSAPP_DESACTIVADO',
-          'WhatsApp no está configurado en el servidor (WHATSAPP_PROVEEDOR).',
+          'Tu número de WhatsApp no está conectado. Vincúlalo con el código QR en Soporte › WhatsApp.',
         );
       }
       destino = tel;
@@ -366,8 +372,14 @@ export class PanelAutomatizacionesService {
     await this.limites.consumir(`aviso:prueba:${auth.usuario.id}`, LIMITE_PRUEBAS);
 
     const id = randomUUID();
+    // La prueba sale por el número propio si está conectado, aunque los avisos sigan apagados.
+    const porNumeroPropio = e.canal === 'whatsapp' && this.qr.conectado;
     const proveedor =
-      e.canal === 'correo' ? this.entorno.CORREO_PROVEEDOR : this.whatsapp.proveedor;
+      e.canal === 'correo'
+        ? this.entorno.CORREO_PROVEEDOR
+        : porNumeroPropio
+          ? 'numero_propio'
+          : this.whatsapp.proveedor;
     await this.prisma.notificacion.create({
       data: {
         id,
@@ -391,14 +403,18 @@ export class PanelAutomatizacionesService {
     } else {
       const def = PLANTILLAS_WHATSAPP['avisoPrueba']!;
       try {
-        referencia = (
-          await this.whatsapp.enviar({
-            telefono: destino,
-            plantilla: def.nombre,
-            idioma: def.idioma ?? this.entorno.WHATSAPP_IDIOMA,
-            parametros: [],
-          })
-        ).referencia;
+        const enviado = porNumeroPropio
+          ? await this.qr.enviarTexto(
+              destino,
+              Plantillas.avisoPrueba(auth.usuario.nombre, 'WhatsApp').texto,
+            )
+          : await this.whatsapp.enviar({
+              telefono: destino,
+              plantilla: def.nombre,
+              idioma: def.idioma ?? this.entorno.WHATSAPP_IDIOMA,
+              parametros: [],
+            });
+        referencia = enviado.referencia;
       } catch (err) {
         error = err instanceof Error ? err.message : 'No se pudo enviar el WhatsApp.';
       }

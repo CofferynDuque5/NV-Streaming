@@ -28,6 +28,9 @@ export const TIPOS_AUTOMATIZACION = [
   'aviso_datos_acceso',
   'resumen_vencimientos',
   'gestion_automatica',
+  'vence_hoy',
+  'renovacion_guardada',
+  'corte_automatico',
 ] as const;
 export type TipoAutomatizacion = (typeof TIPOS_AUTOMATIZACION)[number];
 
@@ -98,12 +101,22 @@ export const PARAMETROS_AUTOMATIZACION = {
     umbral: entero(1, 10000, 'códigos'),
     hora,
   }),
-  aviso_datos_acceso: z.object({}),
+  aviso_datos_acceso: z.object({
+    /** El WhatsApp del número propio lleva los datos completos, no solo el enlace. */
+    conDatos: z.boolean({ error: 'Elige sí o no.' }),
+  }),
   resumen_vencimientos: z.object({
     diasAntes: entero(1, 15, 'días'),
     hora,
   }),
   gestion_automatica: z.object({}),
+  vence_hoy: z.object({ horas: listaSinRepetir(hora, 3, 'las horas') }),
+  renovacion_guardada: z.object({}),
+  corte_automatico: z.object({
+    hora,
+    diasAtras: entero(0, 7, 'días'),
+    maxPorNoche: entero(1, 300, 'cortes'),
+  }),
 } as const satisfies Record<TipoAutomatizacion, z.ZodType>;
 
 export type ParametrosAutomatizacion<T extends TipoAutomatizacion> = z.output<
@@ -120,6 +133,8 @@ export interface DefinicionAutomatizacion<T extends TipoAutomatizacion = TipoAut
   disparo: 'programada' | 'evento';
   /** Canales que admite. Los avisos al equipo solo van por correo. */
   canales: readonly CanalAviso[];
+  /** Canales con los que nace; si falta, solo correo. */
+  canalesPorDefecto?: readonly CanalAviso[];
   activaPorDefecto: boolean;
   parametrosPorDefecto: ParametrosAutomatizacion<T>;
 }
@@ -256,12 +271,12 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
     tipo: 'aviso_datos_acceso',
     nombre: 'Aviso de datos de acceso nuevos',
     descripcion:
-      'Avisa a los clientes de una cuenta cuando cambia su correo, su clave o el PIN de su perfil, para que vean los datos nuevos en «Mis accesos». Nunca lleva la clave ni el PIN. A los clientes de un revendedor les avisa el revendedor.',
+      'Avisa a los clientes de una cuenta cuando cambia su correo, su clave o el PIN de su perfil, para que vean los datos nuevos en «Mis accesos». El correo nunca lleva la clave ni el PIN; el WhatsApp de tu número puede llevarlos si lo enciendes. A los clientes de un revendedor les avisa el revendedor.',
     grupo: 'clientes',
     disparo: 'evento',
     canales: ['correo', 'whatsapp'],
     activaPorDefecto: true,
-    parametrosPorDefecto: {},
+    parametrosPorDefecto: { conDatos: false },
   },
   resumen_vencimientos: {
     tipo: 'resumen_vencimientos',
@@ -284,6 +299,41 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
     canales: [],
     activaPorDefecto: true,
     parametrosPorDefecto: {},
+  },
+  vence_hoy: {
+    tipo: 'vence_hoy',
+    nombre: 'Vence hoy',
+    descripcion:
+      'El mismo día del vencimiento le escribe al cliente a las horas que elijas (la última, como último aviso). Si tiene varios servicios, van juntos en un solo mensaje. No le escribe a quien ya mandó su pago.',
+    grupo: 'clientes',
+    disparo: 'programada',
+    canales: ['correo', 'whatsapp'],
+    canalesPorDefecto: ['correo', 'whatsapp'],
+    activaPorDefecto: false,
+    parametrosPorDefecto: { horas: [9, 20] },
+  },
+  renovacion_guardada: {
+    tipo: 'renovacion_guardada',
+    nombre: 'Renovación guardada',
+    descripcion:
+      'Cuando se confirma el pago de una renovación, la fecha nueva se guarda sola y al cliente le llega la confirmación con esa fecha.',
+    grupo: 'clientes',
+    disparo: 'evento',
+    canales: ['correo', 'whatsapp'],
+    canalesPorDefecto: ['correo', 'whatsapp'],
+    activaPorDefecto: false,
+    parametrosPorDefecto: {},
+  },
+  corte_automatico: {
+    tipo: 'corte_automatico',
+    nombre: 'Liberar perfiles sin renovar',
+    descripcion:
+      'A la hora elegida del día en que vence, libera el perfil de quien no renovó y suspende su servicio. No toca a quien tiene un pago en revisión ni a los clientes con una nota «No cortar». Si hay más cortes que el tope, no corta a nadie y avisa al equipo. Al terminar, el equipo recibe la lista con las claves o PIN que faltan por cambiar.',
+    grupo: 'cuentas',
+    disparo: 'programada',
+    canales: ['correo'],
+    activaPorDefecto: false,
+    parametrosPorDefecto: { hora: 22, diasAtras: 2, maxPorNoche: 50 },
   },
 };
 

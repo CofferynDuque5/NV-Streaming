@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { normalizarCodigo } from '@nv/shared';
 import { Prisma, type PrismaClient } from '@nv/db';
 import { CONTEXTO_TOTP } from '../auth/dos-pasos.service.js';
+import { contextoSalidaWhatsApp } from '../avisos/salidas-whatsapp.js';
 import { contextoClaveBuzon, contextoUsuarioBuzon } from '../codigos/codigos.service.js';
 import { Cifrador } from '../comun/cripto.js';
 import {
@@ -102,6 +103,11 @@ export const TABLAS_CIFRADAS: TablaCifrada[] = [
     },
   },
   { tabla: 'sesion_whatsapp', id: 'clave', columnas: { valor: (c) => `whatsapp-qr:${c}` } },
+  {
+    tabla: 'salidas_whatsapp',
+    id: 'id',
+    columnas: { cuerpo_cifrado: contextoSalidaWhatsApp },
+  },
   { tabla: 'mensajes_whatsapp', id: 'id', columnas: { medio_ref: () => 'whatsapp-medio' } },
   {
     tabla: 'tareas_robot',

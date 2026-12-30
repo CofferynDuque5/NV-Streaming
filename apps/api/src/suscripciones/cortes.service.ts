@@ -353,6 +353,8 @@ export class CortesService {
     e: CortarSuscripcionEntrada,
     cliente: InfoCliente,
     ahora = new Date(),
+    /** El corte automático revisa a cada uno por separado: no arrastra a los demás de la cuenta. */
+    soloEste = false,
   ): Promise<{ cortadas: number }> {
     const manana = inicioDiaCaracas(ahora, 1);
     return this.prisma.$transaction(async (tx) => {
@@ -406,7 +408,7 @@ export class CortesService {
         select: { id: true, numero: true },
       });
       // Un corte anticipado es solo de este lugar; el de vencidos lleva a sus hermanos.
-      const lugares = [{ id: p.id, numero: p.numero }, ...(anticipado ? [] : hermanos)];
+      const lugares = [{ id: p.id, numero: p.numero }, ...(anticipado || soloEste ? [] : hermanos)];
       const motivo = e.motivo ?? 'Cortado desde Cobros: no renovó';
       for (const [n, l] of lugares.entries()) {
         const miembro =

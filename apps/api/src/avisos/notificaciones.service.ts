@@ -8,6 +8,7 @@ import type { Entorno } from '../config/entorno.js';
 import { CorreoService } from '../correo/correo.service.js';
 import type { CorreoRenderizado, NombrePlantilla } from '../correo/plantillas.js';
 import { normalizarTelefono } from './destinos.js';
+import { WhatsAppPropioService } from './whatsapp-propio.service.js';
 import { type CanalWhatsApp, PLANTILLAS_WHATSAPP, WHATSAPP } from './whatsapp.js';
 
 /** Contenido de un aviso, según el nombre de quien lo recibe. */
@@ -15,6 +16,10 @@ export interface ContenidoAviso {
   correo: CorreoRenderizado;
   /** Parámetros de la plantilla de WhatsApp, en orden (ver PLANTILLAS_WHATSAPP). */
   whatsapp?: string[];
+  /** Texto para el número propio (con QR). Si falta, va el mismo texto del correo. */
+  mensaje?: string;
+  /** Lo que se guarda en la bandeja cuando `mensaje` lleva datos de acceso. */
+  mensajeBandeja?: string;
 }
 
 export interface Aviso {
@@ -28,9 +33,12 @@ export interface Aviso {
   /** Canales a usar. Por defecto, los configurados en la automatización (o solo correo). */
   canales?: CanalAviso[];
   contenido: (nombre: string) => ContenidoAviso;
+  /** Por el número propio el aviso espera turno: pasada esta hora ya no tiene sentido enviarlo. */
+  caducaEn?: Date;
 }
 
 export interface ResultadoAviso {
+  /** Enviadas, o puestas en la cola del número propio. */
   enviadas: number;
   omitidas: number;
   fallidas: number;
@@ -79,19 +87,37 @@ export class NotificacionesService {
     @Inject(CorreoService) private readonly correo: CorreoService,
     @Inject(WHATSAPP) readonly whatsapp: CanalWhatsApp,
     @Inject(ConfigAutomatizacionesService) private readonly config: ConfigAutomatizacionesService,
+    @Inject(WhatsAppPropioService) private readonly propio: WhatsAppPropioService,
   ) {}
+
+  /** ¿Los avisos por WhatsApp salen por el número vinculado con QR? */
+  porNumeroPropio(): Promise<boolean> {
+    return this.propio.activo();
+  }
 
   async avisar(a: Aviso): Promise<ResultadoAviso> {
     const r: ResultadoAviso = { enviadas: 0, omitidas: 0, fallidas: 0, repetidas: 0 };
-    const canales =
-      a.canales ??
-      (a.automatizacion ? (await this.config.leer(a.automatizacion)).canales : ['correo']);
+    const canales = [
+      ...(a.canales ??
+        (a.automatizacion ? (await this.config.leer(a.automatizacion)).canales : ['correo'])),
+    ] as CanalAviso[];
     const d = await this.destinatario(a.destinatario);
     if (!d) return r;
     const contenido = a.contenido(d.nombre);
     // Lo que activó un revendedor lo cobra y avisa él. Lo que el cliente compró
     // en la tienda (y su billetera) se le avisa como a cualquier cliente.
-    const gestionaRevendedor = d.clienteId !== null && (await this.gestionaRevendedor(a.entidad));
+    const servicio = await this.servicioDe(a.entidad);
+    const gestionaRevendedor = d.clienteId !== null && servicio.deRevendedor;
+    const porNumeroPropio = canales.includes('whatsapp') && (await this.propio.activo());
+    // Solo por WhatsApp y a este cliente no se le puede escribir: que le llegue por correo.
+    if (
+      porNumeroPropio &&
+      !canales.includes('correo') &&
+      'motivo' in d.whatsapp &&
+      !gestionaRevendedor
+    ) {
+      canales.push('correo');
+    }
 
     for (const canal of canales) {
       let destino = '';
@@ -109,6 +135,9 @@ export class NotificacionesService {
       } else if (canal === 'correo') {
         destino = d.correo ?? '';
         if (!destino) motivo = d.clienteId ? 'El cliente no tiene correo.' : 'No tiene correo.';
+      } else if (porNumeroPropio) {
+        if ('motivo' in d.whatsapp) motivo = d.whatsapp.motivo;
+        else destino = d.whatsapp.numero;
       } else if (!this.whatsapp.listo) {
         motivo = 'WhatsApp desactivado.';
       } else if (!PLANTILLAS_WHATSAPP[a.plantilla]) {
@@ -134,6 +163,7 @@ export class NotificacionesService {
             entidadId: a.entidad?.id ?? null,
             estado: motivo ? 'omitida' : 'pendiente',
             motivo,
+            proveedor: canal === 'whatsapp' && porNumeroPropio ? 'numero_propio' : null,
             claveUnica: `${a.claveUnica}:${canal}`.slice(0, 200),
           },
         ],
@@ -145,6 +175,21 @@ export class NotificacionesService {
       }
       if (motivo) {
         r.omitidas += 1;
+        continue;
+      }
+      if (canal === 'whatsapp' && porNumeroPropio) {
+        // Queda «pendiente» y sale cuando le toque el turno (horario, pausas y topes).
+        await this.propio.encolar({
+          notificacionId: id,
+          clienteId: d.clienteId,
+          suscripcionId: servicio.suscripcionId,
+          telefono: destino,
+          plantilla: a.plantilla,
+          texto: contenido.mensaje ?? contenido.correo.texto,
+          ...(contenido.mensajeBandeja ? { textoBandeja: contenido.mensajeBandeja } : {}),
+          ...(a.caducaEn ? { caducaEn: a.caducaEn } : {}),
+        });
+        r.enviadas += 1;
         continue;
       }
       const estado = await this.enviar(id, canal, destino, a.plantilla, contenido);
@@ -204,45 +249,46 @@ export class NotificacionesService {
   }
 
   /**
-   * ¿El aviso trata de un servicio que activó un revendedor? Se mira la
-   * suscripción de la entidad (directa, o la de la factura, el pago o la
-   * entrega). Los avisos sin suscripción (p. ej. la billetera) no lo son.
+   * De qué suscripción trata el aviso (directa, o la de la factura, el pago o la
+   * entrega) y si la activó un revendedor. Los avisos sin suscripción (p. ej. la
+   * billetera) no son de ninguna.
    */
-  private async gestionaRevendedor(entidad: Aviso['entidad']): Promise<boolean> {
-    if (!entidad) return false;
+  private async servicioDe(
+    entidad: Aviso['entidad'],
+  ): Promise<{ suscripcionId: string | null; deRevendedor: boolean }> {
+    const nada = { suscripcionId: null, deRevendedor: false };
+    if (!entidad) return nada;
     const { id } = entidad;
-    const canal = { select: { revendedorId: true } } as const;
+    const suscripcion = { select: { id: true, revendedorId: true } } as const;
+    const de = (s: { id: string; revendedorId: string | null } | null | undefined) =>
+      s ? { suscripcionId: s.id, deRevendedor: Boolean(s.revendedorId) } : nada;
     switch (entidad.tipo) {
-      case 'suscripcion': {
-        const s = await this.prisma.suscripcion.findUnique({
-          where: { id },
-          select: { revendedorId: true },
-        });
-        return Boolean(s?.revendedorId);
-      }
+      case 'suscripcion':
+        return de(await this.prisma.suscripcion.findUnique({ where: { id }, ...suscripcion }));
       case 'factura': {
         const f = await this.prisma.factura.findUnique({
           where: { id },
-          select: { suscripcion: canal },
+          select: { suscripcion },
         });
-        return Boolean(f?.suscripcion?.revendedorId);
+        return de(f?.suscripcion);
       }
       case 'pago': {
         const p = await this.prisma.pago.findUnique({
           where: { id },
-          select: { factura: { select: { suscripcion: canal } } },
+          select: { factura: { select: { suscripcion } } },
         });
-        return Boolean(p?.factura.suscripcion?.revendedorId);
+        return de(p?.factura.suscripcion);
       }
       case 'entrega': {
         const e = await this.prisma.entrega.findUnique({
           where: { id },
-          select: { revendedorId: true, suscripcion: canal },
+          select: { revendedorId: true, suscripcion },
         });
-        return Boolean(e?.revendedorId ?? e?.suscripcion?.revendedorId);
+        const s = de(e?.suscripcion);
+        return { ...s, deRevendedor: s.deRevendedor || Boolean(e?.revendedorId) };
       }
       default:
-        return false;
+        return nada;
     }
   }
 

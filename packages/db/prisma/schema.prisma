@@ -130,6 +130,7 @@ model Usuario {
   cuentasServicioCreadas     CuentaServicio[]
   pagosCuentaRegistrados     PagoCuentaServicio[]     @relation("PagoCuentaRegistrador")
   pagosCuentaAnulados        PagoCuentaServicio[]     @relation("PagoCuentaAnulador")
+  ajustesWhatsApp            AjustesWhatsApp[]
 
   @@index([rol, estado])
   @@map("usuarios")
@@ -355,6 +356,7 @@ model Cliente {
   conversacionesWhatsApp ConversacionWhatsApp[]
   canjesCupon            CanjeCupon[]
   notificaciones         Notificacion[]
+  salidasWhatsApp        SalidaWhatsApp[]
   metodosAutorizados     MetodoPagoAutorizado[]
   intentosPago           IntentoPago[]
   entregas               Entrega[]
@@ -735,6 +737,7 @@ model Suscripcion {
   tickets           Ticket[]
   entregas          Entrega[]
   perfilCuenta      PerfilCuenta?
+  salidasWhatsApp   SalidaWhatsApp[]
 
   @@index([clienteId, estado])
   @@index([estado, venceEn])
@@ -1564,8 +1567,9 @@ model Notificacion {
   creadoEn          DateTime           @default(now()) @map("creado_en") @db.Timestamptz(3)
   enviadaEn         DateTime?          @map("enviada_en") @db.Timestamptz(3)
 
-  cliente Cliente? @relation(fields: [clienteId], references: [id], onDelete: Restrict)
-  usuario Usuario? @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  cliente Cliente?        @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  usuario Usuario?        @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  salida  SalidaWhatsApp?
 
   @@index([creadoEn(sort: Desc)])
   @@index([clienteId, creadoEn(sort: Desc)])
@@ -1573,6 +1577,70 @@ model Notificacion {
   @@index([estado, creadoEn])
   @@index([usuarioId])
   @@map("notificaciones")
+}
+
+enum EstadoSalidaWhatsApp {
+  pendiente
+  enviando
+  enviada
+  fallida
+  cancelada
+}
+
+/// Aviso que espera su turno para salir por el número vinculado con QR. El texto
+/// va cifrado (puede llevar una clave) y se borra en cuanto sale o se descarta.
+model SalidaWhatsApp {
+  id             String               @id @default(uuid()) @db.Uuid
+  notificacionId String               @unique @map("notificacion_id") @db.Uuid
+  clienteId      String?              @map("cliente_id") @db.Uuid
+  /// Para descartar los avisos de cobro pendientes en cuanto paga.
+  suscripcionId  String?              @map("suscripcion_id") @db.Uuid
+  telefono       String               @db.VarChar(20)
+  plantilla      String               @db.VarChar(60)
+  /// Cifrado (contexto "salida-whatsapp:<id>").
+  cuerpoCifrado  String?              @map("cuerpo_cifrado")
+  /// Lo que se guarda en la bandeja si el mensaje lleva datos de acceso (sin la clave ni el PIN).
+  textoBandeja   String?              @map("texto_bandeja") @db.VarChar(4096)
+  /// 1 sale antes que 9.
+  prioridad      Int                  @default(5) @db.SmallInt
+  estado         EstadoSalidaWhatsApp @default(pendiente)
+  programadaPara DateTime             @default(now()) @map("programada_para") @db.Timestamptz(3)
+  caducaEn       DateTime             @map("caduca_en") @db.Timestamptz(3)
+  intentos       Int                  @default(0) @db.SmallInt
+  tomadaEn       DateTime?            @map("tomada_en") @db.Timestamptz(3)
+  waId           String?              @map("wa_id") @db.VarChar(160)
+  error          String?              @db.VarChar(300)
+  enviadaEn      DateTime?            @map("enviada_en") @db.Timestamptz(3)
+  creadaEn       DateTime             @default(now()) @map("creada_en") @db.Timestamptz(3)
+
+  notificacion Notificacion @relation(fields: [notificacionId], references: [id], onDelete: Cascade)
+  cliente      Cliente?     @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  suscripcion  Suscripcion? @relation(fields: [suscripcionId], references: [id], onDelete: Cascade)
+
+  @@index([estado, programadaPara])
+  @@index([enviadaEn])
+  @@index([suscripcionId])
+  @@index([clienteId])
+  @@map("salidas_whatsapp")
+}
+
+/// Cómo salen los avisos por el número propio (una sola fila, id = 1). Minutos del
+/// día en hora de Venezuela.
+model AjustesWhatsApp {
+  id               Int      @id @default(1)
+  activo           Boolean  @default(false)
+  desdeMinuto      Int      @default(540) @map("desde_minuto") @db.SmallInt
+  hastaMinuto      Int      @default(1410) @map("hasta_minuto") @db.SmallInt
+  pausaMinSegundos Int      @default(20) @map("pausa_min_segundos") @db.SmallInt
+  pausaMaxSegundos Int      @default(60) @map("pausa_max_segundos") @db.SmallInt
+  maxPorHora       Int      @default(30) @map("max_por_hora") @db.SmallInt
+  maxPorDia        Int      @default(150) @map("max_por_dia") @db.SmallInt
+  actualizadoPorId String?  @map("actualizado_por_id") @db.Uuid
+  actualizadoEn    DateTime @default(now()) @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  actualizadoPor Usuario? @relation(fields: [actualizadoPorId], references: [id], onDelete: SetNull)
+
+  @@map("ajustes_whatsapp")
 }
 
 /// Latido de cada proceso trabajador. El panel de automatizaciones lo usa para

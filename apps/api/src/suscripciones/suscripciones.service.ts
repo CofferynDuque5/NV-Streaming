@@ -21,6 +21,7 @@ import {
   type DevolucionSugerida,
 } from '@nv/shared';
 import { asignarAutomatico } from '../cuentas/stock-cuentas.js';
+import { descartarAvisosDeCobro } from '../avisos/salidas-whatsapp.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import {
   datosDeServicio,
@@ -481,6 +482,21 @@ export class SuscripcionesService {
           inicio: inicioPeriodo,
           fin: data.venceEn instanceof Date ? data.venceEn : null,
         },
+      });
+    }
+    // Ya pagó: los avisos de cobro que esperan turno en WhatsApp no deben salir.
+    if (concepto === 'renovacion') await descartarAvisosDeCobro(tx, actual.id);
+    // Si estaba en gracia ya le llega el de reactivación, con la misma fecha.
+    if (
+      concepto === 'renovacion' &&
+      actual.estado === 'activa' &&
+      actual.revendedorId === null &&
+      data.venceEn instanceof Date
+    ) {
+      await encolarTrabajo(tx, {
+        tipo: TRABAJO.avisoSuscripcion,
+        carga: { automatizacion: 'renovacion_guardada', suscripcionId: actual.id },
+        claveUnica: `renovacion_guardada:${actual.id}:${data.venceEn.toISOString()}`,
       });
     }
     // Vuelve a estar activa tras la gracia o una suspensión: aviso de reactivación

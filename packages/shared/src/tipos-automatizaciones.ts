@@ -48,8 +48,9 @@ export interface EstadoCanales {
    */
   correo: { proveedor: 'sandbox' | 'smtp'; estado: EstadoCorreo };
   whatsapp: {
-    proveedor: 'desactivado' | 'sandbox' | 'cloud_api';
-    /** Tiene las credenciales que necesita su proveedor. */
+    /** `numero_propio`: el vinculado con QR, encendido en Automatizaciones › WhatsApp. */
+    proveedor: 'desactivado' | 'sandbox' | 'cloud_api' | 'numero_propio';
+    /** Tiene las credenciales que necesita su proveedor (o el número está conectado). */
     listo: boolean;
   };
   /** Fuentes de tasa configuradas en el servidor. */

@@ -13,6 +13,8 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import {
   actualizarAutomatizacionSchema,
+  type AjustesWhatsAppEntrada,
+  ajustesWhatsAppSchema,
   avisoPruebaSchema,
   filtroNotificacionesSchema,
   preferenciasAvisosSchema,
@@ -20,6 +22,7 @@ import {
   TIPOS_AUTOMATIZACION,
 } from '@nv/shared';
 import { z } from 'zod';
+import { WhatsAppPropioService } from '../avisos/whatsapp-propio.service.js';
 import { ClientesService } from '../clientes/clientes.service.js';
 import {
   Auth,
@@ -36,6 +39,38 @@ const tipoValido = validar(z.enum(TIPOS_AUTOMATIZACION, { error: 'Automatizació
 const paginaSchema = z.object({
   pagina: z.coerce.number().int().min(1).max(1000).default(1),
 });
+
+/** Avisos por el número propio (vinculado con QR): encendido, horario, pausas y topes. */
+@ApiTags('Automatizaciones')
+@Controller('avisos-whatsapp')
+export class AvisosWhatsAppController {
+  constructor(@Inject(WhatsAppPropioService) private readonly propio: WhatsAppPropioService) {}
+
+  @Get()
+  @RequierePermiso('automatizaciones.ver')
+  ver() {
+    return this.propio.panel();
+  }
+
+  @Put()
+  @RequierePermiso('automatizaciones.configurar')
+  @DocCuerpo(ajustesWhatsAppSchema)
+  guardar(
+    @Auth() auth: ContextoAuth,
+    @Body(validar(ajustesWhatsAppSchema)) cuerpo: AjustesWhatsAppEntrada,
+    @Cliente() cliente: InfoCliente,
+  ) {
+    return this.propio.guardar(auth, cuerpo, cliente);
+  }
+
+  /** Descarta todo lo que espera turno. */
+  @Post('vaciar')
+  @RequierePermiso('automatizaciones.configurar')
+  @HttpCode(200)
+  vaciar(@Auth() auth: ContextoAuth, @Cliente() cliente: InfoCliente) {
+    return this.propio.vaciar(auth, cliente);
+  }
+}
 
 @ApiTags('Automatizaciones')
 @Controller('automatizaciones')

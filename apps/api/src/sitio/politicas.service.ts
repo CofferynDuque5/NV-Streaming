@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { CifrasPoliticas } from '@nv/shared';
 import { ConfigAutomatizacionesService } from '../automatizaciones/configuracion.service.js';
+import { WhatsAppPropioService } from '../avisos/whatsapp-propio.service.js';
 import { LIMITE_REPORTES_BILLETERA } from '../billetera/billetera.service.js';
 import { cookieSesionDe } from '../comun/cookie.js';
 import { ENTORNO } from '../comun/tokens.js';
@@ -18,15 +19,30 @@ export class PoliticasService {
   constructor(
     @Inject(ENTORNO) private readonly entorno: Entorno,
     @Inject(ConfigAutomatizacionesService) private readonly config: ConfigAutomatizacionesService,
+    @Inject(WhatsAppPropioService) private readonly whatsapp: WhatsAppPropioService,
   ) {}
 
   async cifras(): Promise<CifrasPoliticas> {
-    const [recordatorio, gracia, suspension, reactivacion, cobro] = await Promise.all([
+    const [
+      recordatorio,
+      gracia,
+      suspension,
+      reactivacion,
+      cobro,
+      venceHoy,
+      corte,
+      datos,
+      whatsappPropio,
+    ] = await Promise.all([
       this.config.leer('recordatorio_vencimiento'),
       this.config.leer('aviso_gracia'),
       this.config.leer('aviso_suspension'),
       this.config.leer('aviso_recuperacion'),
       this.config.leer('cobro_automatico'),
+      this.config.leer('vence_hoy'),
+      this.config.leer('corte_automatico'),
+      this.config.leer('aviso_datos_acceso'),
+      this.whatsapp.activo(),
     ]);
     const limite = (l: { maximo: number; ventanaSegundos: number }) => ({
       maximo: l.maximo,
@@ -43,6 +59,14 @@ export class PoliticasService {
       avisoGracia: gracia.activa,
       avisoSuspension: suspension.activa,
       avisoReactivacion: reactivacion.activa,
+      avisoVenceHoy: venceHoy.activa,
+      corteAutomaticoHora: corte.activa ? corte.parametros.hora : null,
+      whatsappPropio,
+      datosPorWhatsApp:
+        whatsappPropio &&
+        datos.activa &&
+        datos.parametros.conDatos &&
+        datos.canales.includes('whatsapp'),
       reintentosCobroDias: cobro.activa ? [...cobro.parametros.reintentosDias] : null,
     };
   }

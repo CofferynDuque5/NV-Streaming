@@ -112,8 +112,9 @@ function registro(logger: Logger, nivel = 'warn'): ILogger {
 /**
  * Número de la empresa vinculado por código QR, como WhatsApp Web (librería
  * Baileys, no oficial). El teléfono sigue funcionando, no hay límite de 24 h
- * ni costo. Solo se usa para Soporte: los avisos automáticos no salen por
- * aquí, porque los envíos masivos son lo que hace que WhatsApp bloquee números.
+ * ni costo. Lo usan Soporte y, si se encienden, los avisos automáticos: esos salen
+ * siempre por `WhatsAppPropioService`, de a uno y con topes, porque los envíos de
+ * golpe son lo que hace que WhatsApp bloquee números.
  * La sesión se guarda cifrada en la base y se reconecta sola al reiniciar.
  */
 @Injectable()

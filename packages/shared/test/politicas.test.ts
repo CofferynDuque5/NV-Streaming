@@ -32,6 +32,10 @@ const CIFRAS: CifrasPoliticas = {
   avisoGracia: true,
   avisoSuspension: true,
   avisoReactivacion: true,
+  avisoVenceHoy: false,
+  corteAutomaticoHora: null,
+  whatsappPropio: false,
+  datosPorWhatsApp: false,
   reintentosCobroDias: [5, 1, 3],
 };
 
@@ -113,6 +117,27 @@ describe('Políticas y términos', () => {
       'Te avisamos antes del vencimiento (7, 3 y 1 días antes), al entrar en gracia, al suspenderse y al reactivarse.',
     );
     expect(texto).toContain('se reintenta (1, 3 y 5 días después)');
+  });
+
+  it('con el corte automático no promete días de gracia para los perfiles', () => {
+    const texto = todo(
+      textoPoliticas({
+        cifras: {
+          ...CIFRAS,
+          avisoVenceHoy: true,
+          corteAutomaticoHora: 22,
+          whatsappPropio: true,
+          datosPorWhatsApp: true,
+        },
+        whatsapp: true,
+      }),
+    );
+    expect(texto).toContain('**el mismo día que vence, a las 10 p. m. (hora de Venezuela)**');
+    expect(texto).toContain('Los demás servicios tienen **5 días de gracia**');
+    expect(texto).not.toContain('Si tu suscripción vence sin pago tienes');
+    expect(texto).toContain('el mismo día que vence, al suspenderse');
+    expect(texto).toContain('WhatsApp, desde nuestro propio número');
+    expect(texto).toContain('te llegan solos por ahí');
   });
 
   it('calla lo que está apagado', () => {

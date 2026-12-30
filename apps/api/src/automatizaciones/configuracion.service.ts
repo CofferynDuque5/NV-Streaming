@@ -19,7 +19,7 @@ export interface ConfigAutomatizacion<T extends TipoAutomatizacion = TipoAutomat
   ultimaEjecucionEn: Date | null;
 }
 
-/** Canales por defecto: solo correo (WhatsApp tiene costo por mensaje y se activa a mano). */
+/** Canales por defecto: solo correo (WhatsApp se activa a mano en cada aviso). */
 const CANALES_POR_DEFECTO: CanalAviso[] = ['correo'];
 
 /**
@@ -50,7 +50,9 @@ export class ConfigAutomatizacionesService implements OnApplicationBootstrap {
           tipo,
           activa: def.activaPorDefecto,
           parametros: def.parametrosPorDefecto as Prisma.InputJsonObject,
-          canales: CANALES_POR_DEFECTO.filter((c) => def.canales.includes(c)),
+          canales: [...(def.canalesPorDefecto ?? CANALES_POR_DEFECTO)].filter((c) =>
+            def.canales.includes(c),
+          ),
         };
       }),
       skipDuplicates: true,
