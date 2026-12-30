@@ -202,8 +202,7 @@ describe('corte de Spotify', () => {
     }
   });
   it('solo da el enlace password-reset/complete de un correo de Spotify', async () => {
-    const { enlaceRestablecerSpotify } =
-      await import('../../src/robot/gestion-automatica.service.js');
+    const { enlaceRestablecerSpotify } = await import('../../src/robot/robot-comun.js');
     const html =
       '<a href="https://www.spotify.com/es/legal/privacy-policy/">Privacidad</a>' +
       '<a href="https://accounts.spotify.com/es-419/password-reset/complete?flow_ctx=abc&amp;utm=x">RESTABLECER CONTRASEÑA</a>';
@@ -230,8 +229,7 @@ describe('corte de Spotify', () => {
 
 describe('Netflix: enlace para crear la contraseña nueva', () => {
   it('solo de correos de Netflix y solo netflix.com/password?g=…', async () => {
-    const { enlaceRestablecerNetflix } =
-      await import('../../src/robot/gestion-automatica.service.js');
+    const { enlaceRestablecerNetflix } = await import('../../src/robot/robot-comun.js');
     const html =
       '<a href="https://www.netflix.com/browse">Netflix</a>' +
       '<a href="https://www.netflix.com/password?g=AbC-123&amp;lkid=URL_PASSWORD">Restablecer contraseña</a>';

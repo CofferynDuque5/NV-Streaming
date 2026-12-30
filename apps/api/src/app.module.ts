@@ -49,6 +49,12 @@ import {
   RevendedorCambioClaveController,
 } from './robot/cambio-clave.controller.js';
 import { GestionAutomaticaService } from './robot/gestion-automatica.service.js';
+import { PcsRobotService } from './robot/pcs-robot.service.js';
+import { CambioClaveService } from './robot/cambio-clave.service.js';
+import { DespachoPlataformasService } from './robot/despacho-plataformas.service.js';
+import { TareasPcService } from './robot/tareas-pc.service.js';
+import { ResultadoTareasService } from './robot/resultado-tareas.service.js';
+import { PanelPcService } from './robot/panel-pc.service.js';
 import { InventarioCuentasService } from './cuentas/inventario-cuentas.service.js';
 import { ReporteCaidasService } from './cuentas/reporte-caidas.service.js';
 import { PerfilesClienteService } from './cuentas/perfiles-cliente.service.js';
@@ -199,6 +205,12 @@ export class AppModule {
         RobotProveedor,
         ConectorCodigosService,
         GestionAutomaticaService,
+        PcsRobotService,
+        CambioClaveService,
+        DespachoPlataformasService,
+        TareasPcService,
+        ResultadoTareasService,
+        PanelPcService,
         ImportarCuentasService,
         ImportarGestorService,
         CostosService,

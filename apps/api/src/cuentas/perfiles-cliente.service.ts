@@ -26,7 +26,7 @@ import { Cifrador } from '../comun/cripto.js';
 import { ErrorApp, Errores } from '../comun/errores.js';
 import { iso } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
-import { plataformaDeServicio } from '../robot/gestion-automatica.service.js';
+import { plataformaDeServicio } from '../robot/robot-comun.js';
 import { LimitesService } from '../limites/limites.service.js';
 import { revendedorPropio } from '../revendedores/libro-mayor.js';
 import {
