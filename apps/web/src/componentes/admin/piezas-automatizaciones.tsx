@@ -40,7 +40,7 @@ export function HoraVenezuela({ iso, relativa }: { iso: string; relativa?: boole
   );
 }
 
-type Vista = 'automatizaciones' | 'avisos';
+type Vista = 'automatizaciones' | 'whatsapp' | 'avisos';
 
 export function PestanasAutomatizaciones({ vista }: { vista: Vista }) {
   const pestanas: { id: Vista; texto: string; href: string; icono: LucideIcon }[] = [
@@ -49,6 +49,12 @@ export function PestanasAutomatizaciones({ vista }: { vista: Vista }) {
       texto: 'Automatizaciones',
       href: '/admin/automatizaciones',
       icono: Workflow,
+    },
+    {
+      id: 'whatsapp',
+      texto: 'WhatsApp',
+      href: '/admin/automatizaciones/whatsapp',
+      icono: MessageCircle,
     },
     {
       id: 'avisos',
@@ -172,7 +178,9 @@ export function FranjaEstado({ canales }: { canales: EstadoCanales }) {
                 ? 'Sandbox'
                 : whatsapp.listo
                   ? 'Listo'
-                  : 'Sin credenciales'
+                  : whatsapp.proveedor === 'numero_propio'
+                    ? 'Sin conexión'
+                    : 'Sin credenciales'
           }
           tono={
             whatsapp.proveedor === 'desactivado'
@@ -188,9 +196,13 @@ export function FranjaEstado({ canales }: { canales: EstadoCanales }) {
             ? 'Opcional. Los avisos por WhatsApp se omiten hasta configurarlo.'
             : whatsapp.proveedor === 'sandbox'
               ? 'Modo de pruebas: los mensajes no salen, solo quedan en el registro.'
-              : whatsapp.listo
-                ? 'API de WhatsApp Cloud conectada. Solo a clientes con consentimiento.'
-                : 'Faltan credenciales de la API de WhatsApp Cloud en el servidor.'}
+              : whatsapp.proveedor === 'numero_propio'
+                ? whatsapp.listo
+                  ? 'Sale de tu número vinculado, con pausas y topes. Solo a clientes con permiso.'
+                  : 'Tu número no está conectado: vincúlalo con el código QR en Soporte › WhatsApp.'
+                : whatsapp.listo
+                  ? 'API de WhatsApp Cloud conectada. Solo a clientes con consentimiento.'
+                  : 'Faltan credenciales de la API de WhatsApp Cloud en el servidor.'}
         </CeldaEstado>
         <CeldaEstado
           icono={HeartPulse}

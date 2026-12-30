@@ -71,6 +71,8 @@ Es una conexión como la de WhatsApp Web, **no oficial**. Se cae si el teléfono
 - Los avisos automáticos (vencimientos, facturas) **no salen por el QR**. Van por correo, o por la API oficial si la tienes activada.
 - Los clientes también pueden escribir por **Soporte** en la web.
 
+**Avisos automáticos por este número:** esperan turno mientras no hay conexión y, si pasa un día, se descartan. Para frenarlos en el acto, apágalos o usa «Descartar los que esperan» en **Automatizaciones → WhatsApp**: los avisos siguen por correo.
+
 **Si WhatsApp bloquea el número:** no vuelvas a vincularlo en bucle. Pide la revisión desde la propia aplicación, cambia el WhatsApp de contacto en el Editor de la tienda por otro número y avisa por correo. Para no repetirlo, evita los mensajes masivos iguales y a quien no te ha escrito.
 
 ## 5. No llegan los códigos

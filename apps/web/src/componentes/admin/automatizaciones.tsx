@@ -171,6 +171,7 @@ function aParametros(campos: CampoParametro[], valores: Valores): Record<string,
       p[c.clave] = String(v)
         .split(/[\s,;]+/)
         .filter(Boolean);
+    else if (c.tipo === 'si-no') p[c.clave] = v === 'true';
     else p[c.clave] = String(v).trim();
   }
   return p;
@@ -250,7 +251,7 @@ export function FormularioAutomatizacion({
                 etiqueta={CANAL_AVISO[c]}
                 ayuda={
                   c === 'whatsapp'
-                    ? 'Opcional. Solo llega a clientes que aceptaron recibir WhatsApp y usa plantillas aprobadas por Meta.'
+                    ? 'Opcional. Solo llega a clientes que aceptaron recibir WhatsApp. El número, el horario y los topes están en la pestaña WhatsApp.'
                     : 'Al correo de la cuenta del cliente.'
                 }
               />
@@ -439,6 +440,17 @@ function CampoAutomatizacion({
         </fieldset>
       );
     }
+    case 'si-no':
+      return (
+        <Casilla
+          className="sm:col-span-2"
+          name={c.clave}
+          checked={texto === 'true'}
+          onChange={(e) => onCambiar(String(e.currentTarget.checked))}
+          etiqueta={c.etiqueta}
+          ayuda={c.ayuda}
+        />
+      );
     case 'lista-dias':
       return (
         <Campo

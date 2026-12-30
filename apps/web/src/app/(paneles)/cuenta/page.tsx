@@ -226,8 +226,8 @@ export default async function MisServicios() {
       tipo: 'gracia',
       titulo: `${s.plan.servicio} venció`,
       texto: s.gestionadaPorRevendedor
-        ? 'Tienes unos días de gracia. Pídele la renovación a tu revendedor.'
-        : 'Tienes unos días de gracia. Renueva para no perderlo.',
+        ? 'Pídele la renovación a tu revendedor cuanto antes para no perderlo.'
+        : 'Renueva cuanto antes para no perderlo.',
       servicioId: s.gestionadaPorRevendedor ? undefined : s.id,
     });
   }
