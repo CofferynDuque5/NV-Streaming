@@ -208,9 +208,15 @@ describe('avisos por el número propio', () => {
     expect(enviados).toHaveLength(1);
     expect(enviados[0]!.texto).toContain('Hoy vencen estos servicios');
     const notificacion = await ctx.prisma.notificacion.findFirstOrThrow({
-      where: { plantilla: 'venceHoy', estado: 'enviada' },
+      where: { plantilla: 'venceHoy', canal: 'whatsapp', estado: 'enviada' },
     });
     expect(notificacion.referenciaExterna).toBe('wa-1');
+    // A quien no dio permiso para WhatsApp le llegó por correo.
+    expect(
+      await ctx.prisma.notificacion.count({
+        where: { plantilla: 'venceHoy', canal: 'correo', estado: 'enviada' },
+      }),
+    ).toBe(1);
     expect(await ctx.prisma.mensajeWhatsApp.count({ where: { waId: 'wa-1' } })).toBe(1);
     expect((await ctx.prisma.salidaWhatsApp.findFirstOrThrow()).cuerpoCifrado).toBeNull();
 
