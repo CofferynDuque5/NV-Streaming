@@ -54,3 +54,4 @@ export * from './licencia.js';
 export * from './whatsapp-bandeja.js';
 export * from './plataformas.js';
 export * from './robot-plataformas.js';
+export * from './reporte-errores.js';

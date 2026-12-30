@@ -34,7 +34,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   await connection();
 
   return (
-    <html lang="es" className={`${fuenteTexto.variable} ${fuenteTitulo.variable}`}>
+    <html
+      lang="es"
+      className={`${fuenteTexto.variable} ${fuenteTitulo.variable}`}
+      // Le dice al navegador si hay dónde reportar errores (lib/reporte-navegador.ts).
+      data-reporte={process.env.SENTRY_DSN ? '' : undefined}
+    >
       <body>
         <ProveedorNotificaciones>{children}</ProveedorNotificaciones>
         <InstalarAppDiferido />

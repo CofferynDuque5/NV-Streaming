@@ -51,6 +51,7 @@ export const RUTAS_RESERVADAS = [
   'privacidad',
   'recuperar',
   'registro',
+  'reporte-errores',
   'restablecer',
   'revendedor',
   'revendedores',

@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 import { TrabajadorService } from './automatizaciones/trabajador.service.js';
+import { iniciarReporte } from './comun/reporte.js';
 import { cargarEntorno } from './config/entorno.js';
 
 /**
@@ -19,6 +20,7 @@ const entorno = {
   ENTREGAS_EN_API: false,
   WHATSAPP_QR_EN_ESTE_PROCESO: false,
 };
+iniciarReporte(entorno, 'trabajador');
 const app = await NestFactory.createApplicationContext(AppModule.con(entorno), {
   logger: ['error', 'warn', 'log'],
 });

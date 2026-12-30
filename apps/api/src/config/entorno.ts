@@ -1,4 +1,5 @@
 import { createPublicKey } from 'node:crypto';
+import { esDsnValido } from '@nv/shared';
 import { z } from 'zod';
 
 const booleano = z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1');
@@ -326,6 +327,14 @@ const EntornoSchema = z
      * Solo una puede hacerlo (WhatsApp cierra la otra): la API sí, el trabajador no.
      */
     WHATSAPP_QR_EN_ESTE_PROCESO: booleano.default(true),
+    /** Reporte de errores a Sentry o GlitchTip (los dos tienen plan gratuito). Vacía = apagado. */
+    SENTRY_DSN: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || esDsnValido(v), {
+        error: 'SENTRY_DSN debe ser el DSN del proyecto: https://CLAVE@servidor/NÚMERO.',
+      })
+      .default(''),
     // ── Licencia de la instalación (G8) ────────────────────────────────────────
     /**
      * Clave pública Ed25519 (SPKI DER en base64) de quien vende el sistema. Vacía = esta

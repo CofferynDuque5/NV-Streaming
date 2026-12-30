@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { hostname } from 'node:os';
 import { type BeforeApplicationShutdown, Inject, Injectable, Logger } from '@nestjs/common';
 import type { PrismaClient } from '@nv/db';
+import { reportarError } from '../comun/reporte.js';
 import { ENTORNO, PRISMA } from '../comun/tokens.js';
 import type { Entorno } from '../config/entorno.js';
 import { latidoVigenteMs } from './ahorro.js';
@@ -125,6 +126,7 @@ export class TrabajadorService implements BeforeApplicationShutdown {
         this.logger.error(
           `Error en el ciclo del trabajador: ${e instanceof Error ? e.message : String(e)}`,
         );
+        void reportarError(e);
       }
       await this.esperar(this.pausaMs());
     }

@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { ErrorApi } from '@nv/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { reportarError } from './reporte.js';
 
 /** Error de negocio con un código estable y un mensaje para el usuario, en español. */
 export class ErrorApp extends Error {
@@ -106,6 +107,10 @@ export class FiltroErrores implements ExceptionFilter {
         { idPeticion: peticion.id, ruta: peticion.url, err: excepcion },
         'Error no controlado',
       );
+      // Los ErrorApp (p. ej. un servicio externo caído) ya son respuestas previstas.
+      if (!(excepcion instanceof ErrorApp)) {
+        void reportarError(excepcion, { ruta: peticion.url, idPeticion: peticion.id });
+      }
     }
     void respuesta.status(estado).send(cuerpo);
   }

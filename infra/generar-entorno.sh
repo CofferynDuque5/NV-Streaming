@@ -175,6 +175,10 @@ ANTHROPIC_MODELO=
 ANTHROPIC_PRECIO_ENTRADA_MTOK=
 ANTHROPIC_PRECIO_SALIDA_MTOK=
 
+# ── Reporte de errores (opcional) ───────────────────────────────────────────
+# DSN de Sentry (plan gratuito) o GlitchTip. Vacía = apagado.
+SENTRY_DSN=
+
 # ── Copias de seguridad (servicio «respaldos») ──────────────────────────────
 # Clave con la que se cifran las copias. Sin ella NO se pueden restaurar: guárdala fuera.
 RESPALDO_CLAVE=$(openssl rand -hex 32)
