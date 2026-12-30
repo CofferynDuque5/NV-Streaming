@@ -5,6 +5,7 @@ import {
   NOMBRES_COOKIE_SESION,
 } from '@nv/shared';
 import { type NextRequest, NextResponse } from 'next/server';
+import { CABECERA_NONCE, politicaContenido } from '@/lib/csp';
 
 /** Rutas de los paneles: sin cookie de sesión se redirige al inicio de sesión. */
 const PANELES = [
@@ -37,6 +38,18 @@ export function proxy(peticion: NextRequest) {
   return recordarMoneda(peticion);
 }
 
+/** Deja pasar la petición con la política de contenido y el nonce de esta visita. */
+function continuar(peticion: NextRequest) {
+  const nonce = btoa(crypto.randomUUID());
+  const politica = politicaContenido(nonce);
+  const cabeceras = new Headers(peticion.headers);
+  cabeceras.set(CABECERA_NONCE, nonce);
+  cabeceras.set('Content-Security-Policy', politica);
+  const respuesta = NextResponse.next({ request: { headers: cabeceras } });
+  respuesta.headers.set('Content-Security-Policy', politica);
+  return respuesta;
+}
+
 /**
  * Si la persona eligió una moneda en el selector (?moneda=), se recuerda un año.
  * La cookie también se pasa a esta misma petición, para que la cabecera y los
@@ -45,10 +58,10 @@ export function proxy(peticion: NextRequest) {
 function recordarMoneda(peticion: NextRequest) {
   const moneda = peticion.nextUrl.searchParams.get('moneda');
   if (!esMoneda(moneda) || peticion.cookies.get(COOKIE_MONEDA)?.value === moneda) {
-    return NextResponse.next();
+    return continuar(peticion);
   }
   peticion.cookies.set(COOKIE_MONEDA, moneda);
-  const respuesta = NextResponse.next({ request: { headers: peticion.headers } });
+  const respuesta = continuar(peticion);
   respuesta.cookies.set(COOKIE_MONEDA, moneda, {
     path: '/',
     maxAge: DURACION_COOKIE_MONEDA_SEGUNDOS,
