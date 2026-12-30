@@ -231,8 +231,9 @@ export function FormularioAutomatizacion({
         <legend className="mb-1 text-sm font-semibold">Canales</legend>
         {soloCorreo ? (
           <p className="text-sm text-tinta-suave">
-            Se envía por {CANAL_AVISO[a.canalesPermitidos[0]!].toLowerCase()}. Los avisos al equipo
-            y a los revendedores solo van por correo.
+            {a.canalesPermitidos[0] === 'whatsapp'
+              ? 'Contesta en el mismo chat de WhatsApp.'
+              : 'Se envía por correo.'}
           </p>
         ) : (
           <div className="grid gap-3">

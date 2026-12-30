@@ -337,7 +337,9 @@ test('el revendedor lee y acepta su crédito, vende sin saldo y ve cuándo tiene
   const venta = revendedor.getByRole('dialog', { name: 'Nueva venta' });
   await venta.getByLabel('Nombre del cliente').fill('Cliente a Crédito E2E');
   await expect(venta.getByRole('button', { name: /Vender por/ })).toHaveCount(0);
-  await expect(venta.getByText(/Lo pagas antes del .* a las 10 p\. m\./)).toBeVisible();
+  await expect(
+    venta.getByText(/Si no lo pagas antes del .* a las 10 p\. m\., se cortan/),
+  ).toBeVisible();
   await venta.getByLabel(/Completar .* con mi crédito/).check();
   await venta.getByRole('button', { name: /Vender por/ }).click();
   await expect(venta.getByText(/Usaste .* de tu crédito/)).toBeVisible();

@@ -202,7 +202,9 @@ export default async function DetalleAutomatizacion({
           <EstadoVacio icono={History} titulo="Todavía no se ha ejecutado">
             {programada
               ? 'Aparecerá aquí cada vez que corra, a su hora o al pulsar «Ejecutar ahora».'
-              : 'Aparecerá aquí cuando ocurra el primer cambio que la dispare.'}
+              : a.tipo === 'cobro_por_chat'
+                ? 'Las respuestas se ven en Soporte, en el chat de cada cliente.'
+                : 'Aparecerá aquí cuando ocurra el primer cambio que la dispare.'}
           </EstadoVacio>
         ) : (
           <Tabla minimo="46rem">

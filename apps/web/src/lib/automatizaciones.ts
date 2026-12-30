@@ -287,7 +287,7 @@ const CAMPOS: Record<string, Omit<CampoParametro, 'clave'>> = {
   },
   pausaMinutos: {
     tipo: 'minutos',
-    etiqueta: 'Callar tras una respuesta del equipo',
+    etiqueta: 'Pausa si el equipo escribe',
     ayuda: 'Si alguien del equipo escribió en ese chat, no contesta solo durante este tiempo.',
     min: 5,
     max: 720,
