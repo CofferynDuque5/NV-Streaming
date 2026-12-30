@@ -392,7 +392,9 @@ Sigue el [README, «Pagos en línea»](../README.md#pagos-en-línea). En producc
 
 ### WhatsApp
 
-Sigue el [README, «Automatizaciones y trabajador»](../README.md#automatizaciones-y-trabajador): `WHATSAPP_PROVEEDOR=cloud_api`, `WHATSAPP_TOKEN` y `WHATSAPP_TELEFONO_ID`, y crea en WhatsApp Manager las plantillas indicadas. Meta cobra cada mensaje de plantilla que inicia la empresa (ver [costos](#18-costos-lo-que-es-gratis-y-lo-que-no)); por eso los recordatorios salen por correo por defecto.
+**Gratis, con tu número:** vincúlalo con el código QR en **Soporte → WhatsApp** y enciende los avisos en **Automatizaciones → WhatsApp**. No hace falta ninguna variable.
+
+**Con la API oficial de Meta (de pago):** sigue el [README, «Automatizaciones y trabajador»](../README.md#automatizaciones-y-trabajador): `WHATSAPP_PROVEEDOR=cloud_api`, `WHATSAPP_TOKEN` y `WHATSAPP_TELEFONO_ID`, y crea en WhatsApp Manager las plantillas indicadas. Meta cobra cada mensaje de plantilla que inicia la empresa (ver [costos](#18-costos-lo-que-es-gratis-y-lo-que-no)); por eso los recordatorios salen por correo por defecto.
 
 ### Asistente de IA con Ollama (gratis, en tu servidor)
 
