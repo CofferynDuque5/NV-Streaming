@@ -33,6 +33,36 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
+  seguridad:
+    name: Seguridad (dependencias y secretos)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Herramientas gratuitas y de código abierto, con la versión fija.
+      GITLEAKS_VERSION: v8.30.1
+      OSV_SCANNER_VERSION: v2.8.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Todo el historial: un secreto borrado en otro commit sigue expuesto.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Secretos en el código y en el historial (Gitleaks)
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo "ghcr.io/gitleaks/gitleaks:$GITLEAKS_VERSION" \
+            git --redact --no-banner -v .
+      - name: Dependencias de producción (pnpm audit)
+        if: always()
+        run: pnpm audit --prod
+      - name: Todas las dependencias (OSV-Scanner; excepciones en osv-scanner.toml)
+        if: always()
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo "ghcr.io/google/osv-scanner:$OSV_SCANNER_VERSION" \
+            scan source --lockfile pnpm-lock.yaml
+
   integracion:
     name: Pruebas de integración (API + PostgreSQL)
     runs-on: ubuntu-latest

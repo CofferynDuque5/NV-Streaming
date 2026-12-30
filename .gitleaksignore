@@ -1,0 +1,8 @@
+# Hallazgos ya revisados del historial (los archivos ya no existen).
+# Ejemplos de documentación con datos inventados:
+994c52836e67e5bbeb9194f880551293338b6abe:docs/MIGRATION-POSTGRES.md:generic-api-key:58
+994c52836e67e5bbeb9194f880551293338b6abe:docs/MIGRATION-POSTGRES.md:generic-api-key:61
+# Clave web de Firebase del sitio viejo. SIGUE en el historial: hay que revocarla en
+# Google Cloud Console (ver SECURITY.md, «Pendiente: clave antigua de Firebase»).
+994c52836e67e5bbeb9194f880551293338b6abe:site/README.md:gcp-api-key:54
+994c52836e67e5bbeb9194f880551293338b6abe:site/js/firebase-config.js:gcp-api-key:21
