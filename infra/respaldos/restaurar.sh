@@ -4,7 +4,8 @@
 # Desde el servidor, usa infra/restaurar.sh, que además detiene y arranca la aplicación.
 #
 #   restaurar listar                 copias locales (y remotas si hay RESPALDO_REMOTO)
-#   restaurar descargar <copia>      baja una copia remota a /respaldos
+#   restaurar descargar <copia>      baja una copia remota a /respaldos (si va cifrada con age,
+#                                    lee la clave privada por la entrada estándar)
 #   restaurar probar [<copia>]       PRUEBA de restauración en una base temporal (no toca nada)
 #   restaurar real <copia>           reemplaza la base de datos y los comprobantes
 #   restaurar entorno <copia>        muestra el .env.produccion guardado en la copia
@@ -29,6 +30,11 @@ mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
 
 descifrar() {
   gpg --batch --quiet --pinentry-mode loopback --decrypt --passphrase-fd 3 "$1" 3<<<"$RESPALDO_CLAVE"
+}
+
+cifrar() {
+  gpg --batch --yes --quiet --pinentry-mode loopback --symmetric --cipher-algo AES256 \
+    --passphrase-fd 3 --output "$1" 3<<<"$RESPALDO_CLAVE"
 }
 
 # Resuelve «ultima» o un nombre a la carpeta local y comprueba sus sumas.
@@ -68,11 +74,37 @@ listar() {
   fi
 }
 
+descargar_age() {
+  local nombre="$1" identidad archivo temporal="$DESTINO/.$1.age" parcial="$DESTINO/.$1.parcial"
+  [[ ! -e "$DESTINO/$nombre" ]] || fallo "$DESTINO/$nombre ya existe."
+  # La clave privada solo está en memoria: nunca se escribe en el disco del servidor.
+  identidad="$(grep -m1 '^AGE-SECRET-KEY-' || true)"
+  [[ -n "$identidad" ]] || fallo "Esta copia está cifrada con age: hace falta su clave privada (AGE-SECRET-KEY-…)."
+  # shellcheck disable=SC2064
+  trap "rm -rf '$temporal' '$parcial'" EXIT
+  rclone copy "$RESPALDO_REMOTO/$nombre" "$temporal"
+  (cd "$temporal" && sha256sum --check --status SHA256SUMS) || fallo "La copia $nombre está dañada (las sumas no coinciden)."
+  mkdir -p "$parcial"
+  for archivo in "$temporal"/*.age; do
+    age --decrypt --identity <(printf '%s\n' "$identidad") "$archivo" |
+      cifrar "$parcial/$(basename "$archivo" .age).gpg" || fallo "La clave privada no abre esta copia."
+  done
+  cp "$temporal/info.txt" "$parcial/"
+  (cd "$parcial" && sha256sum -- *.gpg info.txt >SHA256SUMS)
+  mv "$parcial" "$DESTINO/$nombre"
+}
+
 descargar() {
   local nombre="${1:?Indica la copia (nv-AAAAMMDD-HHMMSS)}"
   [[ -n "${RESPALDO_REMOTO:-}" ]] || fallo "RESPALDO_REMOTO no está configurado."
   [[ "$nombre" =~ ^nv-[0-9]{8}-[0-9]{6}$ ]] || fallo "Nombre de copia no válido: $nombre"
-  rclone copy "$RESPALDO_REMOTO/$nombre" "$DESTINO/$nombre"
+  # Las copias hechas con RESPALDO_AGE_DESTINATARIO se abren con la clave privada de age y se
+  # vuelven a cifrar con RESPALDO_CLAVE: desde ahí, «probar» y «real» funcionan igual.
+  if [[ "$(rclone lsf "$RESPALDO_REMOTO/$nombre")" == *.age* ]]; then
+    descargar_age "$nombre"
+  else
+    rclone copy "$RESPALDO_REMOTO/$nombre" "$DESTINO/$nombre"
+  fi
   carpeta_de "$nombre" >/dev/null
   registro "Copia descargada en $DESTINO/$nombre"
 }
@@ -147,7 +179,7 @@ case "$orden" in
   entorno) entorno "$@" ;;
   resolver) basename "$(carpeta_de "${1:-ultima}")" ;;
   *)
-    sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

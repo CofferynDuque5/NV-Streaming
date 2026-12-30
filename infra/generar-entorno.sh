@@ -108,6 +108,14 @@ DOCS_API_HABILITADA=false
 SESION_DURACION_HORAS=12
 SESION_INACTIVIDAD_MINUTOS=120
 COMPROBANTE_MAX_MB=5
+# Comprobantes e imágenes: «local» (este servidor) o «s3» (bucket privado de Cloudflare R2,
+# Supabase Storage…). Ver docs/INSTALACION.md.
+ALMACEN_PROVEEDOR=local
+ALMACEN_S3_ENDPOINT=
+ALMACEN_S3_REGION=auto
+ALMACEN_S3_BUCKET=
+ALMACEN_S3_CLAVE_ID=
+ALMACEN_S3_CLAVE_SECRETA=
 # Conexiones de la API a la base (el trabajador usa TRABAJADOR_CONEXIONES_MAX, 3).
 DB_CONEXIONES_MAX=10
 
@@ -182,6 +190,9 @@ NV_GID=${NV_GID:-$(id -g)}
 # Copia fuera del servidor con rclone (vacío = solo local). Ver docs/INSTALACION.md.
 RESPALDO_REMOTO=
 RESPALDO_DIAS_REMOTO=30
+# Clave PÚBLICA de age («age1…», opcional): lo que sale del servidor se cifra con ella y solo se
+# abre con la clave privada, que NO va aquí. Ver docs/INSTALACION.md.
+RESPALDO_AGE_DESTINATARIO=
 # URL «push» de Uptime Kuma para avisarte si una noche no hubo copia.
 RESPALDO_URL_AVISO=
 # Oracle Object Storage (API compatible con S3). Rellena y pon RESPALDO_REMOTO=oci:nv-respaldos
@@ -193,5 +204,10 @@ RCLONE_CONFIG_OCI_ACCESS_KEY_ID=
 RCLONE_CONFIG_OCI_SECRET_ACCESS_KEY=
 RCLONE_CONFIG_OCI_FORCE_PATH_STYLE=true
 RCLONE_CONFIG_OCI_NO_CHECK_BUCKET=true
+# Backblaze B2 (10 GB gratis). Rellena y pon RESPALDO_REMOTO=b2:<tu-bucket>
+RCLONE_CONFIG_B2_TYPE=b2
+RCLONE_CONFIG_B2_ACCOUNT=
+RCLONE_CONFIG_B2_KEY=
+RCLONE_CONFIG_B2_HARD_DELETE=true
 EOF
 ok "Creado $destino con claves nuevas."
