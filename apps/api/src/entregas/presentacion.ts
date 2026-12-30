@@ -8,6 +8,8 @@ import type {
   EntregaResumen,
   EventoEntrega,
 } from '@nv/shared';
+import type { Cifrador } from '../comun/cripto.js';
+import { abrirDatosPrivados } from '../comun/datos-cliente.js';
 import { iso, numeroFactura } from '../comun/formato.js';
 
 /** Largo del inicio de la huella que se muestra (suficiente para distinguir, inútil para adivinar). */
@@ -84,13 +86,18 @@ export function entregaDetalle(
     codigo: { id: string; huella: string; lote: { id: string; nombre: string } } | null;
   },
   historial: EventoEntrega[],
+  cifrador: Cifrador,
 ): EntregaDetalle {
   return {
     ...entregaResumen(e),
     instrucciones: e.instrucciones,
     datosCliente: datosConEtiqueta(
       e.plan.servicio.datosRequeridos,
-      (e.suscripcion ?? e.compraRevendedor?.suscripcion)?.datosCliente,
+      abrirDatosPrivados(
+        cifrador,
+        e.clienteId,
+        (e.suscripcion ?? e.compraRevendedor?.suscripcion)?.datosCliente,
+      ),
     ),
     motivoAnulacion: e.motivoAnulacion,
     completadaPor: e.completadaPor,

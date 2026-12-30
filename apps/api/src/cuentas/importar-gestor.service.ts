@@ -16,6 +16,7 @@ import { esCorreoProvisionalGestor } from '@nv/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
 import { Cifrador } from '../comun/cripto.js';
+import { mudarDatos } from '../comun/datos-cliente.js';
 import { ErrorApp, Errores } from '../comun/errores.js';
 import { PRISMA } from '../comun/tokens.js';
 import { LimitesService } from '../limites/limites.service.js';
@@ -27,6 +28,7 @@ import {
   contextoUsuario,
   CuentasService,
   fechaODb,
+  huellaRepetidaGestor,
   pistaUsuario,
 } from './cuentas.service.js';
 
@@ -213,7 +215,7 @@ export class ImportarGestorService {
       let h = huellas[i]!;
       if (usadas.has(h)) {
         repetidasEnPanel.add(c.origenId);
-        h = this.cuentas.huella(`${c.usuario}\u0000gestor:${c.origenId}`);
+        h = this.cuentas.huella(huellaRepetidaGestor(c.usuario, c.origenId));
       }
       usadas.add(h);
       huellasPorOrigen.set(c.origenId, h);
@@ -897,9 +899,14 @@ export class ImportarGestorService {
         for (const x of plan.separar) {
           const destino = clienteDe.get(claveDe(x.cliente));
           if (!destino || destino === x.deClienteId) continue;
+          const s = await tx.suscripcion.findUnique({
+            where: { id: x.suscripcionId },
+            select: { clienteId: true, datosCliente: true },
+          });
+          const datos = s && mudarDatos(this.cifrador, s.datosCliente, s.clienteId, destino);
           await tx.suscripcion.update({
             where: { id: x.suscripcionId },
-            data: { clienteId: destino },
+            data: { clienteId: destino, ...(datos ? { datosCliente: datos } : {}) },
           });
           await tx.factura.updateMany({
             where: { suscripcionId: x.suscripcionId, clienteId: x.deClienteId },
@@ -925,16 +932,23 @@ export class ImportarGestorService {
               if (x.reusar) {
                 const previa = await tx.suscripcion.findUnique({
                   where: { id: x.reusar },
-                  select: { id: true, clienteId: true, precioUsd: true },
+                  select: { id: true, clienteId: true, precioUsd: true, datosCliente: true },
                 });
                 if (previa) {
                   suscripcionId = previa.id;
                   const precio = previa.precioUsd ? null : precioAcordado(p.cliente);
+                  const datos = mudarDatos(
+                    this.cifrador,
+                    previa.datosCliente,
+                    previa.clienteId,
+                    destino,
+                  );
                   await tx.suscripcion.update({
                     where: { id: previa.id },
                     data: {
                       planId: e.planId,
                       clienteId: destino,
+                      ...(datos ? { datosCliente: datos } : {}),
                       ...(precio ? { precioUsd: precio } : {}),
                     },
                   });

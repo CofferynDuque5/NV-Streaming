@@ -44,6 +44,47 @@ describe('cargarEntorno', () => {
       SMTP_HOST: 'smtp.ejemplo.net',
     });
     expect(e.NODE_ENV).toBe('production');
+    expect(e.DOCS_API_HABILITADA).toBe(false);
+  });
+
+  it('la documentación de la API solo se publica en producción si se pide', () => {
+    const produccion = {
+      ...base,
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://nv:Xk29-larga@db:5432/nv',
+      WEB_ORIGEN: 'https://nvstreaming.com',
+      CORREO_PROVEEDOR: 'smtp',
+      CORREO_REMITENTE: 'NV Streaming <hola@nvstreaming.com>',
+      SMTP_HOST: 'smtp.ejemplo.net',
+    };
+    expect(cargarEntorno({ ...produccion, DOCS_API_HABILITADA: '' }).DOCS_API_HABILITADA).toBe(
+      false,
+    );
+    expect(cargarEntorno({ ...produccion, DOCS_API_HABILITADA: 'true' }).DOCS_API_HABILITADA).toBe(
+      true,
+    );
+    expect(cargarEntorno({ ...base, DOCS_API_HABILITADA: 'false' }).DOCS_API_HABILITADA).toBe(
+      false,
+    );
+  });
+
+  it('claves de cifrado anteriores para rotar la clave', () => {
+    const vieja = Buffer.alloc(32, 2).toString('base64');
+    const e = cargarEntorno({
+      ...base,
+      CLAVE_CIFRADO_ID: 'k2',
+      CLAVES_CIFRADO_ANTERIORES: `k1:${vieja}`,
+    });
+    expect(e.CLAVE_CIFRADO_ID).toBe('k2');
+    expect(e.CLAVES_CIFRADO_ANTERIORES).toEqual({ k1: vieja });
+    expect(cargarEntorno(base).CLAVES_CIFRADO_ANTERIORES).toEqual({});
+    expect(() => cargarEntorno({ ...base, CLAVES_CIFRADO_ANTERIORES: 'k1:corta' })).toThrow(
+      /CLAVES_CIFRADO_ANTERIORES/,
+    );
+    // El mismo nombre para la clave activa y una anterior haría ilegibles los datos.
+    expect(() => cargarEntorno({ ...base, CLAVES_CIFRADO_ANTERIORES: `k1:${vieja}` })).toThrow(
+      /CLAVE_CIFRADO_ID|CLAVES_CIFRADO_ANTERIORES/,
+    );
   });
 
   it('WhatsApp y las fuentes de la tasa: valores por defecto y validación', () => {

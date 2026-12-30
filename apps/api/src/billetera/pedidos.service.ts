@@ -12,7 +12,7 @@ import {
 } from '@nv/shared';
 import { datosDeServicio, type PlanCompleto } from '../catalogo/catalogo.service.js';
 import { Cifrador } from '../comun/cripto.js';
-import { cifrarDatosSecretos } from '../comun/datos-cliente.js';
+import { cifrarDatos } from '../comun/datos-cliente.js';
 import { CombosService, combosDelCarrito, repartirDescuento } from '../catalogo/combos.service.js';
 import { TasasService } from '../dinero/tasas.service.js';
 import { ClientesService } from '../clientes/clientes.service.js';
@@ -142,7 +142,7 @@ export class PedidosService {
         const pedidos = datosDelPlan(datosDeServicio(plan.servicio.datosRequeridos), plan);
         const { limpios, errores } = revisarDatos(pedidos, e.datos?.[plan.id]);
         // La contraseña de su cuenta (activación en su correo) nunca se guarda en claro.
-        datosPorPlan.set(plan.id, cifrarDatosSecretos(this.cifrador, c.id, pedidos, limpios));
+        datosPorPlan.set(plan.id, cifrarDatos(this.cifrador, c.id, pedidos, limpios));
         for (const [clave, m] of Object.entries(errores)) {
           erroresDatos[`datos.${plan.id}.${clave}`] = [m];
         }

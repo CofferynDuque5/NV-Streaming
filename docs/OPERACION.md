@@ -74,6 +74,25 @@ docker compose -f docker-compose.prod.yml --env-file .env.produccion restart web
 
 Los logs rotan solos (5 archivos de 10 MB por servicio) y las horas de los logs de la API y la web están en UTC (Venezuela = UTC−4).
 
+## Cambiar la clave de cifrado
+
+`CLAVE_CIFRADO` protege contraseñas y PIN de las cuentas, los secretos de 2FA, los tokens de
+las pasarelas y los datos que dejan los clientes al comprar. Cámbiala si alguien que ya no
+trabaja contigo tuvo acceso al servidor, si `.env.produccion` se compartió por error, o una vez
+al año. **Nunca la edites a mano**: los datos quedarían ilegibles.
+
+```bash
+bash infra/rotar-clave.sh              # copia, clave nueva y volver a cifrar todo
+bash infra/rotar-clave.sh --continuar  # si se interrumpió, sigue donde quedó
+bash infra/rotar-clave.sh --retirar    # unos días después: quita la clave vieja
+```
+
+- La API se detiene mientras se vuelve a cifrar (segundos o un par de minutos, según los datos).
+- Al terminar guarda la clave nueva en tu gestor de contraseñas **y conserva la vieja** mientras
+  existan copias de seguridad anteriores al cambio: solo se leen con ella.
+- El comando revisa toda la base al final y se niega a dar el cambio por hecho si queda algún
+  dato con la clave anterior.
+
 ## Prueba de carga
 
 Sirve para saber cuánto aguanta la tienda antes de una campaña. Usa [k6](https://k6.io) (gratis) con su imagen de Docker, sin instalar nada. El script `infra/carga/prueba.js` simula:

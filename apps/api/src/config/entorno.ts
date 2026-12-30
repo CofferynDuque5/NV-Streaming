@@ -50,6 +50,35 @@ function confiarEnProxies(saltos: number): false | ((direccion: string, salto: n
   return saltos === 0 ? false : (_direccion, salto) => salto < saltos;
 }
 
+const esClave32 = (v: string) => Buffer.from(v, 'base64').length === 32;
+const ID_CLAVE = /^[A-Za-z0-9_-]{1,16}$/;
+
+/** «k1:base64,k2:base64» → { k1: 'base64', k2: 'base64' }. Vacía = ninguna. */
+const clavesAnteriores = z
+  .string()
+  .trim()
+  .default('')
+  .transform((texto, ctx) => {
+    const claves: Record<string, string> = {};
+    for (const par of texto.split(',').map((p) => p.trim())) {
+      if (!par) continue;
+      const corte = par.indexOf(':');
+      const id = par.slice(0, corte);
+      const clave = par.slice(corte + 1).trim();
+      if (corte < 1 || !ID_CLAVE.test(id) || !esClave32(clave) || id in claves) {
+        // Sin repetir el valor: el mensaje acaba en los registros.
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            'CLAVES_CIFRADO_ANTERIORES debe ser «id:clave» separadas por comas (p. ej. k1:BASE64), cada clave de 32 bytes y sin repetir id.',
+        });
+        return z.NEVER;
+      }
+      claves[id] = clave;
+    }
+    return claves;
+  });
+
 const EntornoSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -64,12 +93,21 @@ const EntornoSchema = z
       .url({ error: 'WEB_ORIGEN debe ser la URL pública de la web.' })
       .transform((v) => new URL(v).origin),
     PROXIES_DE_CONFIANZA: z.coerce.number().int().min(0).max(5).default(1),
-    DOCS_API_HABILITADA: booleano.default(true),
+    /** Documentación OpenAPI. Por defecto solo fuera de producción. */
+    DOCS_API_HABILITADA: z.preprocess((v) => (v === '' ? undefined : v), booleano.optional()),
     CLAVE_CIFRADO: z
       .string({ error: 'Falta CLAVE_CIFRADO (32 bytes en base64). Mira .env.example.' })
-      .refine((v) => Buffer.from(v, 'base64').length === 32, {
+      .refine(esClave32, {
         error: 'CLAVE_CIFRADO debe ser exactamente 32 bytes codificados en base64.',
       }),
+    /** Nombre de la clave activa: va dentro de cada valor cifrado. Cambia al rotarla. */
+    CLAVE_CIFRADO_ID: z
+      .string()
+      .trim()
+      .regex(ID_CLAVE, 'CLAVE_CIFRADO_ID es un nombre corto como k1 o k2.')
+      .default('k1'),
+    /** Claves que ya no cifran pero aún hacen falta para leer lo guardado con ellas. */
+    CLAVES_CIFRADO_ANTERIORES: clavesAnteriores,
     SESION_DURACION_HORAS: z.coerce
       .number()
       .int()
@@ -275,10 +313,19 @@ const EntornoSchema = z
   .transform((e) => ({
     ...e,
     PROXIES_DE_CONFIANZA: confiarEnProxies(e.PROXIES_DE_CONFIANZA),
+    DOCS_API_HABILITADA: e.DOCS_API_HABILITADA ?? e.NODE_ENV !== 'production',
     PASARELA_SANDBOX_HABILITADA: e.PASARELA_SANDBOX_HABILITADA ?? e.NODE_ENV !== 'production',
     ASISTENTE_SANDBOX_HABILITADO: e.ASISTENTE_SANDBOX_HABILITADO ?? e.NODE_ENV !== 'production',
   }))
   .superRefine((e, ctx) => {
+    if (e.CLAVE_CIFRADO_ID in e.CLAVES_CIFRADO_ANTERIORES) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CLAVE_CIFRADO_ID'],
+        message:
+          'CLAVE_CIFRADO_ID es la clave nueva: usa un nombre que no esté en CLAVES_CIFRADO_ANTERIORES.',
+      });
+    }
     if (e.BASE_AHORRO && e.ENTREGAS_EN_API) {
       ctx.addIssue({
         code: 'custom',

@@ -7,7 +7,7 @@ import { ErrorApp } from '../comun/errores.js';
 import { PRISMA } from '../comun/tokens.js';
 
 const EMISOR = 'NV Streaming';
-const CONTEXTO_TOTP = 'usuarios.totp_secreto';
+export const CONTEXTO_TOTP = 'usuarios.totp_secreto';
 export const CANTIDAD_CODIGOS_RESPALDO = 10;
 
 /** Verificación en dos pasos con aplicaciones de autenticación (TOTP) y códigos de respaldo. */

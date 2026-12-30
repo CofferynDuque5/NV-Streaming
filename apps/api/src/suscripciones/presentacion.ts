@@ -6,7 +6,8 @@ import {
   urlMedio,
 } from '@nv/shared';
 import { datosDeServicio } from '../catalogo/catalogo.service.js';
-import { esDatoCifrado, valoresDeDatos } from '../comun/datos-cliente.js';
+import type { Cifrador } from '../comun/cripto.js';
+import { abrirDatosPrivados, esDatoCifrado } from '../comun/datos-cliente.js';
 import { iso, numeroFactura } from '../comun/formato.js';
 
 export const INCLUIR_SUSCRIPCION = {
@@ -73,7 +74,7 @@ export function cancelacionDelEquipo(s: SuscripcionBase): boolean {
   return !ultima.actorId || ultima.actorId !== s.cliente.usuarioId;
 }
 
-export function suscripcionPublica(s: SuscripcionBase): SuscripcionPublica {
+export function suscripcionPublica(s: SuscripcionBase, cifrador: Cifrador): SuscripcionPublica {
   const abierta = s.facturas[0];
   return {
     id: s.id,
@@ -90,7 +91,10 @@ export function suscripcionPublica(s: SuscripcionBase): SuscripcionPublica {
       duracionUnidad: s.plan.duracionUnidad,
       renovable: s.plan.renovable,
     },
-    datosCliente: datosConEtiqueta(s.plan.servicio.datosRequeridos, s.datosCliente),
+    datosCliente: datosConEtiqueta(
+      s.plan.servicio.datosRequeridos,
+      abrirDatosPrivados(cifrador, s.clienteId, s.datosCliente),
+    ),
     estado: s.estado,
     moneda: s.moneda,
     inicioEn: iso(s.inicioEn),
@@ -116,9 +120,10 @@ export function suscripcionDetalle(
   s: Omit<SuscripcionBase, 'eventos'> & {
     eventos: (EventoSuscripcion & { actor: { id: string; nombre: string } | null })[];
   },
+  cifrador: Cifrador,
 ): SuscripcionDetalle {
   return {
-    ...suscripcionPublica(s),
+    ...suscripcionPublica(s, cifrador),
     eventos: s.eventos.map((e) => ({
       id: e.id,
       tipo: e.tipo,
@@ -129,10 +134,10 @@ export function suscripcionDetalle(
   };
 }
 
-/** Valores que escribió el cliente, con el nombre de cada dato (los que ya no pide el servicio, con su clave). */
+/** Valores que escribió el cliente (ya abiertos), con el nombre de cada dato (los que ya no pide el servicio, con su clave). */
 export function datosConEtiqueta(
   pedidos: unknown,
-  valores: unknown,
+  valores: Record<string, string>,
 ): { etiqueta: string; valor: string }[] {
   const lista = [...datosDeServicio(pedidos), ...DATOS_ACTIVACION];
   const nombres = new Map(lista.map((d) => [d.clave, d.etiqueta]));
@@ -141,7 +146,7 @@ export function datosConEtiqueta(
     const i = lista.findIndex((d) => d.clave === clave);
     return i < 0 ? lista.length : i;
   };
-  return Object.entries(valoresDeDatos(valores))
+  return Object.entries(valores)
     .filter(([, valor]) => valor !== '')
     .sort(([a], [b]) => orden(a) - orden(b))
     .map(([clave, valor]) => ({

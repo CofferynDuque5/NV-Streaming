@@ -58,7 +58,7 @@ function diasPerdidos(caidaEn: Date | null, ahora: Date): number {
   return caidaEn ? Math.max(0, Math.floor((ahora.getTime() - caidaEn.getTime()) / 86_400_000)) : 0;
 }
 
-const CONTEXTO_HUELLA_USUARIO = 'cuenta:usuario';
+export const CONTEXTO_HUELLA_USUARIO = 'cuenta:usuario';
 export const contextoUsuario = (id: string) => `cuenta:${id}:usuario`;
 export const contextoClave = (id: string) => `cuenta:${id}:clave`;
 export const contextoPin = (perfilId: string) => `perfil:${perfilId}:pin`;
@@ -66,7 +66,10 @@ export const contextoMiembro = (perfilId: string) => `perfil:${perfilId}:miembro
 export const contextoClaveMiembro = (perfilId: string) => `perfil:${perfilId}:clave_miembro`;
 
 /** Correo o usuario tal como se compara: sin espacios y en minúsculas. */
-const normalizarUsuario = (u: string) => u.trim().toLowerCase();
+export const normalizarUsuario = (u: string) => u.trim().toLowerCase();
+/** Texto de la huella propia que llevan las cuentas repetidas que trae el Gestor. */
+export const huellaRepetidaGestor = (usuario: string, origenId: string) =>
+  `${usuario}\u0000gestor:${origenId}`;
 
 /** «ma•••@gmail.com» o «ma•••»: basta para reconocerla sin mostrar el correo. */
 export function pistaUsuario(usuario: string): string {

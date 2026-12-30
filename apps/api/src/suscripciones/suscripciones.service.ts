@@ -185,7 +185,7 @@ export class SuscripcionesService {
       }),
     ]);
     return {
-      elementos: filas.map(suscripcionPublica),
+      elementos: filas.map((s) => suscripcionPublica(s, this.cifrador)),
       total,
       pagina: filtro.pagina,
       porPagina: filtro.porPagina,
@@ -204,7 +204,7 @@ export class SuscripcionesService {
           orderBy: [{ venceEn: 'asc' }, { id: 'asc' }],
           take: MAX_VENCIMIENTOS,
         })
-        .then((filas) => filas.map(suscripcionPublica));
+        .then((filas) => filas.map((s) => suscripcionPublica(s, this.cifrador)));
     const activas = (desde: Date, hasta: Date) =>
       lista({ estado: { in: ['activa', 'en_gracia'] }, venceEn: { gte: desde, lt: hasta } });
     const [vencidas, hoy, manana, semana] = await Promise.all([
@@ -336,7 +336,7 @@ export class SuscripcionesService {
       const de = (...tipos: string[]) =>
         contactos.find((c) => tipos.includes(c.tipo))?.valor ?? null;
       return {
-        ...suscripcionPublica({ ...f, cliente }),
+        ...suscripcionPublica({ ...f, cliente }, this.cifrador),
         diasVencida,
         contacto: { whatsapp: de('whatsapp', 'telefono'), telegram: de('telegram') },
         contactos: contactos.map((c) => ({
@@ -677,7 +677,7 @@ export class SuscripcionesService {
       },
     });
     if (!s) throw Errores.noEncontrado('La suscripción');
-    return suscripcionDetalle(s);
+    return suscripcionDetalle(s, this.cifrador);
   }
 
   /**
@@ -852,7 +852,7 @@ export class SuscripcionesService {
         cliente,
       });
       return {
-        suscripcion: suscripcionPublica(await this.cargar(tx, s.id)),
+        suscripcion: suscripcionPublica(await this.cargar(tx, s.id), this.cifrador),
         factura: {
           id: factura.id,
           numero: `NV-${String(factura.numero).padStart(6, '0')}`,
@@ -985,7 +985,7 @@ export class SuscripcionesService {
         { periodos: e.periodos ?? 1, desdeHoy: e.desde === 'hoy' },
       );
       return {
-        suscripcion: suscripcionPublica(await this.cargar(tx, id)),
+        suscripcion: suscripcionPublica(await this.cargar(tx, id), this.cifrador),
         factura: {
           id: factura.id,
           numero: `NV-${String(factura.numero).padStart(6, '0')}`,
@@ -1493,7 +1493,7 @@ export class SuscripcionesService {
         },
         tx,
       );
-      return suscripcionPublica(await this.cargar(tx, id));
+      return suscripcionPublica(await this.cargar(tx, id), this.cifrador);
     });
   }
 

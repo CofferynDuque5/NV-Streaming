@@ -12,7 +12,7 @@
 #   conexión DIRECTA, sin «-pooler»), NV_BASE_CLAVE, NV_BASE_USUARIO (nv), NV_BASE_NOMBRE (nv).
 #   Activa además BASE_AHORRO para que la base pueda apagarse cuando nadie la usa.
 # NUNCA sobrescribe un archivo existente: las claves de la base de datos y de cifrado
-# no se pueden cambiar sin perder datos.
+# no se pueden cambiar a mano sin perder datos (la de cifrado se cambia con rotar-clave.sh).
 # ─────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 # shellcheck source=infra/comun.sh
@@ -95,8 +95,11 @@ BASE_AHORRO=$base_ahorro
 TRABAJADOR_PAUSA_MINUTOS=15
 
 # ── Seguridad ───────────────────────────────────────────────────────────────
-# Clave AES-256 de los datos cifrados (2FA, tokens de pasarelas). NO la cambies nunca.
+# Clave AES-256 de los datos cifrados (2FA, cuentas, datos de clientes…). NO la cambies a
+# mano: usa «bash infra/rotar-clave.sh» (docs/OPERACION.md, «Cambiar la clave de cifrado»).
 CLAVE_CIFRADO=$(openssl rand -base64 32)
+CLAVE_CIFRADO_ID=k1
+CLAVES_CIFRADO_ANTERIORES=
 # Saltos de proxy delante de la API: solo Caddy, que envía /api directo a la API y fija
 # X-Forwarded-For con la IP real del visitante (de Cloudflare solo si viene de sus IP).
 PROXIES_DE_CONFIANZA=1
@@ -105,6 +108,8 @@ DOCS_API_HABILITADA=false
 SESION_DURACION_HORAS=12
 SESION_INACTIVIDAD_MINUTOS=120
 COMPROBANTE_MAX_MB=5
+# Conexiones de la API a la base (el trabajador usa TRABAJADOR_CONEXIONES_MAX, 3).
+DB_CONEXIONES_MAX=10
 
 # ── Correo (obligatorio en producción para verificar cuentas y enviar avisos) ─
 CORREO_PROVEEDOR=smtp
@@ -121,6 +126,9 @@ VENCIMIENTOS_EN_API=false
 
 # ── WhatsApp (opcional; ver README, «Automatizaciones y trabajador») ────────
 WHATSAPP_PROVEEDOR=desactivado
+# WhatsApp vinculado por QR: la conexión vive en la API. false solo si hay otra API encendida
+# con esta misma base (dos conexiones a la vez cierran la sesión).
+WHATSAPP_QR_EN_ESTE_PROCESO=true
 WHATSAPP_TOKEN=
 WHATSAPP_TELEFONO_ID=
 WHATSAPP_IDIOMA=es

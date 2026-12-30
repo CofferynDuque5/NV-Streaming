@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient, Revendedor } from '@nv/db';
 import type { ServicioRenovable } from '@nv/shared';
 import { CERO, type Dec } from '../dinero/dinero.js';
+import type { Cifrador } from '../comun/cripto.js';
 import { INCLUIR_SUSCRIPCION, suscripcionPublica } from '../suscripciones/presentacion.js';
 import type { Tx } from './libro-mayor.js';
 import { planRevendible } from './niveles.service.js';
@@ -54,9 +55,10 @@ export function renovacionDe(
   s: SuscripcionRenovable,
   r: Pick<Revendedor, 'id' | 'nivelId'>,
   precios: Map<string, Dec>,
+  cifrador: Cifrador,
 ): ServicioRenovable {
   const fila = (precio: Dec | null, motivo: string | null): ServicioRenovable => ({
-    suscripcion: suscripcionPublica(s),
+    suscripcion: suscripcionPublica(s, cifrador),
     precioUsd: precio ? precio.toFixed(2) : null,
     noRenovable: motivo,
   });
@@ -90,6 +92,7 @@ export function urgente(s: { estado: string; venceEn: Date | string | null }, ah
 export async function serviciosRenovables(
   tx: Tx | PrismaClient,
   r: Pick<Revendedor, 'id' | 'nivelId'>,
+  cifrador: Cifrador,
   ids?: string[],
 ): Promise<{ suscripcion: SuscripcionRenovable; servicio: ServicioRenovable }[]> {
   const [precios, filas] = await Promise.all([
@@ -106,7 +109,7 @@ export async function serviciosRenovables(
     }),
   ]);
   const vigentes = ids ? filas : await sinReemplazadas(tx, r.id, filas);
-  return vigentes.map((s) => ({ suscripcion: s, servicio: renovacionDe(s, r, precios) }));
+  return vigentes.map((s) => ({ suscripcion: s, servicio: renovacionDe(s, r, precios, cifrador) }));
 }
 
 /**

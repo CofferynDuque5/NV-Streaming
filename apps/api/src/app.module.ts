@@ -110,6 +110,7 @@ import {
   PROVEEDORES_REVENDEDORES,
 } from './revendedores/revendedores.js';
 import { CONTROLADORES_SITIO, PROVEEDORES_SITIO } from './sitio/sitio.js';
+import { ProteccionDatosService } from './seguridad/proteccion-datos.service.js';
 import { SaludController } from './salud/salud.controller.js';
 import { UsuariosController } from './usuarios/usuarios.controller.js';
 import { UsuariosService } from './usuarios/usuarios.service.js';
@@ -217,6 +218,7 @@ export class AppModule {
         ...PROVEEDORES_ASISTENTE,
         ...PROVEEDORES_ENTREGAS,
         LicenciaService,
+        ProteccionDatosService,
         { provide: APP_FILTER, useClass: FiltroErrores },
         // El orden importa: origen → sesión → permisos → licencia.
         { provide: APP_GUARD, useClass: OrigenGuard },

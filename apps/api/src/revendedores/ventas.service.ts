@@ -27,6 +27,7 @@ import { Errores } from '../comun/errores.js';
 import { iso } from '../comun/formato.js';
 import { PRISMA } from '../comun/tokens.js';
 import { CERO, type Dec } from '../dinero/dinero.js';
+import { Cifrador } from '../comun/cripto.js';
 import { INCLUIR_SUSCRIPCION, suscripcionPublica } from '../suscripciones/presentacion.js';
 import { revendedorPropio } from './libro-mayor.js';
 import { compraPublica, INCLUIR_COMPRA } from './presentacion.js';
@@ -129,7 +130,10 @@ const FILTRO_VENTAS: Record<FiltroVentas, Prisma.CompraRevendedorWhereInput> = {
  */
 @Injectable()
 export class VentasService {
-  constructor(@Inject(PRISMA) private readonly prisma: PrismaClient) {}
+  constructor(
+    @Inject(PRISMA) private readonly prisma: PrismaClient,
+    @Inject(Cifrador) private readonly cifrador: Cifrador,
+  ) {}
 
   // ── Ventas ─────────────────────────────────────────────────────────────────
 
@@ -328,7 +332,9 @@ export class VentasService {
       ).map((c) => [c.id, c]),
     );
     return {
-      elementos: pagina.map((c) => filaCartera(completos.get(c.id)!, cifras.get(c.id)!)),
+      elementos: pagina.map((c) =>
+        filaCartera(completos.get(c.id)!, cifras.get(c.id)!, this.cifrador),
+      ),
       total: candidatos.length,
       pagina: filtro.pagina,
       porPagina: filtro.porPagina,
@@ -360,8 +366,8 @@ export class VentasService {
       }),
     ]);
     return {
-      ...filaCartera(c, cifras.get(c.id)!),
-      servicios: servicios.map((s) => renovacionDe(s, r, precios)),
+      ...filaCartera(c, cifras.get(c.id)!, this.cifrador),
+      servicios: servicios.map((s) => renovacionDe(s, r, precios, this.cifrador)),
       historial: historial.map(ventaPublica),
     };
   }
@@ -413,7 +419,9 @@ export class VentasService {
     const r = await revendedorPropio(auth, this.prisma);
     // Una cuenta completa (varios perfiles del mismo cliente y vencimiento) es una sola fila.
     const renovables = juntarPerfiles(
-      (await serviciosRenovables(this.prisma, r)).filter((x) => x.servicio.precioUsd !== null),
+      (await serviciosRenovables(this.prisma, r, this.cifrador)).filter(
+        (x) => x.servicio.precioUsd !== null,
+      ),
     );
     const de: Record<FiltroRenovaciones, typeof renovables> = {
       urgentes: renovables.filter((x) => urgente(x.suscripcion, ahora)),
@@ -470,7 +478,11 @@ function ordenarCartera(
   };
 }
 
-function filaCartera(c: ClienteConCartera, cifras: CifrasCliente): ClienteCarteraFila {
+function filaCartera(
+  c: ClienteConCartera,
+  cifras: CifrasCliente,
+  cifrador: Cifrador,
+): ClienteCarteraFila {
   const base: ClienteCartera = {
     id: c.id,
     nombre: c.nombre,
@@ -479,7 +491,7 @@ function filaCartera(c: ClienteConCartera, cifras: CifrasCliente): ClienteCarter
     documento: c.documento,
     pais: c.pais,
     creadoEn: iso(c.creadoEn)!,
-    suscripciones: c.suscripciones.map(suscripcionPublica),
+    suscripciones: c.suscripciones.map((s) => suscripcionPublica(s, cifrador)),
   };
   const proximo = c.suscripciones.find((s) => s.id === cifras.proximoId);
   return {
@@ -487,7 +499,7 @@ function filaCartera(c: ClienteConCartera, cifras: CifrasCliente): ClienteCarter
     ventas: cifras.ventas,
     totalCompradoUsd: cifras.total.toFixed(2),
     ultimaVentaEn: iso(cifras.ultima),
-    proximoVencimiento: proximo ? suscripcionPublica(proximo) : null,
+    proximoVencimiento: proximo ? suscripcionPublica(proximo, cifrador) : null,
     serviciosActivos: cifras.activos,
   };
 }
