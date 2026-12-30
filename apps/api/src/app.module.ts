@@ -39,10 +39,7 @@ import {
 import { CodigosService } from './codigos/codigos.service.js';
 import { ConectorCodigosService } from './codigos/conector.service.js';
 import { LectorImap } from './codigos/lector-imap.js';
-import { CaptchasSpotify } from './codigos/captcha-spotify.js';
-import { RevisionSpotifyService } from './codigos/revision-spotify.service.js';
 import { RobotProveedor } from './codigos/robot-proveedor.js';
-import { RobotSpotify } from './codigos/robot-spotify.js';
 import { GestionAutomaticaController } from './robot/gestion-automatica.controller.js';
 import { RobotPcController } from './robot/robot-pc.controller.js';
 import {
@@ -193,9 +190,6 @@ export class AppModule {
         CodigosService,
         RobotProveedor,
         ConectorCodigosService,
-        RobotSpotify,
-        CaptchasSpotify,
-        RevisionSpotifyService,
         GestionAutomaticaService,
         ImportarCuentasService,
         ImportarGestorService,
