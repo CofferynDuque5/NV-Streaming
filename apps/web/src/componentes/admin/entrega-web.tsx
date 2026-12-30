@@ -28,7 +28,7 @@ import { Insignia } from '@/componentes/ui/insignia';
 import { CabeceraTarjeta, Tarjeta } from '@/componentes/ui/tarjeta';
 import { llamarApi } from '@/lib/api-cliente';
 import { Copiable, Secreto } from './cobros-cortes';
-import { CopiarIcono } from './cuentas-gestor';
+import { CopiarIcono } from './gestor/piezas';
 import { formatearDia, formatearFechaHora } from '@/lib/formato';
 
 /** Qué recibe el cliente: un perfil de una cuenta compartida, la cuenta entera o el cupo titular. */

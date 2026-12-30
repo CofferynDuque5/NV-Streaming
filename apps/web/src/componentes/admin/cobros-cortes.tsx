@@ -35,7 +35,7 @@ import { Tarjeta } from '@/componentes/ui/tarjeta';
 import { type ErrorLlamada, erroresPorCampo, llamarApi } from '@/lib/api-cliente';
 import { formatearFecha } from '@/lib/formato';
 import { Cobrar, cuandoCobro, quienCobro } from '@/componentes/cobro/cobrar';
-import { Dialogo, Opcion } from './cuentas-gestor';
+import { Dialogo, Opcion } from './gestor/piezas';
 
 type Seccion = 'vencimientos' | 'cortes';
 type Filtro = 'todos' | 'hoy' | 'manana' | 'ayer' | 'semana' | 'antiguos';

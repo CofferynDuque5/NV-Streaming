@@ -50,7 +50,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alerta } from '@/componentes/ui/alerta';
 import { Boton } from '@/componentes/ui/boton';
 import { type ErrorLlamada, erroresPorCampo, llamarApi } from '@/lib/api-cliente';
-import { Dialogo } from './cuentas-gestor';
+import { Dialogo } from './gestor/piezas';
 
 /** Modo de subir al cliente, como en el Gestor (depende del tipo de plataforma). */
 type Modo = 'perfil' | 'completa' | 'individual' | 'alquiler' | 'plan' | 'correo_cliente';

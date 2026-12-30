@@ -51,15 +51,13 @@ import {
   ResumenCuenta,
   pinsUnicos,
 } from './cuenta-campos';
-import {
-  AltaPerfil,
-  CortarPerfil,
-  EliminarPerfil,
-  type DatosAlta,
-  MoverPerfil,
-  pedirAvisoCuenta,
-  recienAsignados,
-} from './cuentas-gestor';
+import { AltaPerfil } from './gestor/alta-perfil';
+import { CortarPerfil } from './gestor/cortar-perfil';
+import { EliminarPerfil } from './gestor/eliminar-perfil';
+import { type DatosAlta } from './gestor/use-alta-perfil';
+import { MoverPerfil } from './gestor/mover-perfil';
+import { pedirAvisoCuenta } from './gestor/avisar-datos';
+import { recienAsignados } from './gestor/piezas';
 import { ErrorGeneral, PanelFormulario, textoDe, useAccion } from './piezas';
 
 /** Campos comunes de alta y edición (sin credenciales). */

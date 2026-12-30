@@ -39,7 +39,7 @@ import {
   iconoComoPng,
   verificarMigracion,
 } from '@/lib/migracion-gestor';
-import { Dialogo } from './cuentas-gestor';
+import { Dialogo } from './gestor/piezas';
 import { ErrorGeneral, useAccion } from './piezas';
 
 const plural = (n: number, uno: string, varios: string) =>
