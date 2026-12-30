@@ -27,11 +27,15 @@ async function tituloBajoCabecera(page: Page, id: string) {
       }, id),
     )
     .toBeGreaterThanOrEqual(0);
-  const distancia = await page.evaluate((id) => {
-    const cab = document.querySelector('[data-cabecera-tienda]')!.getBoundingClientRect();
-    return document.querySelector(`#${id} h2`)!.getBoundingClientRect().top - cab.bottom;
-  }, id);
-  expect(distancia).toBeLessThan(140);
+  // Con espera: antes de que el salto termine, el título todavía está muy abajo.
+  await expect
+    .poll(() =>
+      page.evaluate((id) => {
+        const cab = document.querySelector('[data-cabecera-tienda]')!.getBoundingClientRect();
+        return document.querySelector(`#${id} h2`)!.getBoundingClientRect().top - cab.bottom;
+      }, id),
+    )
+    .toBeLessThan(140);
 }
 
 test('políticas: versión, resumen, siete secciones, plazos reales y datos por definir', async ({
