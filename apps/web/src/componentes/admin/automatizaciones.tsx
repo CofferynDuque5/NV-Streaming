@@ -368,6 +368,20 @@ function CampoAutomatizacion({
           ))}
         </Selector>
       );
+    case 'alcance':
+      return (
+        <Selector
+          etiqueta={c.etiqueta}
+          name={c.clave}
+          value={texto}
+          onChange={(e) => onCambiar(e.currentTarget.value)}
+          ayuda={c.ayuda}
+          error={error}
+        >
+          <option value="credito">Solo lo comprado a crédito</option>
+          <option value="todas">Todas sus cuentas</option>
+        </Selector>
+      );
     case 'fuente':
       return (
         <Selector

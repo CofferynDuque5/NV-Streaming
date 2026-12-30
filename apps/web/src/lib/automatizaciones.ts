@@ -123,6 +123,11 @@ const PLANTILLAS: Record<string, string> = {
   renovacionConfirmada: 'Renovación guardada',
   corteAutomatico: 'Corte de la noche',
   corteDetenido: 'Corte automático detenido',
+  creditoPorVencer: 'Crédito por vencer',
+  creditoCortado: 'Cuentas cortadas por crédito',
+  creditoPagado: 'Crédito pagado',
+  creditoCorteEquipo: 'Corte por crédito (equipo)',
+  creditoSinPerfil: 'Reactivación sin perfil libre',
 };
 
 export function nombrePlantilla(plantilla: string): string {
@@ -189,6 +194,7 @@ export type TipoCampoParametro =
   | 'prioridad'
   | 'monto-usd'
   | 'fuente'
+  | 'alcance'
   | 'porcentaje'
   | 'minutos'
   | 'si-no'
@@ -243,6 +249,11 @@ const CAMPOS: Record<string, Omit<CampoParametro, 'clave'>> = {
     tipo: 'fuente',
     etiqueta: 'Fuente de la tasa',
   },
+  alcance: {
+    tipo: 'alcance',
+    etiqueta: 'Qué se corta si no paga',
+    ayuda: 'El revendedor lo lee antes de aceptar. Los créditos ya aceptados no cambian.',
+  },
   variacionMaximaPct: {
     tipo: 'porcentaje',
     etiqueta: 'Variación máxima permitida',
@@ -273,6 +284,14 @@ const CAMPOS: Record<string, Omit<CampoParametro, 'clave'>> = {
     etiqueta: 'Enviar los datos completos por WhatsApp',
     ayuda:
       'El mensaje lleva el correo, la clave y el PIN nuevos. Solo sale por tu número vinculado con QR; el correo nunca los lleva. Apagado, va el enlace a «Mis accesos».',
+  },
+  pausaMinutos: {
+    tipo: 'minutos',
+    etiqueta: 'Callar tras una respuesta del equipo',
+    ayuda: 'Si alguien del equipo escribió en ese chat, no contesta solo durante este tiempo.',
+    min: 5,
+    max: 720,
+    sufijo: 'min',
   },
   diasAtras: {
     tipo: 'dias',
@@ -341,6 +360,14 @@ export function camposDe(tipo: TipoAutomatizacion): CampoParametro[] {
         ayuda: 'Hora de Venezuela, el mismo día en que vence.',
       };
     }
+    if (tipo === 'corte_credito_revendedor' && clave === 'hora') {
+      return {
+        clave,
+        ...CAMPOS.hora!,
+        etiqueta: 'Hora límite y del corte',
+        ayuda: 'Hora de Venezuela del último día. Los créditos ya aceptados no cambian.',
+      };
+    }
     return { clave, ...(CAMPOS[clave] ?? { tipo: 'numero' as const, etiqueta: clave }) };
   });
 }
@@ -358,6 +385,12 @@ export function resumenParametros(
       if (dias.length === 0) return null;
       return `${dias.join(', ')} ${dias.length === 1 && dias[0] === 1 ? 'día' : 'días'} antes · ${textoHora(Number(p.hora))}`;
     }
+    case 'aviso_credito_revendedor':
+      return `${lista(p.diasAntes)
+        .sort((a, b) => b - a)
+        .join(', ')} días antes y el mismo día · ${textoHora(Number(p.hora))}`;
+    case 'corte_credito_revendedor':
+      return `${textoHora(Number(p.hora))} · corta ${p.alcance === 'todas' ? 'todas sus cuentas' : 'lo comprado a crédito'}`;
     case 'factura_renovacion':
       return `${String(p.diasAntes)} ${Number(p.diasAntes) === 1 ? 'día' : 'días'} antes · ${textoHora(Number(p.hora))}`;
     case 'escalado_suspension':
@@ -376,6 +409,8 @@ export function resumenParametros(
         .sort((a, b) => a - b)
         .map(textoHora)
         .join(' y ');
+    case 'cobro_por_chat':
+      return `Primero el método, luego el monto · se calla ${String(p.pausaMinutos)} min si responde el equipo`;
     case 'corte_automatico':
       return `${textoHora(Number(p.hora))} · máx. ${String(p.maxPorNoche)} por noche`;
     case 'aviso_datos_acceso':

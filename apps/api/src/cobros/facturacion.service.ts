@@ -3,7 +3,7 @@ import type { ConceptoFactura, Cupon, Factura, Moneda, Prisma } from '@nv/db';
 import { type Cotizacion, REGLAS_COBRO } from '@nv/shared';
 import { ErrorApp } from '../comun/errores.js';
 import { esUnicoDuplicado } from '../comun/formato.js';
-import type { PlanCompleto } from '../catalogo/catalogo.service.js';
+import { INCLUIR_PLAN, type PlanCompleto } from '../catalogo/catalogo.service.js';
 import { aUsd, CERO, type Dec, precioEn, redondear } from '../dinero/dinero.js';
 import { sinTasa, TasasService } from '../dinero/tasas.service.js';
 
@@ -107,6 +107,43 @@ export class FacturacionService {
     if (!precioUsd || !precioUsd.gt(0)) return null;
     if (moneda === 'USD') return precioUsd;
     return this.enMoneda(tx, plan, precioUsd, moneda);
+  }
+
+  /** Lo que cuesta hoy una factura ya emitida, en la misma u otra moneda. No la cambia. */
+  async recalcular(tx: Tx, f: Factura, moneda: Moneda) {
+    const linea = await tx.lineaFactura.findFirst({ where: { facturaId: f.id } });
+    const plan = linea?.planId
+      ? await tx.plan.findUnique({ where: { id: linea.planId }, include: INCLUIR_PLAN })
+      : null;
+    if (!linea || !plan) {
+      throw new ErrorApp(409, 'FACTURA_SIN_PLAN', 'Esta factura no se puede recalcular.');
+    }
+    const cupon = f.cuponId ? await tx.cupon.findUnique({ where: { id: f.cuponId } }) : null;
+    // Una renovación con precio acordado lo mantiene en la otra moneda.
+    const acordado =
+      f.concepto === 'renovacion' && f.suscripcionId
+        ? ((
+            await tx.suscripcion.findUnique({
+              where: { id: f.suscripcionId },
+              select: { precioUsd: true },
+            })
+          )?.precioUsd ?? null)
+        : null;
+    const calculo = await this.calcular(tx, {
+      precioUnitario: await this.precioAcordado(tx, plan, acordado, moneda),
+      plan,
+      moneda,
+      concepto: f.concepto,
+      cupon: cupon?.codigo ?? null,
+      clienteId: f.clienteId,
+      cuponYaCanjeado: true,
+      periodos: f.periodos,
+      // El combo se mantiene: su parte en USD vuelve a convertirse con la tasa de hoy.
+      descuentoCombo: f.descuentoComboUsd
+        ? await this.enMoneda(tx, plan, f.descuentoComboUsd, moneda)
+        : null,
+    });
+    return { linea, plan, calculo };
   }
 
   cotizacion(c: CalculoFactura): Cotizacion {

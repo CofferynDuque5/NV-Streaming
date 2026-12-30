@@ -321,7 +321,7 @@ export function textoPoliticas(datos: {
         {
           termino: 'WhatsApp (opcional)',
           detalle:
-            'Solo te escribimos por WhatsApp si aceptas recibir mensajes. Guardamos la fecha en que aceptaste.',
+            'Te respondemos si nos escribes. Los avisos solo te llegan si aceptas recibir mensajes; guardamos la fecha en que aceptaste. Si preguntas cómo pagar, la respuesta con los métodos y el monto puede ser automática.',
         },
         {
           termino: 'Cédula o RIF, país y moneda (opcionales)',

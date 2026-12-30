@@ -2,7 +2,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Moneda, Prisma, PrismaClient } from '@nv/db';
 import type { FacturaDetalle, FacturaPublica, ListarFacturasEntrada, Pagina } from '@nv/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
-import { INCLUIR_PLAN } from '../catalogo/catalogo.service.js';
 import { alcanceClientes } from '../comun/alcance.js';
 import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
 import { ErrorApp, Errores } from '../comun/errores.js';
@@ -141,37 +140,7 @@ export class FacturasService {
         );
       }
       await this.exigirSinPagoEnRevision(tx, id);
-      const linea = await tx.lineaFactura.findFirst({ where: { facturaId: id } });
-      const plan = linea?.planId
-        ? await tx.plan.findUnique({ where: { id: linea.planId }, include: INCLUIR_PLAN })
-        : null;
-      if (!linea || !plan)
-        throw new ErrorApp(409, 'FACTURA_SIN_PLAN', 'Esta factura no se puede recalcular.');
-      const cupon = f.cuponId ? await tx.cupon.findUnique({ where: { id: f.cuponId } }) : null;
-      // Una renovación con precio acordado lo mantiene en la otra moneda.
-      const acordado =
-        f.concepto === 'renovacion' && f.suscripcionId
-          ? ((
-              await tx.suscripcion.findUnique({
-                where: { id: f.suscripcionId },
-                select: { precioUsd: true },
-              })
-            )?.precioUsd ?? null)
-          : null;
-      const c = await this.facturacion.calcular(tx, {
-        precioUnitario: await this.facturacion.precioAcordado(tx, plan, acordado, moneda),
-        plan,
-        moneda,
-        concepto: f.concepto,
-        cupon: cupon?.codigo ?? null,
-        clienteId: f.clienteId,
-        cuponYaCanjeado: true,
-        periodos: f.periodos,
-        // El combo se mantiene: su parte en USD vuelve a convertirse con la tasa de hoy.
-        descuentoCombo: f.descuentoComboUsd
-          ? await this.facturacion.enMoneda(tx, plan, f.descuentoComboUsd, moneda)
-          : null,
-      });
+      const { linea, plan, calculo: c } = await this.facturacion.recalcular(tx, f, moneda);
       await tx.factura.update({
         where: { id },
         data: {

@@ -19,6 +19,7 @@ import { ErrorApp } from '../comun/errores.js';
 import { ENTORNO, PRISMA } from '../comun/tokens.js';
 import type { Entorno } from '../config/entorno.js';
 import { aNotaDeVoz, esAudio } from './whatsapp-audio.js';
+import { CobroChatService } from './cobro-chat.service.js';
 import { type CambioQr, leyendaDeMedio } from './whatsapp-qr-mensajes.js';
 import {
   type MensajeQr,
@@ -158,6 +159,7 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
     @Inject(ENTORNO) private readonly entorno: Entorno,
     @Inject(WhatsAppQrService) private readonly qr: WhatsAppQrService,
     @Inject(AlmacenService) private readonly almacen: AlmacenService,
+    @Inject(CobroChatService) private readonly cobro: CobroChatService,
   ) {
     this.qr.escuchar(this);
   }
@@ -280,9 +282,11 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
       });
       return;
     }
+    let conversacionId: string;
     try {
-      await this.prisma.conversacionWhatsApp.upsert({
+      ({ id: conversacionId } = await this.prisma.conversacionWhatsApp.upsert({
         where: { telefono },
+        select: { id: true },
         create: {
           telefono,
           nombre,
@@ -319,10 +323,14 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
             },
           },
         },
-      });
+      }));
     } catch (e) {
       // Dos reintentos a la vez: el segundo choca con wa_id único y no pasa nada.
       if ((e as { code?: string }).code !== 'P2002') throw e;
+      return;
+    }
+    if (tipo === 'text') {
+      await this.cobro.atender({ conversacionId, telefono, texto: contenido, fecha });
     }
   }
 

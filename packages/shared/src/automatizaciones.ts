@@ -34,6 +34,7 @@ export const TIPOS_AUTOMATIZACION = [
   'corte_automatico',
   'aviso_credito_revendedor',
   'corte_credito_revendedor',
+  'cobro_por_chat',
 ] as const;
 export type TipoAutomatizacion = (typeof TIPOS_AUTOMATIZACION)[number];
 
@@ -132,6 +133,7 @@ export const PARAMETROS_AUTOMATIZACION = {
     hora,
     alcance: z.enum(ALCANCES_CORTE_CREDITO, { error: 'Elige qué cuentas se cortan.' }),
   }),
+  cobro_por_chat: z.object({ pausaMinutos: entero(5, 720, 'minutos') }),
 } as const satisfies Record<TipoAutomatizacion, z.ZodType>;
 
 export type ParametrosAutomatizacion<T extends TipoAutomatizacion> = z.output<
@@ -373,6 +375,18 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
     canalesPorDefecto: ['correo', 'whatsapp'],
     activaPorDefecto: false,
     parametrosPorDefecto: { hora: 22, alcance: 'credito' },
+  },
+  cobro_por_chat: {
+    tipo: 'cobro_por_chat',
+    nombre: 'Cobro por chat',
+    descripcion:
+      'Si un cliente escribe por WhatsApp que quiere pagar o renovar, le pregunta con qué método y luego le da el monto en la moneda de ese método, con los datos para pagar. Si dice que paga en bolívares, el monto va en bolívares. También sirve para la deuda de crédito de un revendedor. No confirma pagos: el comprobante lo revisa el equipo. Si alguien del equipo está respondiendo ese chat, no se mete.',
+    grupo: 'clientes',
+    disparo: 'evento',
+    canales: ['whatsapp'],
+    canalesPorDefecto: ['whatsapp'],
+    activaPorDefecto: false,
+    parametrosPorDefecto: { pausaMinutos: 30 },
   },
 };
 
