@@ -29,7 +29,7 @@ Piezas que conviene conocer antes de tocar:
 - **Cola en PostgreSQL** (`automatizaciones/`): los avisos y trabajos se encolan **en la misma transacción** que el cambio que los origina. No hay Redis.
 - **Cuentas y perfiles**: `cuentas/` separa inventario (`cuentas.service`), asignación (`asignacion-perfiles.service`) y reposición (`reposicion-perfiles.service`). `suscripciones/` separa ciclo de vida, contratación y cortes.
 - **Robot** (`robot/`): el servidor **no entra a ninguna plataforma**. Guarda tareas y se las da a una PC con NV ACCESS. Si cambias `/robot-pc` o `robot-plataformas.ts`, actualiza [docs/CONTRATO-NV-ACCESS.md](docs/CONTRATO-NV-ACCESS.md) y no rompas los programas ya instalados: solo campos nuevos opcionales.
-- **Adaptadores**: pagos (`pagos-en-linea/`), entregas (`entregas/adaptadores/`), IA (`asistente/`), archivos (`almacen/`) y WhatsApp (`avisos/whatsapp.ts`). Un proveedor nuevo es otra implementación, no un `if` en el núcleo.
+- **Adaptadores**: pagos (`pagos-en-linea/`), entregas (`entregas/adaptadores/`), IA (`asistente/`), archivos (`almacen/`) , WhatsApp (`avisos/whatsapp.ts`) y Telegram (`avisos/telegram-api.ts`). Un proveedor nuevo es otra implementación, no un `if` en el núcleo.
 
 ## Convenciones
 

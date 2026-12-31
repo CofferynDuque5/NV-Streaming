@@ -68,12 +68,22 @@ Es una conexión como la de WhatsApp Web, **no oficial**. Se cae si el teléfono
 
 - Responde desde el **WhatsApp del teléfono**: el número es el mismo. Lo escrito en ese rato puede no aparecer luego en la bandeja.
 - **Avisar datos**, los contratos y los cobros usan enlaces que abren WhatsApp en tu equipo: **siguen funcionando** sin el QR.
-- Los avisos automáticos (vencimientos, facturas) **no salen por el QR**. Van por correo, o por la API oficial si la tienes activada.
+- Los avisos automáticos que también tengan marcado correo o Telegram siguen saliendo por ahí.
 - Los clientes también pueden escribir por **Soporte** en la web.
 
 **Avisos automáticos por este número:** esperan turno mientras no hay conexión y, si pasa un día, se descartan. Para frenarlos en el acto, apágalos o usa «Descartar los que esperan» en **Automatizaciones → WhatsApp**: los avisos siguen por correo.
 
 **Si WhatsApp bloquea el número:** no vuelvas a vincularlo en bucle. Pide la revisión desde la propia aplicación, cambia el WhatsApp de contacto en el Editor de la tienda por otro número y avisa por correo. Para no repetirlo, evita los mensajes masivos iguales y a quien no te ha escrito.
+
+### Si falla Telegram
+
+En **Automatizaciones → Telegram** se ve el motivo:
+
+- **No reconoce el token:** alguien lo cambió en @BotFather. Copia el nuevo, desconecta y vuelve a conectar. Después enciende otra vez los avisos y guarda. Quien ya estaba vinculado se conserva si es el mismo bot.
+- **Otro programa usa el bot:** solo uno puede leer sus mensajes. Ciérralo o crea un bot nuevo.
+- **A una persona no le llega:** bloqueó al bot. Mientras tanto recibe los avisos por correo.
+
+Si se filtra el token, usa `/revoke` en @BotFather enseguida y conecta el nuevo.
 
 ## 5. No llegan los códigos
 
