@@ -27,6 +27,7 @@ import QRCode from 'qrcode';
 import { Cifrador } from '../comun/cripto.js';
 import { ENTORNO, PRISMA } from '../comun/tokens.js';
 import type { Entorno } from '../config/entorno.js';
+import type { CanalConversacion, MedioSaliente, MensajeRef } from './canal-conversacion.js';
 import {
   type CambioQr,
   cambioDeMensajeQr,
@@ -45,18 +46,11 @@ export interface MensajeQr {
   texto: string;
   fecha: Date;
   /** Trae imagen, audio u otro archivo: «ref» (cifrado) sirve para bajarlo de WhatsApp. */
-  medio?: (MedioQr & { ref: string }) | null;
+  medio?: (Omit<MedioQr, 'tipo'> & Partial<Pick<MedioQr, 'tipo'>> & { ref: string }) | null;
   /** Viene del historial que manda el teléfono al vincular o al pedir mensajes anteriores. */
   historico?: boolean;
   /** Id de WhatsApp del mensaje al que responde (citado). */
   respuestaDeWaId?: string | null;
-}
-
-/** Lo necesario para citar o reaccionar a un mensaje ya guardado. */
-export interface MensajeRef {
-  waId: string;
-  deMi: boolean;
-  texto?: string;
 }
 
 /** Quién guarda lo que llega por el número vinculado (la bandeja). */
@@ -69,16 +63,6 @@ export interface ReceptorWhatsAppQr {
   medioNuevo?(waId: string): Promise<void>;
   /** Reacción, borrado para todos o edición de un mensaje ya guardado. */
   cambio?(c: CambioQr & { deMi: boolean }): Promise<void>;
-}
-
-/** Un archivo que se envía desde el panel. */
-export interface MedioSaliente {
-  cita?: MensajeRef;
-  tipo: 'imagen' | 'audio';
-  contenido: Buffer;
-  mime: string;
-  texto?: string;
-  segundos?: number;
 }
 
 type ILogger = NonNullable<Parameters<typeof makeWASocket>[0]['logger']>;
@@ -118,7 +102,7 @@ function registro(logger: Logger, nivel = 'warn'): ILogger {
  * La sesión se guarda cifrada en la base y se reconecta sola al reiniciar.
  */
 @Injectable()
-export class WhatsAppQrService implements OnModuleInit, OnApplicationShutdown {
+export class WhatsAppQrService implements CanalConversacion, OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger('WhatsAppQR');
   private socket: WASocket | null = null;
   private estado: VinculoWhatsApp['estado'] = 'desvinculado';

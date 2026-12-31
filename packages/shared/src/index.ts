@@ -23,6 +23,7 @@ export * from './tipos-sitio.js';
 export * from './automatizaciones.js';
 export * from './horas.js';
 export * from './whatsapp-avisos.js';
+export * from './telegram.js';
 export * from './credito-revendedor.js';
 export * from './tipos-automatizaciones.js';
 export * from './pagos-en-linea.js';

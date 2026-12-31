@@ -250,7 +250,17 @@ describe('pagar el crédito', () => {
     expect(await credito(e)).toMatchObject({ situacion: 'por_aceptar', deudaUsd: '0.00' });
     expect((await e.n.get('/revendedor/saldo')).cuerpo.saldoUsd).toBe('2.50');
     await procesarCola();
-    expect(await ctx.prisma.notificacion.count({ where: { plantilla: 'creditoPagado' } })).toBe(2);
+    // Una fila por canal, haya salido u omitido.
+    const avisos = await ctx.prisma.notificacion.findMany({
+      where: { plantilla: 'creditoPagado' },
+      select: { canal: true, estado: true },
+      orderBy: { canal: 'asc' },
+    });
+    expect(avisos).toEqual([
+      { canal: 'correo', estado: 'enviada' },
+      { canal: 'whatsapp', estado: 'omitida' },
+      { canal: 'telegram', estado: 'omitida' },
+    ]);
   });
 
   it('la recarga para renovar renueva primero y lo que sobra paga', async () => {

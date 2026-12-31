@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Factura, PrismaClient } from '@nv/db';
 import {
+  type CanalChat,
   leerIntencionDePago,
   mensajeMetodos,
   mensajeMonto,
@@ -12,6 +13,7 @@ import {
   TIPO_BOT_MONTO,
 } from '@nv/shared';
 import { ConfigAutomatizacionesService } from '../automatizaciones/configuracion.service.js';
+import { TelegramBotService } from '../avisos/telegram-bot.service.js';
 import { type CanalWhatsApp, WHATSAPP } from '../avisos/whatsapp.js';
 import { DIA_MS, fechaLarga } from '../automatizaciones/horario.js';
 import { INCLUIR_PLAN, type PlanCompleto } from '../catalogo/catalogo.service.js';
@@ -39,14 +41,17 @@ interface Pendiente {
 }
 
 export interface MensajeChat {
+  canal: CanalChat;
   conversacionId: string;
   telefono: string;
+  /** Revendedor dueño de ese Telegram; por WhatsApp se busca con el teléfono. */
+  revendedorId: string | null;
   texto: string;
   fecha: Date;
 }
 
 /**
- * Contesta por WhatsApp a quien pregunta cómo pagar: primero el método y luego el monto en
+ * Contesta por WhatsApp o Telegram a quien pregunta cómo pagar: primero el método y luego el monto en
  * la moneda de ese método. Solo informa: no crea facturas ni confirma pagos. Ante la duda se
  * calla y el mensaje queda sin leer para el equipo.
  */
@@ -62,6 +67,7 @@ export class CobroChatService {
     @Inject(TasasService) private readonly tasas: TasasService,
     @Inject(WhatsAppQrService) private readonly qr: WhatsAppQrService,
     @Inject(WHATSAPP) private readonly canal: CanalWhatsApp,
+    @Inject(TelegramBotService) private readonly telegram: TelegramBotService,
   ) {}
 
   /** Nunca falla: el mensaje del cliente ya está guardado y el equipo lo ve igual. */
@@ -77,8 +83,8 @@ export class CobroChatService {
   private async respuesta(m: MensajeChat): Promise<{ tipo: string; texto: string } | null> {
     const ahora = Date.now();
     if (ahora - m.fecha.getTime() > MAX_ATRASO_MS) return null;
-    const { activa, parametros } = await this.config.leer('cobro_por_chat');
-    if (!activa) return null;
+    const { activa, canales, parametros } = await this.config.leer('cobro_por_chat');
+    if (!activa || !canales.includes(m.canal)) return null;
 
     const tasas = await this.tasas.mapa();
     const metodos: MetodoChat[] = (
@@ -90,7 +96,7 @@ export class CobroChatService {
         ? metodosOfrecidos(ultimo.texto, metodos)
         : null;
     const pide = leerIntencionDePago(m.texto, metodos, lista?.length ? lista : null);
-    if (!pide || (await this.hayQueCallar(m.conversacionId, parametros.pausaMinutos, ahora))) {
+    if (!pide || (await this.hayQueCallar(m, parametros.pausaMinutos, ahora))) {
       return null;
     }
 
@@ -143,7 +149,7 @@ export class CobroChatService {
 
   /** ¿Una persona del equipo está en ese chat, o ya se contestó demasiado hoy? */
   private async hayQueCallar(
-    conversacionId: string,
+    { conversacionId, canal }: MensajeChat,
     pausaMinutos: number,
     ahora: number,
   ): Promise<boolean> {
@@ -165,6 +171,8 @@ export class CobroChatService {
       select: { waId: true, autorId: true },
     });
     if (recientes.length === 0) return false;
+    // Al bot de Telegram solo se le escribe desde el panel: lo que no tiene autor es automático.
+    if (canal === 'telegram') return recientes.some((r) => r.autorId !== null);
     // Los avisos automáticos no son una persona: tras un recordatorio sí se contesta.
     const avisos = await this.prisma.salidaWhatsApp.count({
       where: { waId: { in: recientes.flatMap((r) => (r.waId ? [r.waId] : [])) } },
@@ -183,7 +191,7 @@ export class CobroChatService {
     });
     const cliente = chat.cliente?.estado === 'activo' ? chat.cliente : null;
     const [credito, propias] = await Promise.all([
-      this.creditoDe(m.telefono),
+      this.creditoDe(m),
       cliente ? this.deCliente(cliente.id, ahora) : [],
     ]);
     return {
@@ -256,16 +264,13 @@ export class CobroChatService {
     return c.total;
   }
 
-  /** La deuda de crédito del revendedor que escribe desde su número. */
-  private async creditoDe(telefono: string): Promise<Pendiente[]> {
-    const filas = await this.prisma.$queryRaw<{ id: string }[]>`
-      SELECT id FROM revendedores
-      WHERE telefono IS NOT NULL AND regexp_replace(telefono, '\\D', '', 'g') = ${telefono}
-      LIMIT 2`;
-    if (filas.length !== 1) return [];
+  /** La deuda de crédito del revendedor que escribe. */
+  private async creditoDe(m: MensajeChat): Promise<Pendiente[]> {
+    const revendedorId = m.canal === 'telegram' ? m.revendedorId : await this.porNumero(m.telefono);
+    if (!revendedorId) return [];
     const c = await this.prisma.creditoRevendedor.findFirst({
       where: {
-        revendedorId: filas[0]!.id,
+        revendedorId,
         estado: { not: 'pagado' },
         revendedor: { recargas: { none: { estado: 'en_revision' } } },
       },
@@ -281,9 +286,23 @@ export class CobroChatService {
     ];
   }
 
+  /** Revendedor con ese teléfono, si solo hay uno. */
+  private async porNumero(telefono: string): Promise<string | null> {
+    const filas = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM revendedores
+      WHERE telefono IS NOT NULL AND regexp_replace(telefono, '\\D', '', 'g') = ${telefono}
+      LIMIT 2`;
+    return filas.length === 1 ? filas[0]!.id : null;
+  }
+
   private async enviar(m: MensajeChat, tipo: string, texto: string): Promise<void> {
     let referencia: string;
-    if (this.qr.conectado) {
+    if (m.canal === 'telegram') {
+      await this.telegram.escribiendo(m.telefono).catch(() => undefined);
+      ({ referencia } = await this.telegram.enviarTexto(m.telefono, texto, undefined, {
+        negritas: true,
+      }));
+    } else if (this.qr.conectado) {
       await this.qr.escribiendo(m.telefono).catch(() => undefined);
       ({ referencia } = await this.qr.enviarTexto(m.telefono, texto));
     } else if (this.canal.listo && this.canal.proveedor !== 'desactivado') {

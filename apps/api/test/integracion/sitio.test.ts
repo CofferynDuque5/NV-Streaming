@@ -666,6 +666,8 @@ describe('cifras de las Políticas y términos', () => {
       creditoRevendedor: null,
       whatsappPropio: false,
       datosPorWhatsApp: false,
+      telegram: false,
+      datosPorTelegram: false,
       reintentosCobroDias: AUTOMATIZACIONES.cobro_automatico.parametrosPorDefecto.reintentosDias,
     });
 

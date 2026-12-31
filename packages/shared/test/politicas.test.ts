@@ -37,6 +37,8 @@ const CIFRAS: CifrasPoliticas = {
   creditoRevendedor: null,
   whatsappPropio: false,
   datosPorWhatsApp: false,
+  telegram: false,
+  datosPorTelegram: false,
   reintentosCobroDias: [5, 1, 3],
 };
 
@@ -140,6 +142,19 @@ describe('Políticas y términos', () => {
     expect(texto).toContain('el mismo día que vence, al suspenderse');
     expect(texto).toContain('WhatsApp, desde nuestro propio número');
     expect(texto).toContain('te llegan solos por ahí');
+  });
+
+  it('solo habla de Telegram si hay un bot conectado', () => {
+    expect(todo(doc)).not.toContain('Telegram');
+    const texto = todo(
+      textoPoliticas({
+        cifras: { ...CIFRAS, telegram: true, datosPorTelegram: true },
+        whatsapp: true,
+      }),
+    );
+    expect(texto).toContain('Vincularlo es darnos permiso para enviarte avisos');
+    expect(texto).toContain('si vinculaste tu cuenta, Telegram');
+    expect(texto).toContain('los datos nuevos también te llegan a ese chat');
   });
 
   it('calla lo que está apagado', () => {

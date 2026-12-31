@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { PrismaClient } from '@nv/db';
 import {
   type BandejaWhatsApp,
+  type CanalChat,
   type ConversacionWhatsAppDetalle,
   type ConversacionWhatsAppResumen,
   MEDIO_WHATSAPP_MAX_MB,
@@ -13,17 +14,18 @@ import {
 } from '@nv/shared';
 import { type ArchivoRecibido, AlmacenService } from '../almacen/almacen.service.js';
 import { detectarTipo } from '../almacen/tipos-archivo.js';
+import { TelegramBotService } from '../avisos/telegram-bot.service.js';
 import { type CanalWhatsApp, WHATSAPP } from '../avisos/whatsapp.js';
 import type { ContextoAuth } from '../comun/contexto.js';
 import { ErrorApp } from '../comun/errores.js';
 import { ENTORNO, PRISMA } from '../comun/tokens.js';
 import type { Entorno } from '../config/entorno.js';
 import { aNotaDeVoz, esAudio } from './whatsapp-audio.js';
+import type { CanalConversacion, MedioSaliente, MensajeRef } from './canal-conversacion.js';
 import { CobroChatService } from './cobro-chat.service.js';
 import { type CambioQr, leyendaDeMedio } from './whatsapp-qr-mensajes.js';
 import {
   type MensajeQr,
-  type MensajeRef,
   type ReceptorWhatsAppQr,
   WhatsAppQrService,
 } from './whatsapp-qr.service.js';
@@ -143,10 +145,18 @@ export function textoMensajeMeta(m: MensajeMeta): { tipo: string; texto: string 
   return { tipo, texto: (extra ? `${etiqueta}: ${extra}` : etiqueta).slice(0, 4096) };
 }
 
+/** Un mensaje que llega. En Telegram se sabe de quién es por su vínculo, no por el teléfono. */
+export type MensajeEntrante = MensajeQr & {
+  nombre: string | null;
+  canal?: CanalChat;
+  clienteId?: string | null;
+  revendedorId?: string | null;
+};
+
 /**
  * Bandeja de WhatsApp: guarda lo que escriben los clientes al número de la
  * empresa y el equipo responde desde Soporte. Llega por el número vinculado con
- * código QR (gratis, sin límite de 24 h) o por el webhook de la Cloud API de
+ * código QR (gratis, sin límite de 24 h), por el bot de Telegram o por el webhook de la Cloud API de
  * Meta, que solo admite texto libre en las 24 h siguientes al último mensaje.
  */
 @Injectable()
@@ -160,8 +170,33 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
     @Inject(WhatsAppQrService) private readonly qr: WhatsAppQrService,
     @Inject(AlmacenService) private readonly almacen: AlmacenService,
     @Inject(CobroChatService) private readonly cobro: CobroChatService,
+    @Inject(TelegramBotService) private readonly telegram: TelegramBotService,
   ) {
     this.qr.escuchar(this);
+  }
+
+  /** Por dónde sale lo que se escribe en esa conversación. */
+  private via(canal: CanalChat): CanalConversacion {
+    return canal === 'telegram' ? this.telegram : this.qr;
+  }
+
+  /** El canal, si está conectado; si no, el error que ve el equipo. */
+  private viaLista(canal: CanalChat, mensaje: string): CanalConversacion {
+    const via = this.via(canal);
+    if (via.conectado) return via;
+    if (canal === 'telegram') {
+      throw new ErrorApp(
+        409,
+        'TELEGRAM_SIN_CONECTAR',
+        'No hay un bot conectado. Conéctalo en Automatizaciones › Telegram.',
+      );
+    }
+    throw new ErrorApp(409, 'WHATSAPP_SIN_CONECTAR', mensaje);
+  }
+
+  private rechazo(canal: CanalChat, e: unknown): ErrorApp {
+    const codigo = canal === 'telegram' ? 'TELEGRAM_RECHAZO' : 'WHATSAPP_RECHAZO';
+    return new ErrorApp(502, codigo, (e as Error).message.slice(0, 300));
   }
 
   /** La Cloud API de Meta (o el modo de pruebas) puede enviar. */
@@ -258,9 +293,9 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
     });
   }
 
-  /** Mensaje de un cliente (por el webhook de Meta o por el número vinculado con QR). */
-  async entrante(m: MensajeQr & { nombre: string | null }): Promise<void> {
-    const { telefono, waId, tipo, texto: contenido, fecha, nombre } = m;
+  /** Mensaje de un cliente (webhook de Meta, número vinculado con QR o bot de Telegram). */
+  async entrante(m: MensajeEntrante): Promise<void> {
+    const { telefono, waId, tipo, texto: contenido, fecha, nombre, canal = 'whatsapp' } = m;
     if (await this.prisma.mensajeWhatsApp.findUnique({ where: { waId }, select: { id: true } })) {
       return; // Reintento: ya está guardado.
     }
@@ -268,7 +303,10 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
       where: { telefono },
       select: { id: true, clienteId: true, ultimoMensajeEn: true, ultimoEntranteEn: true },
     });
-    const clienteId = existente?.clienteId ?? (await this.clientePorTelefono(telefono));
+    const clienteId =
+      canal === 'telegram'
+        ? (m.clienteId ?? null)
+        : (existente?.clienteId ?? (await this.clientePorTelefono(telefono)));
     const medio = { ...this.datosMedio(m), ...(await this.cita(m.respuestaDeWaId)) };
     if (m.historico) {
       // Del historial: se guarda leído, sin reabrir el chat ni moverlo si ya hay algo más nuevo.
@@ -288,6 +326,7 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
         where: { telefono },
         select: { id: true },
         create: {
+          canal,
           telefono,
           nombre,
           clienteId,
@@ -330,7 +369,14 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
       return;
     }
     if (tipo === 'text') {
-      await this.cobro.atender({ conversacionId, telefono, texto: contenido, fecha });
+      await this.cobro.atender({
+        canal,
+        conversacionId,
+        telefono,
+        revendedorId: m.revendedorId ?? null,
+        texto: contenido,
+        fecha,
+      });
     }
   }
 
@@ -469,14 +515,15 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
       where: { waId },
       select: { id: true, medioClave: true, medioRef: true },
     });
-    if (m && !m.medioClave && m.medioRef) await this.bajarYGuardar(m.id, m.medioRef);
+    if (m && !m.medioClave && m.medioRef) await this.bajarYGuardar(this.qr, m.id, m.medioRef);
   }
 
   private async bajarYGuardar(
+    via: CanalConversacion,
     id: string,
     ref: string,
   ): Promise<{ clave: string; contenido: Buffer }> {
-    const contenido = await this.qr.bajarMedio(ref);
+    const contenido = await via.bajarMedio(ref);
     if (contenido.length > MAX_BAJAR_BYTES) throw new Error('El archivo es demasiado pesado.');
     const clave = await this.almacen.guardarWhatsApp(contenido);
     await this.prisma.mensajeWhatsApp.update({ where: { id }, data: { medioClave: clave } });
@@ -487,7 +534,14 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
   async medio(id: string): Promise<{ contenido: Buffer; mime: string }> {
     const m = await this.prisma.mensajeWhatsApp.findUnique({
       where: { id },
-      select: { id: true, tipo: true, medioClave: true, medioMime: true, medioRef: true },
+      select: {
+        id: true,
+        tipo: true,
+        medioClave: true,
+        medioMime: true,
+        medioRef: true,
+        conversacion: { select: { canal: true } },
+      },
     });
     if (!m || !claseDeMedio(m.tipo)) {
       throw new ErrorApp(404, 'NO_ENCONTRADO', 'Ese mensaje no tiene archivo.');
@@ -497,14 +551,14 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
     if (!m.medioRef) {
       throw new ErrorApp(404, 'NO_ENCONTRADO', 'Este archivo solo se puede ver en el teléfono.');
     }
-    if (!this.qr.conectado) {
-      throw new ErrorApp(409, 'WHATSAPP_SIN_CONECTAR', 'Conecta el número para ver el archivo.');
-    }
+    const { canal } = m.conversacion;
+    const via = this.viaLista(canal, 'Conecta el número para ver el archivo.');
     try {
-      const { contenido } = await this.bajarYGuardar(m.id, m.medioRef);
+      const { contenido } = await this.bajarYGuardar(via, m.id, m.medioRef);
       return { contenido, mime };
     } catch (e) {
-      this.logger.warn(`No se pudo bajar un archivo de WhatsApp: ${(e as Error).message}`);
+      this.logger.warn(`No se pudo bajar un archivo de ${canal}: ${(e as Error).message}`);
+      if (canal === 'telegram') throw this.rechazo(canal, e);
       throw new ErrorApp(
         502,
         'WHATSAPP_RECHAZO',
@@ -541,6 +595,7 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
 
   private resumen(c: {
     id: string;
+    canal: CanalChat;
     telefono: string;
     nombre: string | null;
     cliente: { id: string; nombre: string } | null;
@@ -559,7 +614,8 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
     const ultimo = c.mensajes[0];
     return {
       id: c.id,
-      telefono: `+${c.telefono}`,
+      canal: c.canal,
+      telefono: c.canal === 'telegram' ? 'Telegram' : `+${c.telefono}`,
       nombre: c.nombre,
       cliente: c.cliente,
       ultimoMensaje: ultimo
@@ -615,6 +671,7 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
     return {
       canalListo: this.qr.conectado || this.canalMeta,
       sinVentana: this.qr.conectado,
+      telegram: this.telegram.conectado || (await this.telegram.ajustes()) !== null,
       vinculo: this.qr.resumen(),
       proveedor: this.canal.proveedor,
       webhookListo: this.webhookListo,
@@ -685,6 +742,8 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
     if (!c) throw new ErrorApp(404, 'NO_ENCONTRADO', 'Esa conversación no existe.');
     if (c.noLeidos > 0 && !antes) {
       await this.prisma.conversacionWhatsApp.update({ where: { id }, data: { noLeidos: 0 } });
+    }
+    if (c.canal === 'whatsapp' && c.noLeidos > 0 && !antes) {
       // Doble check azul en el teléfono del cliente.
       const leidos = c.mensajes
         .filter((m) => m.direccion === 'entrante' && m.waId)
@@ -710,7 +769,7 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
       mensajes: filas.map((m) => this.publico(m)),
       fijados: fijados.map((m) => this.publico(m)),
       hayAnteriores,
-      puedePedirHistorial: this.qr.conectado,
+      puedePedirHistorial: c.canal === 'whatsapp' && this.qr.conectado,
     };
   }
 
@@ -719,6 +778,7 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
     const c = await this.prisma.conversacionWhatsApp.findUnique({
       where: { id },
       select: {
+        canal: true,
         telefono: true,
         mensajes: {
           where: { waId: { not: null } },
@@ -730,7 +790,7 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
     });
     if (!c) throw new ErrorApp(404, 'NO_ENCONTRADO', 'Esa conversación no existe.');
     const viejo = c.mensajes[0];
-    if (!this.qr.conectado || !viejo?.waId) {
+    if (c.canal !== 'whatsapp' || !this.qr.conectado || !viejo?.waId) {
       throw new ErrorApp(
         409,
         'WHATSAPP_SIN_CONECTAR',
@@ -752,10 +812,10 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
   async presencia(id: string): Promise<PresenciaWhatsApp | null> {
     const c = await this.prisma.conversacionWhatsApp.findUnique({
       where: { id },
-      select: { telefono: true },
+      select: { canal: true, telefono: true },
     });
     if (!c) throw new ErrorApp(404, 'NO_ENCONTRADO', 'Esa conversación no existe.');
-    return this.qr.presencia(c.telefono);
+    return c.canal === 'whatsapp' ? this.qr.presencia(c.telefono) : null;
   }
 
   async responder(
@@ -766,19 +826,20 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
   ): Promise<MensajeWhatsAppPublico> {
     const c = await this.prisma.conversacionWhatsApp.findUnique({
       where: { id },
-      select: { id: true, telefono: true, ultimoEntranteEn: true },
+      select: { id: true, canal: true, telefono: true, ultimoEntranteEn: true },
     });
     if (!c) throw new ErrorApp(404, 'NO_ENCONTRADO', 'Esa conversación no existe.');
-    const porQr = this.qr.conectado;
-    if (!porQr && !this.canalMeta) {
+    const propio =
+      c.canal === 'telegram' || this.qr.conectado ? this.viaLista(c.canal, 'Sin conexión.') : null;
+    if (!propio && !this.canalMeta) {
       throw new ErrorApp(
         409,
         'WHATSAPP_SIN_CONFIGURAR',
         'El número de WhatsApp no está vinculado: no se puede responder desde aquí.',
       );
     }
-    // Por el número vinculado con QR no hay ventana de 24 h (eso es una regla de la API de Meta).
-    if (!porQr && !ventanaWhatsAppHasta(c.ultimoEntranteEn)) {
+    // Por el número vinculado con QR (y en Telegram) no hay ventana de 24 h (eso es una regla de la API de Meta).
+    if (!propio && !ventanaWhatsAppHasta(c.ultimoEntranteEn)) {
       throw new ErrorApp(
         409,
         'VENTANA_CERRADA',
@@ -788,12 +849,12 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
     const citado = await this.citado(id, respuestaDe);
     let referencia: string;
     try {
-      ({ referencia } = porQr
-        ? await this.qr.enviarTexto(c.telefono, contenido, citado?.ref)
+      ({ referencia } = propio
+        ? await propio.enviarTexto(c.telefono, contenido, citado?.ref)
         : await this.canal.enviarTexto(c.telefono, contenido));
     } catch (e) {
-      this.logger.warn(`No se pudo enviar una respuesta de WhatsApp: ${(e as Error).message}`);
-      throw new ErrorApp(502, 'WHATSAPP_RECHAZO', (e as Error).message.slice(0, 300));
+      this.logger.warn(`No se pudo enviar una respuesta (${c.canal}): ${(e as Error).message}`);
+      throw this.rechazo(c.canal, e);
     }
     const ahora = new Date();
     const waId = referencia.slice(0, 160);
@@ -822,7 +883,7 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
     return this.publico(m);
   }
 
-  /** Envía una imagen (con texto opcional) o una nota de voz; solo por el número vinculado con QR. */
+  /** Envía una imagen (con texto opcional) o una nota de voz: por el número vinculado o por Telegram. */
   async enviarMedio(
     auth: ContextoAuth,
     id: string,
@@ -831,16 +892,13 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
   ): Promise<MensajeWhatsAppPublico> {
     const c = await this.prisma.conversacionWhatsApp.findUnique({
       where: { id },
-      select: { id: true, telefono: true },
+      select: { id: true, canal: true, telefono: true },
     });
     if (!c) throw new ErrorApp(404, 'NO_ENCONTRADO', 'Esa conversación no existe.');
-    if (!this.qr.conectado) {
-      throw new ErrorApp(
-        409,
-        'WHATSAPP_SIN_CONECTAR',
-        'Las imágenes y notas de voz salen por el número vinculado con QR. Vincúlalo primero.',
-      );
-    }
+    const via = this.viaLista(
+      c.canal,
+      'Las imágenes y notas de voz salen por el número vinculado con QR. Vincúlalo primero.',
+    );
     if (!archivo || archivo.buffer.length === 0) {
       throw new ErrorApp(400, 'DATOS_INVALIDOS', 'Elige una imagen o graba una nota de voz.');
     }
@@ -852,7 +910,7 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
       );
     }
     const imagen = detectarTipo(archivo.buffer);
-    let medio: Parameters<WhatsAppQrService['enviarMedio']>[1];
+    let medio: MedioSaliente;
     if (imagen && imagen.startsWith('image/')) {
       medio = { tipo: 'imagen', contenido: archivo.buffer, mime: imagen, texto: datos.texto };
     } else if (esAudio(archivo.buffer)) {
@@ -879,10 +937,10 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
     if (citado) medio.cita = citado.ref;
     let referencia: string;
     try {
-      ({ referencia } = await this.qr.enviarMedio(c.telefono, medio));
+      ({ referencia } = await via.enviarMedio(c.telefono, medio));
     } catch (e) {
-      this.logger.warn(`No se pudo enviar un archivo por WhatsApp: ${(e as Error).message}`);
-      throw new ErrorApp(502, 'WHATSAPP_RECHAZO', (e as Error).message.slice(0, 300));
+      this.logger.warn(`No se pudo enviar un archivo (${c.canal}): ${(e as Error).message}`);
+      throw this.rechazo(c.canal, e);
     }
     // Una copia queda en el almacén para verla en el panel.
     const clave = await this.almacen.guardarWhatsApp(medio.contenido);
@@ -946,31 +1004,27 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
         waId: true,
         direccion: true,
         eliminadoEn: true,
-        conversacion: { select: { telefono: true } },
+        conversacion: { select: { canal: true, telefono: true } },
       },
     });
     if (!m) throw new ErrorApp(404, 'NO_ENCONTRADO', 'Ese mensaje no existe.');
-    if (!this.qr.conectado || !m.waId) {
-      throw new ErrorApp(
-        409,
-        'WHATSAPP_SIN_CONECTAR',
-        'Esto solo funciona con el número vinculado con QR.',
-      );
-    }
-    return { ...m, waId: m.waId };
+    const soloQr = 'Esto solo funciona con el número vinculado con QR.';
+    const via = this.viaLista(m.conversacion.canal, soloQr);
+    if (!m.waId) throw new ErrorApp(409, 'WHATSAPP_SIN_CONECTAR', soloQr);
+    return { ...m, waId: m.waId, via };
   }
 
   /** Reacciona con un emoji (nulo la quita); el cliente la ve en su WhatsApp. */
   async reaccionar(id: string, emoji: string | null): Promise<{ emoji: string | null }> {
     const m = await this.mensajeConChat(id);
     try {
-      await this.qr.reaccionar(
+      await m.via.reaccionar(
         m.conversacion.telefono,
         { waId: m.waId, deMi: m.direccion === 'saliente' },
         emoji ?? '',
       );
     } catch (e) {
-      throw new ErrorApp(502, 'WHATSAPP_RECHAZO', (e as Error).message.slice(0, 300));
+      throw this.rechazo(m.conversacion.canal, e);
     }
     await this.prisma.mensajeWhatsApp.update({ where: { id }, data: { reaccionEquipo: emoji } });
     return { emoji };
@@ -984,9 +1038,9 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
     }
     if (!m.eliminadoEn) {
       try {
-        await this.qr.eliminarParaTodos(m.conversacion.telefono, m.waId);
+        await m.via.eliminarParaTodos(m.conversacion.telefono, m.waId);
       } catch (e) {
-        throw new ErrorApp(502, 'WHATSAPP_RECHAZO', (e as Error).message.slice(0, 300));
+        throw this.rechazo(m.conversacion.canal, e);
       }
       await this.prisma.mensajeWhatsApp.update({
         where: { id },
@@ -1000,10 +1054,12 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
   async escribiendo(id: string, grabando: boolean): Promise<{ ok: true }> {
     const c = await this.prisma.conversacionWhatsApp.findUnique({
       where: { id },
-      select: { telefono: true },
+      select: { canal: true, telefono: true },
     });
     if (!c) throw new ErrorApp(404, 'NO_ENCONTRADO', 'Esa conversación no existe.');
-    await this.qr.escribiendo(c.telefono, grabando).catch(() => undefined);
+    await this.via(c.canal)
+      .escribiendo(c.telefono, grabando)
+      .catch(() => undefined);
     return { ok: true };
   }
 
@@ -1011,10 +1067,10 @@ export class WhatsAppBandejaService implements ReceptorWhatsAppQr {
   async foto(id: string): Promise<Buffer | null> {
     const c = await this.prisma.conversacionWhatsApp.findUnique({
       where: { id },
-      select: { telefono: true },
+      select: { canal: true, telefono: true },
     });
     if (!c) throw new ErrorApp(404, 'NO_ENCONTRADO', 'Esa conversación no existe.');
-    return this.qr.foto(c.telefono);
+    return c.canal === 'whatsapp' ? this.qr.foto(c.telefono) : null;
   }
 
   async fijarMensaje(id: string, fijado: boolean): Promise<{ fijado: boolean }> {

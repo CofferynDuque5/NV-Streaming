@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { CifrasPoliticas } from '@nv/shared';
 import { ConfigAutomatizacionesService } from '../automatizaciones/configuracion.service.js';
+import { TelegramBotService } from '../avisos/telegram-bot.service.js';
 import { WhatsAppPropioService } from '../avisos/whatsapp-propio.service.js';
 import { LIMITE_REPORTES_BILLETERA } from '../billetera/billetera.service.js';
 import { cookieSesionDe } from '../comun/cookie.js';
@@ -20,6 +21,7 @@ export class PoliticasService {
     @Inject(ENTORNO) private readonly entorno: Entorno,
     @Inject(ConfigAutomatizacionesService) private readonly config: ConfigAutomatizacionesService,
     @Inject(WhatsAppPropioService) private readonly whatsapp: WhatsAppPropioService,
+    @Inject(TelegramBotService) private readonly telegram: TelegramBotService,
   ) {}
 
   async cifras(): Promise<CifrasPoliticas> {
@@ -34,6 +36,7 @@ export class PoliticasService {
       datos,
       credito,
       whatsappPropio,
+      bot,
     ] = await Promise.all([
       this.config.leer('recordatorio_vencimiento'),
       this.config.leer('aviso_gracia'),
@@ -45,6 +48,7 @@ export class PoliticasService {
       this.config.leer('aviso_datos_acceso'),
       this.config.leer('corte_credito_revendedor'),
       this.whatsapp.activo(),
+      this.telegram.ajustes(),
     ]);
     const limite = (l: { maximo: number; ventanaSegundos: number }) => ({
       maximo: l.maximo,
@@ -70,6 +74,12 @@ export class PoliticasService {
         datos.activa &&
         datos.parametros.conDatos &&
         datos.canales.includes('whatsapp'),
+      telegram: bot !== null,
+      datosPorTelegram:
+        (bot?.activo ?? false) &&
+        datos.activa &&
+        datos.parametros.conDatos &&
+        datos.canales.includes('telegram'),
       reintentosCobroDias: cobro.activa ? [...cobro.parametros.reintentosDias] : null,
     };
   }

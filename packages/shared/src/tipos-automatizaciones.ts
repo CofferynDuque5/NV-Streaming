@@ -53,6 +53,8 @@ export interface EstadoCanales {
     /** Tiene las credenciales que necesita su proveedor (o el número está conectado). */
     listo: boolean;
   };
+  /** Bot de Telegram: `activo` si los avisos están encendidos, `conectado` si hay bot. */
+  telegram: { conectado: boolean; activo: boolean; bot: string | null };
   /** Fuentes de tasa configuradas en el servidor. */
   fuentesTasa: { bcv: boolean; json: boolean };
   trabajador: {
@@ -73,7 +75,7 @@ export interface NotificacionResumen {
   id: string;
   canal: CanalAviso;
   plantilla: string;
-  /** Correo o teléfono, parcialmente oculto. */
+  /** Correo, teléfono o Telegram, parcialmente oculto. */
   destino: string;
   cliente: { id: string; nombre: string } | null;
   usuario: { id: string; nombre: string } | null;

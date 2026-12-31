@@ -571,12 +571,11 @@ export class TareasClientesService implements OnModuleInit {
         const servicio = nombreServicio(s);
         const que = textoCambios(cambios, tipo);
         const url = this.correo.urlWeb('/cuenta/accesos');
-        const datos =
+        const porChat =
           config.parametros.conDatos &&
-          config.canales.includes('whatsapp') &&
-          (await this.avisos.porNumeroPropio())
-            ? await this.perfiles.mensajeAutomatico(s.id)
-            : null;
+          ((config.canales.includes('whatsapp') && (await this.avisos.porNumeroPropio())) ||
+            (config.canales.includes('telegram') && (await this.avisos.porTelegram())));
+        const datos = porChat ? await this.perfiles.mensajeAutomatico(s.id) : null;
         const intro = `Actualizamos ${que}. Usa estos datos desde ahora.`;
         r.aviso(
           await this.avisos.avisar({

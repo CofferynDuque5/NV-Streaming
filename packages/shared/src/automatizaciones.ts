@@ -10,7 +10,7 @@ import { PRIORIDADES_TICKET } from './esquemas/soporte.js';
  */
 export const ZONA_HORARIA = 'America/Caracas';
 
-export const CANALES_AVISO = ['correo', 'whatsapp'] as const;
+export const CANALES_AVISO = ['correo', 'whatsapp', 'telegram'] as const;
 export type CanalAviso = (typeof CANALES_AVISO)[number];
 
 export const TIPOS_AUTOMATIZACION = [
@@ -164,7 +164,7 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
       'Avisa al cliente unos días antes de que venza su suscripción, con el enlace para pagar.',
     grupo: 'clientes',
     disparo: 'programada',
-    canales: ['correo', 'whatsapp'],
+    canales: ['correo', 'whatsapp', 'telegram'],
     activaPorDefecto: true,
     parametrosPorDefecto: { diasAntes: [7, 3, 1], hora: 9 },
   },
@@ -175,7 +175,7 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
       'Emite la factura de renovación unos días antes del vencimiento y envía las instrucciones de pago.',
     grupo: 'clientes',
     disparo: 'programada',
-    canales: ['correo', 'whatsapp'],
+    canales: ['correo', 'whatsapp', 'telegram'],
     activaPorDefecto: true,
     parametrosPorDefecto: { diasAntes: 3, hora: 8 },
   },
@@ -185,7 +185,7 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
     descripcion: 'Avisa al cliente cuando su suscripción vence sin pago y entra en gracia.',
     grupo: 'clientes',
     disparo: 'evento',
-    canales: ['correo', 'whatsapp'],
+    canales: ['correo', 'whatsapp', 'telegram'],
     activaPorDefecto: true,
     parametrosPorDefecto: {},
   },
@@ -195,7 +195,7 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
     descripcion: 'Avisa al cliente cuando se agota la gracia y el servicio queda suspendido.',
     grupo: 'clientes',
     disparo: 'evento',
-    canales: ['correo', 'whatsapp'],
+    canales: ['correo', 'whatsapp', 'telegram'],
     activaPorDefecto: true,
     parametrosPorDefecto: {},
   },
@@ -216,7 +216,7 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
     descripcion: 'Confirma al cliente que su servicio volvió a estar activo tras pagar.',
     grupo: 'clientes',
     disparo: 'evento',
-    canales: ['correo', 'whatsapp'],
+    canales: ['correo', 'whatsapp', 'telegram'],
     activaPorDefecto: true,
     parametrosPorDefecto: {},
   },
@@ -269,7 +269,7 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
       'El día del vencimiento cobra la renovación con el método que el cliente autorizó; si falla, reintenta y le avisa. Nunca cobra sin autorización.',
     grupo: 'clientes',
     disparo: 'programada',
-    canales: ['correo', 'whatsapp'],
+    canales: ['correo', 'whatsapp', 'telegram'],
     activaPorDefecto: true,
     parametrosPorDefecto: { reintentosDias: [1, 3, 5], hora: 7 },
   },
@@ -288,10 +288,10 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
     tipo: 'aviso_datos_acceso',
     nombre: 'Aviso de datos de acceso nuevos',
     descripcion:
-      'Avisa a los clientes de una cuenta cuando cambia su correo, su clave o el PIN de su perfil, para que vean los datos nuevos en «Mis accesos». El correo nunca lleva la clave ni el PIN; el WhatsApp de tu número puede llevarlos si lo enciendes. A los clientes de un revendedor les avisa el revendedor.',
+      'Avisa a los clientes de una cuenta cuando cambia su correo, su clave o el PIN de su perfil, para que vean los datos nuevos en «Mis accesos». El correo nunca lleva la clave ni el PIN; el WhatsApp de tu número y el Telegram pueden llevarlos si lo enciendes. A los clientes de un revendedor les avisa el revendedor.',
     grupo: 'clientes',
     disparo: 'evento',
-    canales: ['correo', 'whatsapp'],
+    canales: ['correo', 'whatsapp', 'telegram'],
     activaPorDefecto: true,
     parametrosPorDefecto: { conDatos: false },
   },
@@ -324,8 +324,8 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
       'El mismo día del vencimiento le escribe al cliente a las horas que elijas (la última, como último aviso). Si tiene varios servicios, van juntos en un solo mensaje. No le escribe a quien ya mandó su pago.',
     grupo: 'clientes',
     disparo: 'programada',
-    canales: ['correo', 'whatsapp'],
-    canalesPorDefecto: ['correo', 'whatsapp'],
+    canales: ['correo', 'whatsapp', 'telegram'],
+    canalesPorDefecto: ['correo', 'whatsapp', 'telegram'],
     activaPorDefecto: false,
     parametrosPorDefecto: { horas: [9, 20] },
   },
@@ -336,8 +336,8 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
       'Cuando se confirma el pago de una renovación, la fecha nueva se guarda sola y al cliente le llega la confirmación con esa fecha.',
     grupo: 'clientes',
     disparo: 'evento',
-    canales: ['correo', 'whatsapp'],
-    canalesPorDefecto: ['correo', 'whatsapp'],
+    canales: ['correo', 'whatsapp', 'telegram'],
+    canalesPorDefecto: ['correo', 'whatsapp', 'telegram'],
     activaPorDefecto: false,
     parametrosPorDefecto: {},
   },
@@ -359,8 +359,8 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
       'Le recuerda al revendedor cuánto debe, hasta qué día y hora puede pagar y qué cuentas se cortan si no paga. Sale los días que elijas y siempre el mismo día del vencimiento.',
     grupo: 'cuentas',
     disparo: 'programada',
-    canales: ['correo', 'whatsapp'],
-    canalesPorDefecto: ['correo', 'whatsapp'],
+    canales: ['correo', 'whatsapp', 'telegram'],
+    canalesPorDefecto: ['correo', 'whatsapp', 'telegram'],
     activaPorDefecto: true,
     parametrosPorDefecto: { diasAntes: [7, 3, 1], hora: 9 },
   },
@@ -371,8 +371,8 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
       'Encendida, los revendedores de los niveles con crédito pueden comprar sin saldo, después de aceptar las condiciones. Si no pagan a tiempo, a la hora elegida se cortan sus cuentas y se bloquea su crédito. Lo que ya aceptaron no cambia: la hora y el alcance nuevos valen para los próximos créditos. Apagada, nadie puede usar crédito y no se corta a nadie.',
     grupo: 'cuentas',
     disparo: 'programada',
-    canales: ['correo', 'whatsapp'],
-    canalesPorDefecto: ['correo', 'whatsapp'],
+    canales: ['correo', 'whatsapp', 'telegram'],
+    canalesPorDefecto: ['correo', 'whatsapp', 'telegram'],
     activaPorDefecto: false,
     parametrosPorDefecto: { hora: 22, alcance: 'credito' },
   },
@@ -380,11 +380,11 @@ export const AUTOMATIZACIONES: { [T in TipoAutomatizacion]: DefinicionAutomatiza
     tipo: 'cobro_por_chat',
     nombre: 'Cobro por chat',
     descripcion:
-      'Si un cliente escribe por WhatsApp que quiere pagar o renovar, le pregunta con qué método y luego le da el monto en la moneda de ese método, con los datos para pagar. Si dice que paga en bolívares, el monto va en bolívares. También sirve para la deuda de crédito de un revendedor. No confirma pagos: el comprobante lo revisa el equipo. Si alguien del equipo está respondiendo ese chat, no se mete.',
+      'Si un cliente escribe por WhatsApp o Telegram que quiere pagar o renovar, le pregunta con qué método y luego le da el monto en la moneda de ese método, con los datos para pagar. Si dice que paga en bolívares, el monto va en bolívares. También sirve para la deuda de crédito de un revendedor. No confirma pagos: el comprobante lo revisa el equipo. Si alguien del equipo está respondiendo ese chat, no se mete.',
     grupo: 'clientes',
     disparo: 'evento',
-    canales: ['whatsapp'],
-    canalesPorDefecto: ['whatsapp'],
+    canales: ['whatsapp', 'telegram'],
+    canalesPorDefecto: ['whatsapp', 'telegram'],
     activaPorDefecto: false,
     parametrosPorDefecto: { pausaMinutos: 30 },
   },
@@ -417,7 +417,7 @@ export const filtroNotificacionesSchema = z.object({
 /** Mensaje de prueba para comprobar un canal desde el panel. */
 export const avisoPruebaSchema = z.object({
   canal: z.enum(CANALES_AVISO),
-  /** Correo o teléfono en formato internacional (+58...). */
+  /** Correo, teléfono en formato internacional (+58...) o @usuario de Telegram. */
   destino: z.string().trim().min(5).max(254),
 });
 

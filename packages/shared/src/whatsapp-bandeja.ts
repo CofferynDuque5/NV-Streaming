@@ -76,9 +76,12 @@ export interface PresenciaWhatsApp {
   vistoEn: string | null;
 }
 
+export type CanalChat = 'whatsapp' | 'telegram';
+
 export interface ConversacionWhatsAppResumen {
   id: string;
-  /** Con «+» y código de país. */
+  canal: CanalChat;
+  /** WhatsApp: con «+» y código de país. Telegram: «Telegram» (el bot no ve el número). */
   telefono: string;
   nombre: string | null;
   cliente: Referencia | null;
@@ -145,6 +148,8 @@ export interface BandejaWhatsApp {
   proveedor: 'desactivado' | 'sandbox' | 'cloud_api';
   /** El webhook tiene su token de verificación y el secreto de la app para validar la firma. */
   webhookListo: boolean;
+  /** Hay un bot de Telegram conectado: sus chats se responden aquí mismo. */
+  telegram: boolean;
   conversaciones: ConversacionWhatsAppResumen[];
   sinLeer: number;
 }

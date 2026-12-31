@@ -8,6 +8,8 @@ import type { Entorno } from '../config/entorno.js';
 import { CorreoService } from '../correo/correo.service.js';
 import type { CorreoRenderizado, NombrePlantilla } from '../correo/plantillas.js';
 import { normalizarTelefono } from './destinos.js';
+import { TelegramBotService } from './telegram-bot.service.js';
+import { chatDeDireccion, direccionTelegram } from './telegram-chats.js';
 import { WhatsAppPropioService } from './whatsapp-propio.service.js';
 import { type CanalWhatsApp, PLANTILLAS_WHATSAPP, WHATSAPP } from './whatsapp.js';
 
@@ -16,7 +18,7 @@ export interface ContenidoAviso {
   correo: CorreoRenderizado;
   /** Parámetros de la plantilla de WhatsApp, en orden (ver PLANTILLAS_WHATSAPP). */
   whatsapp?: string[];
-  /** Texto para el número propio (con QR). Si falta, va el mismo texto del correo. */
+  /** Texto para el número propio (con QR) y para Telegram. Si falta, va el mismo texto del correo. */
   mensaje?: string;
   /** Lo que se guarda en la bandeja cuando `mensaje` lleva datos de acceso. */
   mensajeBandeja?: string;
@@ -78,10 +80,20 @@ interface Destinatario {
   /** Cliente ligado a un revendedor (no tiene cobros automáticos). */
   deRevendedor: boolean;
   recibirRecordatorios: boolean;
+  /** Vincular el Telegram es el permiso. */
+  telegram: { destino: string } | { motivo: string };
+}
+
+function telegramDe(
+  v: { chatId: bigint; bloqueadoEn: Date | null } | null | undefined,
+): Destinatario['telegram'] {
+  if (!v) return { motivo: 'No ha vinculado su Telegram.' };
+  if (v.bloqueadoEn) return { motivo: 'Bloqueó al bot de Telegram.' };
+  return { destino: direccionTelegram(v.chatId) };
 }
 
 /**
- * Envía avisos por correo y WhatsApp y deja una fila en `notificaciones` por
+ * Envía avisos por correo, WhatsApp y Telegram y deja una fila en `notificaciones` por
  * canal: enviada, fallida u omitida (con el motivo en español). La clave única
  * garantiza que el mismo aviso no sale dos veces, aunque la automatización se
  * ejecute de nuevo.
@@ -97,11 +109,17 @@ export class NotificacionesService {
     @Inject(WHATSAPP) readonly whatsapp: CanalWhatsApp,
     @Inject(ConfigAutomatizacionesService) private readonly config: ConfigAutomatizacionesService,
     @Inject(WhatsAppPropioService) private readonly propio: WhatsAppPropioService,
+    @Inject(TelegramBotService) private readonly telegram: TelegramBotService,
   ) {}
 
   /** ¿Los avisos por WhatsApp salen por el número vinculado con QR? */
   porNumeroPropio(): Promise<boolean> {
     return this.propio.activo();
+  }
+
+  /** ¿Salen avisos por el bot de Telegram? */
+  porTelegram(): Promise<boolean> {
+    return this.telegram.activo();
   }
 
   async avisar(a: Aviso): Promise<ResultadoAviso> {
@@ -118,13 +136,15 @@ export class NotificacionesService {
     const servicio = await this.servicioDe(a.entidad);
     const gestionaRevendedor = d.clienteId !== null && servicio.deRevendedor;
     const porNumeroPropio = canales.includes('whatsapp') && (await this.propio.activo());
-    // Solo por WhatsApp y a este cliente no se le puede escribir: que le llegue por correo.
-    if (
-      porNumeroPropio &&
-      !canales.includes('correo') &&
-      'motivo' in d.whatsapp &&
-      !gestionaRevendedor
-    ) {
+    const telegram: Destinatario['telegram'] =
+      !canales.includes('telegram') || (await this.telegram.activo())
+        ? d.telegram
+        : { motivo: 'Los avisos por Telegram están apagados.' };
+    // Ningún chat elegido sirve para esta persona: que le llegue por correo.
+    const inalcanzable = (c: CanalAviso) =>
+      c === 'telegram' ? 'motivo' in telegram : porNumeroPropio && 'motivo' in d.whatsapp;
+    const soloChats = canales.length > 0 && !canales.includes('correo');
+    if (soloChats && canales.every(inalcanzable) && !gestionaRevendedor) {
       canales.push('correo');
     }
 
@@ -144,6 +164,9 @@ export class NotificacionesService {
       } else if (canal === 'correo') {
         destino = d.correo ?? '';
         if (!destino) motivo = d.clienteId ? 'El cliente no tiene correo.' : 'No tiene correo.';
+      } else if (canal === 'telegram') {
+        if ('motivo' in telegram) motivo = telegram.motivo;
+        else destino = telegram.destino;
       } else if (porNumeroPropio) {
         if ('motivo' in d.whatsapp) motivo = d.whatsapp.motivo;
         else destino = d.whatsapp.numero;
@@ -201,9 +224,13 @@ export class NotificacionesService {
         r.enviadas += 1;
         continue;
       }
-      const estado = await this.enviar(id, canal, destino, a.plantilla, contenido);
+      const estado = await this.enviar(id, canal, destino, a.plantilla, contenido, d.clienteId);
       if (estado === 'enviada') r.enviadas += 1;
       else r.fallidas += 1;
+      // Telegram falla sin cola de reintento: si era el único canal, sale por correo.
+      if (estado === 'fallida' && canal === 'telegram' && canales.length === 1) {
+        canales.push('correo');
+      }
     }
     return r;
   }
@@ -215,6 +242,7 @@ export class NotificacionesService {
     destino: string,
     plantilla: NombrePlantilla,
     contenido: ContenidoAviso,
+    clienteId: string | null,
   ): Promise<EstadoNotificacion> {
     let estado: EstadoNotificacion = 'enviada';
     let error: string | null = null;
@@ -226,6 +254,20 @@ export class NotificacionesService {
       if (!r.enviado) {
         estado = 'fallida';
         error = r.error ?? 'No se pudo enviar el correo.';
+      }
+    } else if (canal === 'telegram') {
+      proveedor = 'telegram';
+      try {
+        ({ referencia } = await this.telegram.enviarAviso(
+          chatDeDireccion(destino),
+          contenido.mensaje ?? contenido.correo.texto,
+          contenido.mensajeBandeja,
+          clienteId,
+        ));
+      } catch (e) {
+        estado = 'fallida';
+        error = (e as Error).message;
+        this.logger.warn(`Telegram "${plantilla}" no enviado: ${error}`);
       }
     } else {
       proveedor = this.whatsapp.proveedor;
@@ -309,7 +351,11 @@ export class NotificacionesService {
         where: { id: d.usuarioId },
         include: {
           revendedor: {
-            select: { telefono: true, creditos: { select: { id: true }, take: 1 } },
+            select: {
+              telefono: true,
+              creditos: { select: { id: true }, take: 1 },
+              telegram: true,
+            },
           },
         },
       });
@@ -320,6 +366,7 @@ export class NotificacionesService {
         usuarioId: u.id,
         correo: u.correo,
         whatsapp: whatsappRevendedor(u.revendedor),
+        telegram: telegramDe(u.revendedor?.telegram),
         deRevendedor: false,
         recibirRecordatorios: true,
       };
@@ -328,6 +375,7 @@ export class NotificacionesService {
       where: { id: d.clienteId },
       include: {
         usuario: { select: { correo: true } },
+        telegram: true,
         contactos: { where: { tipo: 'whatsapp' }, orderBy: { consentimientoEn: 'desc' } },
       },
     });
@@ -346,6 +394,7 @@ export class NotificacionesService {
       usuarioId: null,
       correo: c.usuario?.correo ?? c.correo,
       whatsapp,
+      telegram: telegramDe(c.telegram),
       deRevendedor: c.revendedorId !== null,
       recibirRecordatorios: c.recibirRecordatorios,
     };

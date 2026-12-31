@@ -22,6 +22,7 @@ import {
   huellaRepetidaGestor,
   normalizarUsuario,
 } from '../cuentas/cuentas-comun.js';
+import { CONTEXTO_TOKEN_TELEGRAM } from '../avisos/telegram-bot.service.js';
 import { CONTEXTO_HUELLA_CODIGO, contextoCodigo } from '../entregas/adaptadores/codigos.js';
 import { contextoEntrega } from '../entregas/datos.js';
 import { contextoSecretoWebhook } from '../entregas/firma.js';
@@ -107,6 +108,11 @@ export const TABLAS_CIFRADAS: TablaCifrada[] = [
     tabla: 'salidas_whatsapp',
     id: 'id',
     columnas: { cuerpo_cifrado: contextoSalidaWhatsApp },
+  },
+  {
+    tabla: 'ajustes_telegram',
+    id: 'id',
+    columnas: { token_cifrado: () => CONTEXTO_TOKEN_TELEGRAM },
   },
   { tabla: 'mensajes_whatsapp', id: 'id', columnas: { medio_ref: () => 'whatsapp-medio' } },
   {

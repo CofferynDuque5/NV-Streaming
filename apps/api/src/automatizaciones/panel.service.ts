@@ -5,6 +5,7 @@ import {
   type ActualizarAutomatizacionEntrada,
   AUTOMATIZACIONES,
   type AutomatizacionResumen,
+  type CanalAviso,
   type EjecucionResumen,
   type EstadoCanales,
   type FuenteTasa,
@@ -20,6 +21,8 @@ import type { z } from 'zod';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { enmascararDestino, esCorreo, normalizarTelefono } from '../avisos/destinos.js';
 import { type CanalWhatsApp, PLANTILLAS_WHATSAPP, WHATSAPP } from '../avisos/whatsapp.js';
+import { TelegramBotService } from '../avisos/telegram-bot.service.js';
+import { direccionTelegram } from '../avisos/telegram-chats.js';
 import { WhatsAppPropioService } from '../avisos/whatsapp-propio.service.js';
 import type { ContextoAuth, InfoCliente } from '../comun/contexto.js';
 import { ErrorApp } from '../comun/errores.js';
@@ -83,6 +86,7 @@ export class PanelAutomatizacionesService {
     @Inject(TasaAutomaticaService) private readonly tasa: TasaAutomaticaService,
     @Inject(WhatsAppPropioService) private readonly propio: WhatsAppPropioService,
     @Inject(WhatsAppQrService) private readonly qr: WhatsAppQrService,
+    @Inject(TelegramBotService) private readonly telegram: TelegramBotService,
   ) {}
 
   async panel(): Promise<PanelAutomatizaciones> {
@@ -102,9 +106,10 @@ export class PanelAutomatizacionesService {
   }
 
   async estadoCanales(): Promise<EstadoCanales> {
-    const latido = await this.prisma.latidoTrabajador.findFirst({
-      orderBy: { ultimoLatidoEn: 'desc' },
-    });
+    const [latido, telegram] = await Promise.all([
+      this.prisma.latidoTrabajador.findFirst({ orderBy: { ultimoLatidoEn: 'desc' } }),
+      this.telegram.ajustes(),
+    ]);
     return {
       correo: {
         proveedor: this.entorno.CORREO_PROVEEDOR,
@@ -113,6 +118,11 @@ export class PanelAutomatizacionesService {
       whatsapp: (await this.propio.activo())
         ? { proveedor: 'numero_propio', listo: this.qr.conectado }
         : { proveedor: this.whatsapp.proveedor, listo: this.whatsapp.listo },
+      telegram: {
+        conectado: telegram !== null,
+        activo: telegram?.activo ?? false,
+        bot: telegram?.botUsuario ?? null,
+      },
       fuentesTasa: this.fuentes.configuradas(),
       trabajador: {
         ultimoLatidoEn: iso(latido?.ultimoLatidoEn),
@@ -343,16 +353,41 @@ export class PanelAutomatizacionesService {
     }
   }
 
+  /** Un bot no puede escribir primero: la prueba solo llega a quien ya le habló. */
+  private async chatDePrueba(usuario: string): Promise<string> {
+    if (!(await this.telegram.ajustes())) {
+      throw new ErrorApp(
+        409,
+        'TELEGRAM_SIN_CONECTAR',
+        'No hay un bot conectado. Conéctalo en Automatizaciones › Telegram.',
+      );
+    }
+    const v = await this.prisma.vinculoTelegram.findFirst({
+      where: { usuario: { equals: usuario.trim().replace(/^@/, ''), mode: 'insensitive' } },
+      orderBy: { creadoEn: 'desc' },
+    });
+    if (!v) {
+      throw errorCampos({
+        destino: [
+          'Ese usuario no le ha escrito al bot. Ábrelo en Telegram, toca Iniciar y repite.',
+        ],
+      });
+    }
+    return direccionTelegram(v.chatId);
+  }
+
   /** Mensaje de prueba por un canal. Queda en el registro de avisos a nombre de quien lo pide. */
   async enviarPrueba(
     auth: ContextoAuth,
-    e: { canal: 'correo' | 'whatsapp'; destino: string },
+    e: { canal: CanalAviso; destino: string },
     cliente: InfoCliente,
   ): Promise<{ mensaje: string }> {
     let destino: string;
     if (e.canal === 'correo') {
       if (!esCorreo(e.destino)) throw errorCampos({ destino: ['Escribe un correo válido.'] });
       destino = e.destino.trim().toLowerCase();
+    } else if (e.canal === 'telegram') {
+      destino = await this.chatDePrueba(e.destino);
     } else {
       const tel = normalizarTelefono(e.destino);
       if (!tel) {
@@ -377,9 +412,11 @@ export class PanelAutomatizacionesService {
     const proveedor =
       e.canal === 'correo'
         ? this.entorno.CORREO_PROVEEDOR
-        : porNumeroPropio
-          ? 'numero_propio'
-          : this.whatsapp.proveedor;
+        : e.canal === 'telegram'
+          ? 'telegram'
+          : porNumeroPropio
+            ? 'numero_propio'
+            : this.whatsapp.proveedor;
     await this.prisma.notificacion.create({
       data: {
         id,
@@ -400,6 +437,13 @@ export class PanelAutomatizacionesService {
         Plantillas.avisoPrueba(auth.usuario.nombre),
       );
       error = r.enviado ? null : (r.error ?? 'No se pudo enviar el correo.');
+    } else if (e.canal === 'telegram') {
+      try {
+        const { texto } = Plantillas.avisoPrueba(auth.usuario.nombre, 'Telegram');
+        ({ referencia } = await this.telegram.enviarTexto(destino, texto));
+      } catch (err) {
+        error = (err as Error).message;
+      }
     } else {
       const def = PLANTILLAS_WHATSAPP['avisoPrueba']!;
       try {

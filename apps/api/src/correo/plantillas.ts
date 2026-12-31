@@ -1022,7 +1022,10 @@ export const Plantillas = {
       ),
     };
   },
-  avisoPrueba(nombre: string, canal: 'correo' | 'WhatsApp' = 'correo'): CorreoRenderizado {
+  avisoPrueba(
+    nombre: string,
+    canal: 'correo' | 'WhatsApp' | 'Telegram' = 'correo',
+  ): CorreoRenderizado {
     const p = [
       `Hola, ${nombre}.`,
       `Este es un mensaje de prueba de los avisos automáticos de NV Streaming. Si lo recibes, el ${canal} está bien configurado.`,

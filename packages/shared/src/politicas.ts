@@ -34,7 +34,7 @@ import { horaTexto } from './horas.js';
 export const POLITICAS = {
   version: '1.6',
   /** Fecha (AAAA-MM-DD, hora de Venezuela) desde la que rige esta versión. */
-  vigenteDesde: '2026-12-30',
+  vigenteDesde: '2026-12-31',
 } as const;
 
 export const RUTA_POLITICAS = '/politicas';
@@ -84,6 +84,10 @@ export interface CifrasPoliticas {
   whatsappPropio: boolean;
   /** Los datos nuevos de un perfil se envían solos por WhatsApp a quien lo aceptó. */
   datosPorWhatsApp: boolean;
+  /** Hay un bot de Telegram conectado con el que vincular la cuenta. */
+  telegram: boolean;
+  /** Los datos nuevos de un perfil se envían solos a quien vinculó su Telegram. */
+  datosPorTelegram: boolean;
   /** Días de reintento del cobro automático autorizado; `null` si está apagado. */
   reintentosCobroDias: number[] | null;
 }
@@ -323,6 +327,15 @@ export function textoPoliticas(datos: {
           detalle:
             'Te respondemos si nos escribes. Los avisos solo te llegan si aceptas recibir mensajes; guardamos la fecha en que aceptaste. Si preguntas cómo pagar, la respuesta con los métodos y el monto puede ser automática.',
         },
+        ...(cifras?.telegram
+          ? [
+              {
+                termino: 'Telegram (opcional)',
+                detalle:
+                  'Si vinculas tu Telegram con nuestro bot, guardamos el identificador del chat, tu nombre y tu usuario de Telegram, y lo que escribas ahí. Vincularlo es darnos permiso para enviarte avisos. Lo quitas cuando quieras desde tu perfil o escribiendo /salir al bot.',
+              },
+            ]
+          : []),
         {
           termino: 'Cédula o RIF, país y moneda (opcionales)',
           detalle: 'Para tus datos de facturación y para mostrarte los precios en tu moneda.',
@@ -353,7 +366,7 @@ export function textoPoliticas(datos: {
       tipo: 'lista',
       elementos: [
         `**Pasarelas de pago** (${paypal.nombre} y ${mercadoPago.nombre}) cuando pagas en línea.`,
-        `**Servicios de envío**: el de correo y, si aceptaste WhatsApp, ${cifras?.whatsappPropio ? 'WhatsApp, desde nuestro propio número' : 'WhatsApp Business de Meta'}, para enviarte avisos.`,
+        `**Servicios de envío**: el de correo y, si aceptaste WhatsApp, ${cifras?.whatsappPropio ? 'WhatsApp, desde nuestro propio número' : 'WhatsApp Business de Meta'}${cifras?.telegram ? ' y, si vinculaste tu cuenta, Telegram' : ''}, para enviarte avisos.`,
         '**Distribuidores oficiales** que activan el servicio de forma automática: reciben el plan y, solo si ese proveedor lo necesita, tu correo o el ID de tu recarga. Nunca una contraseña.',
         '**Registro de errores** (si está activo): un servicio externo recibe los datos técnicos de un fallo de la web, sin tus datos personales.',
         '**Asistente de IA del equipo**: viene apagado y solo lo usa el equipo. Puede funcionar en nuestro servidor o con un proveedor externo (Anthropic, Google Gemini o Groq); antes de enviarle algo, un filtro oculta contraseñas, claves y números de tarjeta.',
@@ -472,7 +485,7 @@ export function textoPoliticas(datos: {
       elementos: [
         'Cuando se confirma tu pago, preparamos la entrega. Según el servicio llega como un **código de activación**, una **activación automática** del distribuidor, los **pasos** que completa el equipo o un **perfil en una cuenta que administra NV**.',
         'La ves en **Mis accesos**, en tu panel. Los códigos se guardan cifrados y se muestran uno por uno al tocar «Mostrar»; cada vez queda registrado.',
-        `Si tu servicio es un perfil, en **Mis accesos** ves el correo, la clave y el PIN de tu perfil al tocar «Mostrar los datos»; el equipo también puede enviártelos por WhatsApp o correo.${cifras?.datosPorWhatsApp ? ' Si cambian y aceptaste recibir WhatsApp, te llegan solos por ahí.' : ''} Se muestran solo mientras tu suscripción está vigente y cada vez queda registrado.`,
+        `Si tu servicio es un perfil, en **Mis accesos** ves el correo, la clave y el PIN de tu perfil al tocar «Mostrar los datos»; el equipo también puede enviártelos por WhatsApp o correo.${cifras?.datosPorWhatsApp ? ' Si cambian y aceptaste recibir WhatsApp, te llegan solos por ahí.' : ''}${cifras?.datosPorTelegram ? ' Si vinculaste tu Telegram, los datos nuevos también te llegan a ese chat.' : ''} Se muestran solo mientras tu suscripción está vigente y cada vez queda registrado.`,
         'Los datos de un perfil son personales: úsalos solo en tu perfil y **no cambies la clave, el correo ni los otros perfiles**. Si la cuenta cambia, te damos los datos nuevos.',
         'Tus códigos son personales: trátalos como una contraseña y no los compartas. Nadie del equipo te pedirá un código ni la contraseña de tu cuenta de NV Streaming.',
         'Cuando la suscripción termina (cancelada o vencida), las activaciones automáticas del proveedor se revocan. Los códigos ya entregados quedan como están.',

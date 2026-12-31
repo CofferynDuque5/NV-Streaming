@@ -132,6 +132,7 @@ model Usuario {
   pagosCuentaRegistrados     PagoCuentaServicio[]     @relation("PagoCuentaRegistrador")
   pagosCuentaAnulados        PagoCuentaServicio[]     @relation("PagoCuentaAnulador")
   ajustesWhatsApp            AjustesWhatsApp[]
+  ajustesTelegram            AjustesTelegram[]
 
   @@index([rol, estado])
   @@map("usuarios")
@@ -358,6 +359,8 @@ model Cliente {
   canjesCupon            CanjeCupon[]
   notificaciones         Notificacion[]
   salidasWhatsApp        SalidaWhatsApp[]
+  telegram               VinculoTelegram?
+  enlacesTelegram        EnlaceTelegram[]
   metodosAutorizados     MetodoPagoAutorizado[]
   intentosPago           IntentoPago[]
   entregas               Entrega[]
@@ -1074,9 +1077,17 @@ enum DireccionWhatsApp {
 
 /// Una conversación por número. Los mensajes llegan por el webhook de Meta y el
 /// equipo responde desde Soporte mientras la ventana de 24 h siga abierta.
+enum CanalChat {
+  whatsapp
+  telegram
+}
+
+/// Conversaciones con clientes. Nació para WhatsApp y conserva el nombre; las de
+/// Telegram van en la misma bandeja, con `canal` = telegram.
 model ConversacionWhatsApp {
   id               String    @id @default(uuid()) @db.Uuid
-  /// Solo dígitos, con código de país (como lo envía Meta).
+  canal            CanalChat @default(whatsapp)
+  /// WhatsApp: solo dígitos, con código de país (como lo envía Meta). Telegram: «tg:» y el id del chat.
   telefono         String    @unique @db.VarChar(20)
   /// Nombre del perfil de WhatsApp de quien escribe.
   nombre           String?   @db.VarChar(120)
@@ -1257,6 +1268,8 @@ model Revendedor {
   entregas        Entrega[]
   pagosRenovacion PagoRenovacionRevendedor[]
   creditos        CreditoRevendedor[]
+  telegram        VinculoTelegram?
+  enlacesTelegram EnlaceTelegram[]
 
   @@index([estado, creadoEn(sort: Desc)])
   @@index([nivelId])
@@ -1559,6 +1572,7 @@ model Trabajo {
 enum CanalAviso {
   correo
   whatsapp
+  telegram
 }
 
 /// Una fila por tipo de automatización (catálogo en @nv/shared). Los parámetros
@@ -1708,6 +1722,64 @@ model AjustesWhatsApp {
   actualizadoPor Usuario? @relation(fields: [actualizadoPorId], references: [id], onDelete: SetNull)
 
   @@map("ajustes_whatsapp")
+}
+
+/// Bot de Telegram de la empresa (una sola fila). Sin fila no hay bot conectado.
+model AjustesTelegram {
+  id               Int      @id @default(1)
+  /// Token de @BotFather, cifrado con CLAVE_CIFRADO. Nunca sale por la API.
+  tokenCifrado     String   @map("token_cifrado")
+  /// Usuario del bot, sin @: forma los enlaces t.me.
+  botUsuario       String   @map("bot_usuario") @db.VarChar(64)
+  botNombre        String   @map("bot_nombre") @db.VarChar(120)
+  /// ¿Salen avisos automáticos por Telegram? El bot recibe mensajes aunque esté en false.
+  activo           Boolean  @default(false)
+  conectadoEn      DateTime @default(now()) @map("conectado_en") @db.Timestamptz(3)
+  actualizadoPorId String?  @map("actualizado_por_id") @db.Uuid
+  actualizadoEn    DateTime @default(now()) @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  actualizadoPor Usuario? @relation(fields: [actualizadoPorId], references: [id], onDelete: SetNull)
+
+  @@map("ajustes_telegram")
+}
+
+/// Un chat privado de Telegram con el bot y de quién es. Vincularse es el permiso
+/// para recibir avisos; con /salir se quita.
+model VinculoTelegram {
+  chatId       BigInt    @id @map("chat_id")
+  /// Usuario de Telegram, sin @ (puede no tener o cambiar).
+  usuario      String?   @db.VarChar(64)
+  nombre       String?   @db.VarChar(120)
+  clienteId    String?   @unique @map("cliente_id") @db.Uuid
+  revendedorId String?   @unique @map("revendedor_id") @db.Uuid
+  vinculadoEn  DateTime? @map("vinculado_en") @db.Timestamptz(3)
+  /// La persona bloqueó al bot: no se le puede escribir hasta que vuelva.
+  bloqueadoEn  DateTime? @map("bloqueado_en") @db.Timestamptz(3)
+  creadoEn     DateTime  @default(now()) @map("creado_en") @db.Timestamptz(3)
+
+  cliente    Cliente?    @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  revendedor Revendedor? @relation(fields: [revendedorId], references: [id], onDelete: SetNull)
+
+  @@index([usuario])
+  @@map("vinculos_telegram")
+}
+
+/// Enlace de un solo uso para vincular un Telegram. Solo se guarda la huella del token.
+model EnlaceTelegram {
+  huella       String    @id @db.VarChar(64)
+  clienteId    String?   @map("cliente_id") @db.Uuid
+  revendedorId String?   @map("revendedor_id") @db.Uuid
+  caducaEn     DateTime  @map("caduca_en") @db.Timestamptz(3)
+  usadoEn      DateTime? @map("usado_en") @db.Timestamptz(3)
+  creadoEn     DateTime  @default(now()) @map("creado_en") @db.Timestamptz(3)
+
+  cliente    Cliente?    @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  revendedor Revendedor? @relation(fields: [revendedorId], references: [id], onDelete: Cascade)
+
+  @@index([caducaEn])
+  @@index([clienteId])
+  @@index([revendedorId])
+  @@map("enlaces_telegram")
 }
 
 /// Latido de cada proceso trabajador. El panel de automatizaciones lo usa para

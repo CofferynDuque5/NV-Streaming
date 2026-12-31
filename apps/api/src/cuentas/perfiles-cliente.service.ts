@@ -589,7 +589,7 @@ export class PerfilesClienteService {
       accion: 'perfil_cuenta.datos_en_aviso',
       entidad: 'perfil_cuenta',
       entidadId: p.id,
-      despues: { cuentaId: p.cuenta.id, suscripcionId: s.id, canal: 'whatsapp' },
+      despues: { cuentaId: p.cuenta.id, suscripcionId: s.id, canal: 'chat' },
     });
     return {
       texto: mensajeDatosCuenta(datos),
