@@ -29,7 +29,7 @@
     "@nv/db": "workspace:*",
     "@nv/shared": "workspace:*",
     "@tesseract.js-data/spa": "1.0.0",
-    "baileys": "7.0.0-rc14",
+    "baileys": "7.3.1",
     "fastify": "^5.12.10",
     "imapflow": "^2.15.3",
     "mailauth": "^8.2.5",

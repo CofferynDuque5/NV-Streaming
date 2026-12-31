@@ -62,7 +62,8 @@ Es una conexión como la de WhatsApp Web, **no oficial**. Se cae si el teléfono
 1. En **Soporte → WhatsApp**, mira el estado del número. «Reconectando» se arregla solo en menos de un minuto.
 2. Si no, pulsa **Vincular número**. En el teléfono: **Ajustes → Dispositivos vinculados → Vincular un dispositivo**, y apunta al código.
 3. Si el código falla varias veces, elimina las sesiones viejas en «Dispositivos vinculados» y repite.
-4. Si sigue igual, reinicia la API: `docker compose -f docker-compose.prod.yml --env-file .env.produccion restart api`. Comprueba que no haya otra copia de la API con el mismo número: solo una puede llevarlo.
+4. Si el código no aparece, la ventana dice el motivo. **Código 405**: WhatsApp retiró la versión que usa el sistema. El servidor busca solo la vigente en web.whatsapp.com; si aun así la rechaza, hay que actualizar la librería `baileys` y publicar. **No logra conectarse**: revisa la salida a internet del servidor.
+5. Si sigue igual, reinicia la API: `docker compose -f docker-compose.prod.yml --env-file .env.produccion restart api`. Comprueba que no haya otra copia de la API con el mismo número: solo una puede llevarlo.
 
 **Mientras tanto:**
 
