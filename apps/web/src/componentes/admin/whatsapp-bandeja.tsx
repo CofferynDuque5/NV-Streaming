@@ -662,6 +662,10 @@ export function VinculoWhatsAppQr({
           if (!puedeCambiar) return;
           setError(null);
           ventana.current?.showModal();
+          // La página solo trae el estado: el motivo de un fallo se pide al abrir.
+          void llamarApi<VinculoWhatsApp>('GET', '/whatsapp/vinculo').then((r) => {
+            if (r.ok) setVinculo(r.datos);
+          });
         }}
         aria-haspopup={puedeCambiar ? 'dialog' : undefined}
         title={conectado ? 'Número de WhatsApp conectado' : undefined}
@@ -769,7 +773,7 @@ export function VinculoWhatsAppQr({
               <>
                 <p className="text-sm text-tinta-suave">
                   {conectando
-                    ? 'Reconectando con WhatsApp… Si tarda más de un minuto, vuelve a vincular.'
+                    ? 'Conectando con WhatsApp… Si tarda más de un minuto, pide otro código con «Vincular de nuevo».'
                     : 'Escanea un código QR con el teléfono de la empresa, como en WhatsApp Web. Es gratis, el teléfono sigue funcionando y respondes sin el límite de 24 h.'}
                 </p>
                 {vinculo.error && <p className="text-sm text-aviso">{vinculo.error}</p>}

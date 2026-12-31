@@ -13,6 +13,7 @@ import {
   Browsers,
   DisconnectReason,
   downloadMediaMessage,
+  fetchLatestWaWebVersion,
   initAuthCreds,
   isLidUser,
   makeCacheableSignalKeyStore,
@@ -22,6 +23,7 @@ import {
   type WAMessage,
   type WAMessageKey,
   type WASocket,
+  type WAVersion,
 } from 'baileys';
 import QRCode from 'qrcode';
 import { Cifrador } from '../comun/cripto.js';
@@ -77,6 +79,21 @@ const HISTORIAL_DIAS = 30;
 /** Mientras alguien mira un chat, el número aparece «en línea» para recibir la presencia del contacto. */
 const EN_LINEA_MS = 90_000;
 const CONTEXTO_MEDIO = 'whatsapp-medio';
+/** WhatsApp responde 405 a quien se presenta con una versión de WhatsApp Web que ya retiró. */
+const VERSION_RECHAZADA = 405;
+const VERSION_ESPERA_MS = 5_000;
+const VERSION_VIGENTE_MS = 6 * 3_600_000;
+/** Sin número vinculado no hay nada que recuperar: tras estos intentos se dice qué pasa y se para. */
+const INTENTOS_SIN_VINCULAR = 3;
+/** Con número vinculado se reintenta siempre, pero desde aquí la pantalla explica el motivo. */
+const INTENTOS_ANTES_DE_AVISAR = 3;
+
+function motivoDeCierre(codigo: number | undefined): string {
+  if (codigo === VERSION_RECHAZADA) {
+    return 'WhatsApp rechazó la conexión porque el sistema usa una versión que ya no acepta (código 405). Hay que actualizar el servidor.';
+  }
+  return `El servidor no logra conectarse con WhatsApp${codigo ? ` (código ${codigo})` : ''}. Revisa que tenga salida a internet y vuelve a intentar.`;
+}
 
 /** Registro de Baileys hacia el de Nest, sin contenido de mensajes ni claves. */
 function registro(logger: Logger, nivel = 'warn'): ILogger {
@@ -112,6 +129,9 @@ export class WhatsAppQrService implements CanalConversacion, OnModuleInit, OnApp
   private intentos = 0;
   private reintento: NodeJS.Timeout | null = null;
   private apagando = false;
+  /** Cambia al cerrar o volver a vincular: lo que quede pendiente de una conexión vieja se descarta. */
+  private turno = 0;
+  private versionWeb: { valor: WAVersion; en: number } | null = null;
   private receptor: ReceptorWhatsAppQr | null = null;
   /** Ids enviados desde el panel: WhatsApp los repite como «escritos por nosotros» y no hay que guardarlos dos veces. */
   private readonly delPanel = new Set<string>();
@@ -169,10 +189,13 @@ export class WhatsAppQrService implements CanalConversacion, OnModuleInit, OnApp
     if (this.conectado) return this.ver();
     if (this.estado === 'esperando_qr' && this.qr) return this.ver();
     this.cerrarSocket();
-    const registrado = await this.leerCreds();
-    if (!registrado?.registered) await this.borrarSesion();
+    this.estado = 'conectando';
+    this.numero = null;
+    this.qr = null;
     this.error = null;
     this.intentos = 0;
+    // Siempre desde cero: con una sesión guardada WhatsApp intenta recuperarla y no manda código.
+    await this.borrarSesion();
     await this.conectar();
     // Espera a que llegue el QR o a que conecte, para que la pantalla lo muestre de una vez.
     const limite = Date.now() + ESPERA_QR_MS;
@@ -381,6 +404,7 @@ export class WhatsAppQrService implements CanalConversacion, OnModuleInit, OnApp
   // ── Conexión ───────────────────────────────────────────────────────────────
 
   private cerrarSocket(): void {
+    this.turno++;
     if (this.reintento) clearTimeout(this.reintento);
     this.reintento = null;
     const s = this.socket;
@@ -391,12 +415,36 @@ export class WhatsAppQrService implements CanalConversacion, OnModuleInit, OnApp
     }
   }
 
+  /**
+   * Versión de WhatsApp Web que está publicada ahora. La que trae la librería
+   * caduca: WhatsApp la retira a los meses y deja de dar el código QR. Si no se
+   * puede consultar, se usa la de la librería.
+   */
+  private async versionVigente(): Promise<WAVersion | null> {
+    const guardada = this.versionWeb;
+    if (guardada && Date.now() - guardada.en < VERSION_VIGENTE_MS) return guardada.valor;
+    const r = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(VERSION_ESPERA_MS) });
+    if (!r.isLatest) {
+      this.logger.warn('No se pudo consultar la versión de WhatsApp Web; se usa la incluida.');
+      return null;
+    }
+    this.versionWeb = { valor: r.version, en: Date.now() };
+    return r.version;
+  }
+
   private async conectar(): Promise<void> {
     if (this.apagando) return;
+    const turno = this.turno;
+    const vigente = () => turno === this.turno && !this.apagando;
     this.estado = 'conectando';
-    const { creds, keys, guardarCreds } = await this.estadoAuth();
+    const [{ creds, keys, guardarCreds }, version] = await Promise.all([
+      this.estadoAuth(vigente),
+      this.versionVigente(),
+    ]);
+    if (!vigente()) return;
     const logger = registro(this.logger);
     const s = makeWASocket({
+      ...(version ? { version } : {}),
       auth: { creds, keys: makeCacheableSignalKeyStore(keys, logger) },
       logger,
       browser: Browsers.ubuntu('NV Streaming'),
@@ -415,11 +463,14 @@ export class WhatsAppQrService implements CanalConversacion, OnModuleInit, OnApp
       );
     });
 
+    let huboQr = false;
     s.ev.on('connection.update', (u) => {
       if (this.socket !== s) return;
       if (u.qr) {
         this.estado = 'esperando_qr';
         this.qr = u.qr;
+        this.error = null;
+        huboQr = true;
       }
       if (u.connection === 'open') {
         this.estado = 'conectado';
@@ -434,7 +485,8 @@ export class WhatsAppQrService implements CanalConversacion, OnModuleInit, OnApp
         const codigo = (u.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)
           ?.output?.statusCode;
         this.socket = null;
-        this.alCerrar(codigo, creds);
+        this.qr = null;
+        this.alCerrar(codigo, creds, huboQr);
       }
     });
 
@@ -493,8 +545,13 @@ export class WhatsAppQrService implements CanalConversacion, OnModuleInit, OnApp
     });
   }
 
-  private alCerrar(codigo: number | undefined, creds: AuthenticationCreds): void {
+  private alCerrar(codigo: number | undefined, creds: AuthenticationCreds, huboQr: boolean): void {
     if (this.apagando) return;
+    // «registered» solo se marca al vincular con código de teléfono; con QR, lo que queda es «me».
+    const vinculado = Boolean(creds.me);
+    if (codigo !== DisconnectReason.restartRequired) {
+      this.logger.warn(`WhatsApp cerró la conexión (código ${codigo ?? 'desconocido'}).`);
+    }
     if (codigo === DisconnectReason.loggedOut) {
       // Lo desvincularon desde el teléfono: la sesión ya no sirve.
       this.estado = 'desvinculado';
@@ -504,7 +561,7 @@ export class WhatsAppQrService implements CanalConversacion, OnModuleInit, OnApp
       void this.borrarSesion();
       return;
     }
-    if (!creds.registered && codigo === DisconnectReason.timedOut) {
+    if (!vinculado && huboQr && codigo === DisconnectReason.timedOut) {
       // Nadie escaneó el QR a tiempo.
       this.estado = 'desvinculado';
       this.qr = null;
@@ -516,6 +573,16 @@ export class WhatsAppQrService implements CanalConversacion, OnModuleInit, OnApp
       this.error =
         'Otra instalación abrió esta misma sesión. Si no fuiste tú, desvincula el número.';
       return;
+    }
+    // La versión guardada ya no sirve: en el próximo intento se consulta otra vez.
+    if (codigo === VERSION_RECHAZADA) this.versionWeb = null;
+    if (!vinculado && this.intentos + 1 >= INTENTOS_SIN_VINCULAR) {
+      this.estado = 'desvinculado';
+      this.error = motivoDeCierre(codigo);
+      return;
+    }
+    if (vinculado && this.intentos + 1 >= INTENTOS_ANTES_DE_AVISAR) {
+      this.error = motivoDeCierre(codigo);
     }
     // Reinicio pedido por WhatsApp (tras escanear) o corte de red: reconectar con espera creciente.
     this.estado = 'conectando';
@@ -640,7 +707,8 @@ export class WhatsAppQrService implements CanalConversacion, OnModuleInit, OnApp
     await this.prisma.sesionWhatsApp.deleteMany({});
   }
 
-  private async estadoAuth() {
+  /** «vigente» evita que una conexión ya descartada escriba sobre la sesión nueva. */
+  private async estadoAuth(vigente: () => boolean) {
     const creds = (await this.leerCreds()) ?? initAuthCreds();
     const keys = {
       get: async <T extends keyof SignalDataTypeMap>(tipo: T, ids: string[]) => {
@@ -659,6 +727,7 @@ export class WhatsAppQrService implements CanalConversacion, OnModuleInit, OnApp
         return datos;
       },
       set: async (datos: { [T in keyof SignalDataTypeMap]?: Record<string, unknown> }) => {
+        if (!vigente()) return;
         const tareas: Promise<unknown>[] = [];
         for (const tipo of Object.keys(datos) as (keyof SignalDataTypeMap)[]) {
           for (const [id, valor] of Object.entries(datos[tipo] ?? {})) {
@@ -673,6 +742,12 @@ export class WhatsAppQrService implements CanalConversacion, OnModuleInit, OnApp
         await Promise.all(tareas);
       },
     };
-    return { creds, keys, guardarCreds: () => this.escribir(CREDS, creds) };
+    return {
+      creds,
+      keys,
+      guardarCreds: async () => {
+        if (vigente()) await this.escribir(CREDS, creds);
+      },
+    };
   }
 }
