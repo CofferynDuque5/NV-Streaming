@@ -13,6 +13,7 @@ import { type ClavePorDefinir, POR_DEFINIR } from './politicas-por-definir.js';
 import { exige2fa } from './roles.js';
 import { NOMBRES_COOKIE_SESION } from './sesion.js';
 import { COOKIE_MONEDA } from './ubicacion.js';
+import { horaTexto } from './horas.js';
 
 /**
  * Políticas y términos de NV Streaming (/politicas): el único lugar donde vive
@@ -31,9 +32,9 @@ import { COOKIE_MONEDA } from './ubicacion.js';
  * por definir.
  */
 export const POLITICAS = {
-  version: '1.5',
+  version: '1.6',
   /** Fecha (AAAA-MM-DD, hora de Venezuela) desde la que rige esta versión. */
-  vigenteDesde: '2026-12-30',
+  vigenteDesde: '2026-12-31',
 } as const;
 
 export const RUTA_POLITICAS = '/politicas';
@@ -73,6 +74,20 @@ export interface CifrasPoliticas {
   avisoGracia: boolean;
   avisoSuspension: boolean;
   avisoReactivacion: boolean;
+  /** Aviso el mismo día del vencimiento. */
+  avisoVenceHoy: boolean;
+  /** Hora (Venezuela) en que se libera el perfil de quien no renovó; `null` si está apagado. */
+  corteAutomaticoHora: number | null;
+  /** Línea de crédito de los revendedores: hora del corte y qué se corta; `null` si está apagada. */
+  creditoRevendedor: { hora: number; alcance: 'credito' | 'todas' } | null;
+  /** Los avisos por WhatsApp salen de nuestro propio número y no de la API de Meta. */
+  whatsappPropio: boolean;
+  /** Los datos nuevos de un perfil se envían solos por WhatsApp a quien lo aceptó. */
+  datosPorWhatsApp: boolean;
+  /** Hay un bot de Telegram conectado con el que vincular la cuenta. */
+  telegram: boolean;
+  /** Los datos nuevos de un perfil se envían solos a quien vinculó su Telegram. */
+  datosPorTelegram: boolean;
   /** Días de reintento del cobro automático autorizado; `null` si está apagado. */
   reintentosCobroDias: number[] | null;
 }
@@ -192,11 +207,19 @@ export function textoPoliticas(datos: {
         cifras.recordatorioDias?.length
           ? `antes del vencimiento (${listaDias([...cifras.recordatorioDias].sort((a, b) => b - a))} antes)`
           : null,
-        cifras.avisoGracia ? 'al entrar en gracia' : null,
+        cifras.avisoVenceHoy ? 'el mismo día que vence' : null,
+        cifras.avisoGracia && !cifras.avisoVenceHoy ? 'al entrar en gracia' : null,
         cifras.avisoSuspension ? 'al suspenderse' : null,
         cifras.avisoReactivacion ? 'al reactivarse' : null,
       ].filter((x): x is string => x !== null)
     : [];
+
+  // Con el corte automático encendido no hay días de gracia para los perfiles.
+  const horaCorte = cifras?.corteAutomaticoHora ?? null;
+  const cortePerfil =
+    horaCorte === null
+      ? null
+      : `el mismo día que vence, a las ${horaTexto(horaCorte)} (hora de Venezuela)`;
 
   const terminos: BloquePolitica[] = [
     {
@@ -302,8 +325,17 @@ export function textoPoliticas(datos: {
         {
           termino: 'WhatsApp (opcional)',
           detalle:
-            'Solo te escribimos por WhatsApp si aceptas recibir mensajes. Guardamos la fecha en que aceptaste.',
+            'Te respondemos si nos escribes. Los avisos solo te llegan si aceptas recibir mensajes; guardamos la fecha en que aceptaste. Si preguntas cómo pagar, la respuesta con los métodos y el monto puede ser automática.',
         },
+        ...(cifras?.telegram
+          ? [
+              {
+                termino: 'Telegram (opcional)',
+                detalle:
+                  'Si vinculas tu Telegram con nuestro bot, guardamos el identificador del chat, tu nombre y tu usuario de Telegram, y lo que escribas ahí. Vincularlo es darnos permiso para enviarte avisos. Lo quitas cuando quieras desde tu perfil o escribiendo /salir al bot.',
+              },
+            ]
+          : []),
         {
           termino: 'Cédula o RIF, país y moneda (opcionales)',
           detalle: 'Para tus datos de facturación y para mostrarte los precios en tu moneda.',
@@ -334,7 +366,7 @@ export function textoPoliticas(datos: {
       tipo: 'lista',
       elementos: [
         `**Pasarelas de pago** (${paypal.nombre} y ${mercadoPago.nombre}) cuando pagas en línea.`,
-        '**Servicios de envío**: el de correo y, si aceptaste WhatsApp, WhatsApp Business de Meta, para enviarte avisos.',
+        `**Servicios de envío**: el de correo y, si aceptaste WhatsApp, ${cifras?.whatsappPropio ? 'WhatsApp, desde nuestro propio número' : 'WhatsApp Business de Meta'}${cifras?.telegram ? ' y, si vinculaste tu cuenta, Telegram' : ''}, para enviarte avisos.`,
         '**Distribuidores oficiales** que activan el servicio de forma automática: reciben el plan y, solo si ese proveedor lo necesita, tu correo o el ID de tu recarga. Nunca una contraseña.',
         '**Registro de errores** (si está activo): un servicio externo recibe los datos técnicos de un fallo de la web, sin tus datos personales.',
         '**Asistente de IA del equipo**: viene apagado y solo lo usa el equipo. Puede funcionar en nuestro servidor o con un proveedor externo (Anthropic, Google Gemini o Groq); antes de enviarle algo, un filtro oculta contraseñas, claves y números de tarjeta.',
@@ -383,11 +415,15 @@ export function textoPoliticas(datos: {
         { estado: 'activa', detalle: 'Pagada y vigente hasta su fecha de vencimiento.' },
         {
           estado: 'en_gracia',
-          detalle: `Venció sin pago. Tienes ${dias(R.diasGracia)} para renovarla.`,
+          detalle: cortePerfil
+            ? `Venció sin pago. Si es un perfil en una cuenta que administramos, tienes hasta ${cortePerfil}; en los demás servicios, ${dias(R.diasGracia)} para renovarla.`
+            : `Venció sin pago. Tienes ${dias(R.diasGracia)} para renovarla.`,
         },
         {
           estado: 'suspendida',
-          detalle: `Pasaron los ${dias(R.diasGracia)} de gracia sin pago. Si pagas, se reactiva.`,
+          detalle: cortePerfil
+            ? 'Terminó el plazo sin pago y, si era un perfil, quedó libre para otra persona. Si pagas, se reactiva y te asignamos un perfil disponible, que puede ser otro.'
+            : `Pasaron los ${dias(R.diasGracia)} de gracia sin pago. Si pagas, se reactiva.`,
         },
         {
           estado: 'vencida',
@@ -449,7 +485,7 @@ export function textoPoliticas(datos: {
       elementos: [
         'Cuando se confirma tu pago, preparamos la entrega. Según el servicio llega como un **código de activación**, una **activación automática** del distribuidor, los **pasos** que completa el equipo o un **perfil en una cuenta que administra NV**.',
         'La ves en **Mis accesos**, en tu panel. Los códigos se guardan cifrados y se muestran uno por uno al tocar «Mostrar»; cada vez queda registrado.',
-        'Si tu servicio es un perfil, en **Mis accesos** ves el correo, la clave y el PIN de tu perfil al tocar «Mostrar los datos»; el equipo también puede enviártelos por WhatsApp o correo. Se muestran solo mientras tu suscripción está vigente y cada vez queda registrado.',
+        `Si tu servicio es un perfil, en **Mis accesos** ves el correo, la clave y el PIN de tu perfil al tocar «Mostrar los datos»; el equipo también puede enviártelos por WhatsApp o correo.${cifras?.datosPorWhatsApp ? ' Si cambian y aceptaste recibir WhatsApp, te llegan solos por ahí.' : ''}${cifras?.datosPorTelegram ? ' Si vinculaste tu Telegram, los datos nuevos también te llegan a ese chat.' : ''} Se muestran solo mientras tu suscripción está vigente y cada vez queda registrado.`,
         'Los datos de un perfil son personales: úsalos solo en tu perfil y **no cambies la clave, el correo ni los otros perfiles**. Si la cuenta cambia, te damos los datos nuevos.',
         'Tus códigos son personales: trátalos como una contraseña y no los compartas. Nadie del equipo te pedirá un código ni la contraseña de tu cuenta de NV Streaming.',
         'Cuando la suscripción termina (cancelada o vencida), las activaciones automáticas del proveedor se revocan. Los códigos ya entregados quedan como están.',
@@ -469,6 +505,11 @@ export function textoPoliticas(datos: {
           : []),
         'Compras a **precio de mayorista según tu nivel** (por ejemplo Bronce, Plata u Oro). Solo ves los planes que el acuerdo con su proveedor permite revender. Mira [lo que ganas en cada nivel](/revendedores/ganancias).',
         '**Saldo prepagado en dólares**: lo recargas con un pago manual que concilia el equipo y compras al momento. El saldo nunca queda en negativo.',
+        ...(cifras?.creditoRevendedor
+          ? [
+              `**Línea de crédito según tu nivel** (si tu nivel la tiene): compras sin saldo y pagas en un mes como máximo, contado desde tu primera compra a crédito. Antes de usarla ves el monto, el plazo y la hora exacta, y tienes que aceptarlos. **Si no pagas a tiempo, a las ${horaTexto(cifras.creditoRevendedor.hora)} (hora de Venezuela) del último día se cortan de inmediato ${cifras.creditoRevendedor.alcance === 'todas' ? 'todas las cuentas de tus clientes que manejas con NV' : 'todas las cuentas que compraste o renovaste con crédito'}** y se bloquea tu crédito. Al pagar la deuda completa se reactivan las que sigan vigentes. Valen las condiciones que aceptaste, aunque después cambien.`,
+            ]
+          : []),
         'El equipo puede fijar un **límite de compras por día** (el día se cuenta en hora de Venezuela).',
         'Según el servicio, se activa en la **cuenta propia de tu cliente** o en un **perfil de una cuenta que administra NV**; en ese caso el equipo le envía los datos del perfil.',
         'Tú le cobras a tu cliente: NV no le emite facturas ni le hace cobros automáticos.',
@@ -541,7 +582,9 @@ export function textoPoliticas(datos: {
       'Solo vendemos servicios **autorizados**. Según el servicio, lo activamos en **tu propia cuenta** o te damos un **perfil** en una cuenta que administramos, con sus datos en Mis accesos.',
       'Los precios se fijan en dólares y los ves en tu moneda con la **tasa del día**. Al emitir tu factura, el monto queda fijado.',
       'Si pagas a mano, el equipo **revisa tu comprobante** antes de activar tu pedido. Con el saldo de tu billetera no hace falta.',
-      `Si tu suscripción vence sin pago tienes **${dias(R.diasGracia)} de gracia**; después se suspende y, a los ${dias(R.diasSuspension)} suspendida, vence.`,
+      cortePerfil
+        ? `Si no renuevas un perfil, se suspende y queda libre para otra persona **${cortePerfil}**. Los demás servicios tienen **${dias(R.diasGracia)} de gracia** y, a los ${dias(R.diasSuspension)} suspendidos, vencen.`
+        : `Si tu suscripción vence sin pago tienes **${dias(R.diasGracia)} de gracia**; después se suspende y, a los ${dias(R.diasSuspension)} suspendida, vence.`,
       'Solo te cobramos de forma automática si tú lo **autorizas**, y puedes revocarlo cuando quieras.',
       '**No hacemos reembolsos**: toda compra pagada y confirmada es final.',
       'Usamos tu nombre, tu correo y lo que decidas agregar (WhatsApp, cédula o RIF) para tu cuenta, tus pedidos y tus avisos.',

@@ -1,6 +1,7 @@
 import {
   type ClienteDeRevendedor,
   type CompraPublica,
+  type CreditoRevendedorPublico,
   formatearMonto,
   type MovimientoSaldoPublico,
   type NivelPublico,
@@ -18,6 +19,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { ClientesDeRevendedor } from '@/componentes/admin/clientes-revendedor';
+import { CreditoDeRevendedor } from '@/componentes/admin/credito-revendedor';
 import { CuentaAccesoRevendedor } from '@/componentes/admin/cuenta-acceso-revendedor';
 import { nombrePais, VacioCompacto, Volver } from '@/componentes/admin/piezas-crm';
 import {
@@ -62,18 +64,27 @@ export default async function FichaRevendedor({
   const ruta = encodeURIComponent(id);
   const { consulta } = leerFiltro(paginacionSchema, await searchParams, { porPagina: 20 });
 
-  const [revendedorR, movimientosR, comprasR, recargasR, niveles, clientesR, responsables] =
-    await Promise.all([
-      leerApi<RevendedorDetalle>(`/revendedores/${ruta}`),
-      leerApi<Pagina<MovimientoSaldoPublico>>(`/revendedores/${ruta}/movimientos?${consulta}`),
-      leerApi<Pagina<CompraPublica>>(`/revendedores/${ruta}/compras?porPagina=20`),
-      leerApi<Pagina<RecargaPublica>>(`/revendedores/${ruta}/recargas?porPagina=10`),
-      leerApi<NivelPublico[]>('/revendedores/niveles').then((r) => r.datos ?? []),
-      leerApi<ClienteDeRevendedor[]>(`/revendedores/${ruta}/clientes`),
-      puedeGestionar
-        ? leerApi<ResponsableGestor[]>('/revendedores/responsables-gestor').then((x) => x.datos)
-        : Promise.resolve(null),
-    ]);
+  const [
+    revendedorR,
+    movimientosR,
+    comprasR,
+    recargasR,
+    niveles,
+    clientesR,
+    responsables,
+    creditoR,
+  ] = await Promise.all([
+    leerApi<RevendedorDetalle>(`/revendedores/${ruta}`),
+    leerApi<Pagina<MovimientoSaldoPublico>>(`/revendedores/${ruta}/movimientos?${consulta}`),
+    leerApi<Pagina<CompraPublica>>(`/revendedores/${ruta}/compras?porPagina=20`),
+    leerApi<Pagina<RecargaPublica>>(`/revendedores/${ruta}/recargas?porPagina=10`),
+    leerApi<NivelPublico[]>('/revendedores/niveles').then((r) => r.datos ?? []),
+    leerApi<ClienteDeRevendedor[]>(`/revendedores/${ruta}/clientes`),
+    puedeGestionar
+      ? leerApi<ResponsableGestor[]>('/revendedores/responsables-gestor').then((x) => x.datos)
+      : Promise.resolve(null),
+    leerApi<CreditoRevendedorPublico>(`/revendedores/${ruta}/credito`),
+  ]);
   const r = revendedorR.datos;
   if (revendedorR.estado === 404 || revendedorR.estado === 400 || !r) notFound();
   const cuenta = sesion.permisos.includes('usuarios.gestionar')
@@ -354,6 +365,18 @@ export default async function FichaRevendedor({
               )}
             </div>
           </Tarjeta>
+
+          {operativo && creditoR.datos && (
+            <Tarjeta>
+              <CabeceraTarjeta titulo="Línea de crédito" />
+              <CreditoDeRevendedor
+                revendedorId={r.id}
+                credito={creditoR.datos}
+                creditoNivelUsd={niveles.find((n) => n.id === r.nivel?.id)?.creditoUsd ?? null}
+                editable={puedeGestionar}
+              />
+            </Tarjeta>
+          )}
 
           {puedeGestionar && r.estado === 'aprobado' && responsables && (
             <Tarjeta>

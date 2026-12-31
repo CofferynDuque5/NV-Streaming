@@ -11,7 +11,7 @@ Solo recibe arreglos la versión de `main`.
 ## Qué protege el sistema
 
 - Contraseñas de usuarios con **Argon2id**. Verificación en dos pasos obligatoria para el equipo y revendedores.
-- Contraseñas y PIN de cuentas, datos de activación, buzones, sesión de WhatsApp y tokens de pasarelas con **AES-256-GCM**, cada uno atado a su fila.
+- Contraseñas y PIN de cuentas, datos de activación, buzones, sesión de WhatsApp, token del bot de Telegram y tokens de pasarelas con **AES-256-GCM**, cada uno atado a su fila.
 - Rutas de la API **privadas por defecto**, con permisos comprobados en cada petición, y límites de uso en PostgreSQL.
 - Escrituras solo desde el origen de la web. CSP con nonce, sin scripts en línea. Los estilos en línea sí se permiten.
 - Auditoría que la base de datos impide modificar o borrar.

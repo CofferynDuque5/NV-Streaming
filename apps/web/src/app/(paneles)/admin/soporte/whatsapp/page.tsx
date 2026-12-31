@@ -4,7 +4,7 @@ import type {
   ConversacionWhatsAppResumen,
 } from '@nv/shared';
 import clsx from 'clsx';
-import { ArrowLeft, MessageCircle, Phone, Pin, Search, UserRound, X } from 'lucide-react';
+import { ArrowLeft, MessageCircle, Phone, Pin, Search, Send, UserRound, X } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
@@ -105,12 +105,19 @@ export default async function BandejaWhatsAppPagina({
       ...(c ? { c } : {}),
     }).toString()}`;
 
-  const motivo = !bandeja?.canalListo
-    ? 'El número de WhatsApp no está vinculado: por ahora responde desde tu teléfono.'
-    : detalle && !bandeja.sinVentana && !detalle.ventanaHasta
-      ? 'Pasaron más de 24 h desde su último mensaje. WhatsApp solo deja escribirle de nuevo cuando vuelva a escribir (o con una plantilla aprobada).'
-      : null;
-  const conectado = bandeja?.vinculo.estado === 'conectado';
+  const enTelegram = detalle?.canal === 'telegram';
+  const motivo = enTelegram
+    ? bandeja?.telegram
+      ? null
+      : 'El bot de Telegram no está conectado. Conéctalo en Automatizaciones › Telegram.'
+    : !bandeja?.canalListo
+      ? 'El número de WhatsApp no está vinculado: por ahora responde desde tu teléfono.'
+      : detalle && !bandeja.sinVentana && !detalle.ventanaHasta
+        ? 'Pasaron más de 24 h desde su último mensaje. WhatsApp solo deja escribirle de nuevo cuando vuelva a escribir (o con una plantilla aprobada).'
+        : null;
+  const conectado = enTelegram
+    ? Boolean(bandeja?.telegram)
+    : bandeja?.vinculo.estado === 'conectado';
   const conFoto = Boolean(bandeja?.sinVentana);
 
   return (
@@ -119,8 +126,8 @@ export default async function BandejaWhatsAppPagina({
       {/* En el teléfono, con un chat abierto, el chat ocupa la pantalla (tiene su flecha para volver). */}
       <div className={clsx('grid gap-5.5', detalle && 'max-lg:hidden')}>
         <CabeceraPagina
-          titulo="WhatsApp"
-          descripcion="Lo que los clientes escriben al número de la empresa. Respondes desde aquí y les llega a su WhatsApp."
+          titulo={bandeja?.telegram ? 'WhatsApp y Telegram' : 'WhatsApp'}
+          descripcion={`Lo que los clientes escriben al número de la empresa${bandeja?.telegram ? ' y al bot de Telegram' : ''}. Respondes desde aquí y les llega a su chat.`}
           acciones={
             <>
               {bandeja && (
@@ -154,7 +161,7 @@ export default async function BandejaWhatsAppPagina({
           )}
         >
           <nav
-            aria-label="Conversaciones de WhatsApp"
+            aria-label="Conversaciones"
             className={clsx(
               'flex min-h-0 flex-col border-borde lg:border-r',
               detalle && 'max-lg:hidden',
@@ -226,7 +233,7 @@ export default async function BandejaWhatsAppPagina({
                     titulo={estado === 'abiertas' ? 'Sin conversaciones abiertas' : 'Nada cerrado'}
                   >
                     {estado === 'abiertas'
-                      ? 'Cuando un cliente escriba al WhatsApp de la empresa, aparece aquí.'
+                      ? 'Cuando un cliente escriba a la empresa, aparece aquí.'
                       : undefined}
                   </EstadoVacio>
                 </div>
@@ -245,12 +252,21 @@ export default async function BandejaWhatsAppPagina({
                           marcada ? 'bg-marca/[0.14]' : 'hover:bg-white/[0.03]',
                         )}
                       >
-                        <FotoContacto conversacionId={c.id} conFoto={conFoto}>
+                        <FotoContacto
+                          conversacionId={c.id}
+                          conFoto={conFoto && c.canal === 'whatsapp'}
+                        >
                           <Iniciales c={c} className="size-11 text-sm" />
                         </FotoContacto>
                         <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-0.5">
                           <span className="flex min-w-0 items-baseline gap-2">
                             <b className="min-w-0 flex-1 truncate text-sm">{nombreDe(c)}</b>
+                            {c.canal === 'telegram' && (
+                              <Send
+                                className="size-3.5 shrink-0 self-center text-cian"
+                                aria-label="Telegram"
+                              />
+                            )}
                             {c.fijada && (
                               <Pin className="size-3.5 shrink-0 text-aviso" aria-label="Fijada" />
                             )}
@@ -306,13 +322,15 @@ export default async function BandejaWhatsAppPagina({
                   >
                     <ArrowLeft className="size-5" aria-hidden="true" />
                   </Link>
-                  <FotoContacto conversacionId={detalle.id} conFoto={conFoto}>
+                  <FotoContacto conversacionId={detalle.id} conFoto={conFoto && !enTelegram}>
                     <Iniciales c={detalle} className="size-10 text-sm" />
                   </FotoContacto>
                   <div className="grid min-w-0 flex-1 leading-tight">
                     <h2 className="truncate text-[0.95rem] font-semibold">{nombreDe(detalle)}</h2>
                     <p className="truncate text-xs text-tinta-suave">
-                      {bandeja.sinVentana ? (
+                      {enTelegram ? (
+                        'Telegram'
+                      ) : bandeja.sinVentana ? (
                         <PresenciaContacto
                           conversacionId={detalle.id}
                           respaldo={detalle.telefono}

@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import type { Prisma, PrismaClient, Revendedor } from '@nv/db';
+import type { Prisma, PrismaClient, Revendedor, TipoMovimientoSaldo } from '@nv/db';
 import {
   type AjusteSaldoEntrada,
   type ConfirmarRecargaEntrada,
@@ -25,6 +25,7 @@ import { PRISMA } from '../comun/tokens.js';
 import { aUsd, D } from '../dinero/dinero.js';
 import { TasasService } from '../dinero/tasas.service.js';
 import { LimitesService } from '../limites/limites.service.js';
+import { pagarCredito } from './credito.js';
 import {
   bloquearRevendedor,
   exigirOperativo,
@@ -154,6 +155,8 @@ export class SaldoService {
     const recientes = {
       revendedorId: r.id,
       creadoEn: { gte: new Date(Date.now() - 30 * 24 * 3600_000) },
+      // El crédito no es dinero suyo: ni entra al usarlo ni se gasta al pagarlo.
+      tipo: { notIn: ['credito', 'pago_credito'] as TipoMovimientoSaldo[] },
     };
     const [porEstado, totalMovimientos, entradas, salidas] = await Promise.all([
       this.prisma.recargaSaldo.groupBy({
@@ -256,6 +259,10 @@ export class SaldoService {
         recargaId: id,
         autorId: auth.usuario.id,
       });
+      // La que trae servicios para renovar paga el crédito en `renovarPorRecarga`.
+      if (recarga.renovarIds.length === 0) {
+        await pagarCredito(tx, this.auditoria, r, auth.usuario.id, cliente);
+      }
       await this.auditoria.registrar(
         {
           actorId: auth.usuario.id,
@@ -371,6 +378,7 @@ export class SaldoService {
         motivo: e.motivo,
         autorId: auth.usuario.id,
       });
+      await pagarCredito(tx, this.auditoria, r, auth.usuario.id, cliente);
       await this.auditoria.registrar(
         {
           actorId: auth.usuario.id,

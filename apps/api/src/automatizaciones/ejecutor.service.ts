@@ -119,6 +119,8 @@ export class EjecutorAutomatizacionesService implements OnModuleInit {
           config as ConfigAutomatizacion<typeof config.tipo>,
           ahora,
         );
+      case 'vence_hoy':
+        return this.clientes.venceHoy(config as ConfigAutomatizacion<typeof config.tipo>, ahora);
       case 'resumen_vencimientos':
         return this.clientes.resumenVencimientos(
           config as ConfigAutomatizacion<typeof config.tipo>,

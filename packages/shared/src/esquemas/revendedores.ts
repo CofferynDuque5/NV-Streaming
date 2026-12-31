@@ -1,5 +1,6 @@
 /** Esquemas de entrada del programa de revendedores (fase 2). */
 import { z } from 'zod';
+import { MAX_DIAS_CREDITO } from '../credito-revendedor.js';
 import { PAIS_PRINCIPAL } from '../monedas.js';
 import {
   correoSchema,
@@ -17,7 +18,14 @@ export const ESTADOS_REVENDEDOR = ['solicitud', 'aprobado', 'rechazado', 'suspen
 export type EstadoRevendedor = (typeof ESTADOS_REVENDEDOR)[number];
 export const ESTADOS_RECARGA = ['en_revision', 'confirmada', 'rechazada'] as const;
 export type EstadoRecarga = (typeof ESTADOS_RECARGA)[number];
-export const TIPOS_MOVIMIENTO_SALDO = ['recarga', 'compra', 'reembolso', 'ajuste'] as const;
+export const TIPOS_MOVIMIENTO_SALDO = [
+  'recarga',
+  'compra',
+  'reembolso',
+  'ajuste',
+  'credito',
+  'pago_credito',
+] as const;
 export type TipoMovimientoSaldo = (typeof TIPOS_MOVIMIENTO_SALDO)[number];
 export const TIPOS_COMPRA = ['alta', 'renovacion'] as const;
 export type TipoCompra = (typeof TIPOS_COMPRA)[number];
@@ -122,6 +130,18 @@ export const nivelRevendedorSchema = z.object({
     .max(12, 'Hasta 12 beneficios por nivel.')
     .default([]),
   orden: z.coerce.number().int().min(0).max(999).default(0),
+  /** Crédito de cada revendedor del nivel, en USD. 0 = sin crédito. */
+  creditoUsd: z
+    .union([z.string(), z.number()], { error: 'Escribe un monto válido.' })
+    .transform((v) => String(v).trim().replace(',', '.') || '0')
+    .pipe(z.string().regex(/^\d{1,6}(\.\d{1,2})?$/, 'Escribe un monto válido, o 0 para no darlo.'))
+    .default('0'),
+  creditoDias: z.coerce
+    .number({ error: `Escribe entre 1 y ${MAX_DIAS_CREDITO} días.` })
+    .int(`Escribe entre 1 y ${MAX_DIAS_CREDITO} días.`)
+    .min(1, `Escribe entre 1 y ${MAX_DIAS_CREDITO} días.`)
+    .max(MAX_DIAS_CREDITO, `Escribe entre 1 y ${MAX_DIAS_CREDITO} días.`)
+    .default(MAX_DIAS_CREDITO),
   activo: z.boolean().default(true),
 });
 export type NivelRevendedorEntrada = z.infer<typeof nivelRevendedorSchema>;
@@ -217,6 +237,9 @@ export const claveIdempotenciaSchema = z
   .trim()
   .regex(/^[A-Za-z0-9_-]{8,64}$/, 'La clave de la compra no es válida.');
 
+/** Si el saldo no alcanza, lo que falta sale de su línea de crédito (ya aceptada). */
+const usarCredito = z.boolean().optional();
+
 /** Cliente final nuevo de la cartera del revendedor. */
 export const clienteCarteraSchema = z.object({
   nombre: nombreSchema,
@@ -235,12 +258,14 @@ const compraAltaSchema = z.object({
   /** ...o uno nuevo. Exactamente uno de los dos. */
   cliente: clienteCarteraSchema.optional(),
   claveIdempotencia: claveIdempotenciaSchema,
+  usarCredito,
 });
 
 const compraRenovacionSchema = z.object({
   tipo: z.literal('renovacion'),
   suscripcionId: uuidSchema,
   claveIdempotencia: claveIdempotenciaSchema,
+  usarCredito,
 });
 
 export const comprarSchema = z
@@ -326,6 +351,7 @@ export type ListarRenovacionesEntrada = z.infer<typeof listarRenovacionesSchema>
  * la de una compra porque cada renovación usa `<clave>-<posición>`.
  */
 export const renovarLoteSchema = z.object({
+  usarCredito,
   suscripcionIds: z
     .array(uuidSchema, { error: 'Elige los servicios que quieres renovar.' })
     .min(1, 'Elige al menos un servicio.')

@@ -1,9 +1,10 @@
 'use client';
 
-import type {
-  ConversacionWhatsAppDetalle,
-  MensajeWhatsAppPublico,
-  PresenciaWhatsApp,
+import {
+  type ConversacionWhatsAppDetalle,
+  esRespuestaAutomatica,
+  type MensajeWhatsAppPublico,
+  type PresenciaWhatsApp,
 } from '@nv/shared';
 import clsx from 'clsx';
 import {
@@ -668,6 +669,7 @@ export function BurbujaWhatsApp({
         {m.fijado && <Pin className="size-3 text-aviso" aria-label="Fijado" />}
         {m.editado && !m.eliminado && <span>Editado</span>}
         {m.autor && <span className="truncate">{m.autor.nombre} ·</span>}
+        {esRespuestaAutomatica(m.tipo) && <span>Automático ·</span>}
         <time dateTime={m.creadoEn} title={formatearFechaHora(m.creadoEn)}>
           {formatearHora(m.creadoEn)}
         </time>

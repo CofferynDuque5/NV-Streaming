@@ -18,6 +18,8 @@ import { useNotificar } from '@/componentes/ui/notificaciones';
 import { type ErrorLlamada, erroresPorCampo, llamarApi } from '@/lib/api-cliente';
 import { formatearDuracion } from '@/lib/formato';
 import { CampoBuscar } from './busqueda';
+import { CasillaCredito } from './credito';
+import { type CreditoCompra, cubreCredito } from './credito-piezas';
 import { Lateral } from './lateral';
 import { CeldaPlan, claseTabla, usd } from './panel';
 
@@ -41,6 +43,7 @@ export function NuevaVenta({
   nivel,
   clientes,
   saldoUsd,
+  credito,
   bloqueo,
   planInicial,
   clienteInicial,
@@ -49,6 +52,7 @@ export function NuevaVenta({
   nivel: string;
   clientes: ClienteBreve[];
   saldoUsd: string;
+  credito: CreditoCompra;
   bloqueo: string | null;
   /** Plan elegido desde la tienda: empieza con su venta abierta. */
   planInicial: string | null;
@@ -214,6 +218,7 @@ export function NuevaVenta({
             clientes={clientes}
             clienteInicial={para?.id ?? null}
             saldoUsd={saldoUsd}
+            credito={credito}
             onCerrar={() => setAbierto(null)}
             onHecha={() => setPara(null)}
           />
@@ -262,6 +267,7 @@ function FormularioVenta({
   clientes,
   clienteInicial,
   saldoUsd,
+  credito,
   onCerrar,
   onHecha,
 }: {
@@ -270,6 +276,7 @@ function FormularioVenta({
   clientes: ClienteBreve[];
   clienteInicial: string | null;
   saldoUsd: string;
+  credito: CreditoCompra;
   onCerrar: () => void;
   onHecha: () => void;
 }) {
@@ -288,11 +295,18 @@ function FormularioVenta({
   const [clave, setClave] = useState(claveNueva);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<ErrorLlamada | null>(null);
-  const [hecha, setHecha] = useState<{ cliente: string; saldoUsd: string } | null>(null);
+  const [hecha, setHecha] = useState<{
+    cliente: string;
+    saldoUsd: string;
+    creditoUsd: number;
+  } | null>(null);
   const formulario = useRef<HTMLFormElement>(null);
   const servidor = erroresPorCampo(error);
   const campos: Campo[] = modo === 'nuevo' ? ['nombre', 'correo', 'whatsapp'] : ['cliente'];
   const queda = Number(saldoUsd) - Number(plan.precioUsd);
+  const conCredito = cubreCredito(credito, -queda);
+  const [usarCredito, setUsarCredito] = useState(false);
+  const aCredito = conCredito && usarCredito;
   const nombrePlan = `${plan.servicio.nombre} ${plan.nombre}`;
 
   function estado(c: Campo): Validacion {
@@ -331,6 +345,7 @@ function FormularioVenta({
       tipo: 'alta',
       planId: plan.id,
       claveIdempotencia: clave,
+      ...(aCredito ? { usarCredito: true } : {}),
       ...(modo === 'cartera'
         ? { clienteId: datos.cliente }
         : {
@@ -351,7 +366,11 @@ function FormularioVenta({
     }
     setClave(claveNueva());
     notificar(`Venta hecha. Saldo: ${usd(r.datos.saldoUsd)}`);
-    setHecha({ cliente: r.datos.compra.cliente.nombre, saldoUsd: r.datos.saldoUsd });
+    setHecha({
+      cliente: r.datos.compra.cliente.nombre,
+      saldoUsd: r.datos.saldoUsd,
+      creditoUsd: aCredito ? -queda : 0,
+    });
     onHecha();
     router.refresh();
   }
@@ -386,8 +405,10 @@ function FormularioVenta({
             Listo: {nombrePlan} para {hecha.cliente}
           </b>
           <p className="text-[0.86rem] text-tinta-suave">
-            Pagaste {usd(plan.precioUsd)} con tu saldo. Te quedan {usd(hecha.saldoUsd)}. Cuando el
-            acceso esté listo lo verás en Accesos de clientes.
+            {hecha.creditoUsd > 0
+              ? `Usaste ${usd(hecha.creditoUsd)} de tu crédito: mira en Saldo y recargas hasta cuándo pagarlo.`
+              : `Pagaste ${usd(plan.precioUsd)} con tu saldo. Te quedan ${usd(hecha.saldoUsd)}.`}{' '}
+            Cuando el acceso esté listo lo verás en Accesos de clientes.
           </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
             <BotonEnlace href="/revendedor/accesos">Ver accesos</BotonEnlace>
@@ -535,6 +556,16 @@ function FormularioVenta({
           </div>
         </dl>
 
+        {conCredito && (
+          <CasillaCredito
+            credito={credito}
+            faltaUsd={-queda}
+            marcada={usarCredito}
+            deshabilitada={cargando}
+            onCambiar={setUsarCredito}
+          />
+        )}
+
         {malos > 0 && (
           <p role="alert" className="flex items-center gap-2 text-sm font-medium text-peligro">
             <X className="size-4 shrink-0" aria-hidden="true" />
@@ -554,7 +585,7 @@ function FormularioVenta({
           />
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
-          {queda < 0 || error?.codigo === 'SALDO_INSUFICIENTE' ? (
+          {!aCredito && (queda < 0 || error?.codigo === 'SALDO_INSUFICIENTE') ? (
             <BotonEnlace href="/revendedor/saldo">Recargar saldo</BotonEnlace>
           ) : (
             <Boton type="submit" cargando={cargando}>

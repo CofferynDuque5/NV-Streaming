@@ -9,6 +9,7 @@ import { Plus } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { claseEnlace } from '@/componentes/cliente/piezas-cuenta';
+import { AvisoCredito } from '@/componentes/revendedor/credito-piezas';
 import { GraficaVentas } from '@/componentes/revendedor/grafica';
 import { TarjetasNiveles } from '@/componentes/revendedor/niveles';
 import {
@@ -30,20 +31,21 @@ import {
 import { BotonEnlace, clasesBoton } from '@/componentes/ui/boton';
 import { leerApi } from '@/lib/api-servidor';
 import { leerGananciasRevendedor } from '@/lib/ganancias-revendedor';
-import { bloqueoVenta, leerResumenRevendedor } from '@/lib/panel-revendedor';
+import { bloqueoVenta, leerCreditoRevendedor, leerResumenRevendedor } from '@/lib/panel-revendedor';
 import { requerirSesion } from '@/lib/sesion';
 
 export const metadata: Metadata = { title: 'Panel de revendedor' };
 
 export default async function PanelRevendedor() {
   const sesion = await requerirSesion({ roles: ['revendedor'] });
-  const [{ estado, datos: r }, v30, v7, renovar, recargas, ganancias] = await Promise.all([
+  const [{ estado, datos: r }, v30, v7, renovar, recargas, ganancias, credito] = await Promise.all([
     leerResumenRevendedor(),
     leerApi<ResumenVentas>('/revendedor/ventas/resumen?periodo=30').then((x) => x.datos),
     leerApi<ResumenVentas>('/revendedor/ventas/resumen?periodo=7').then((x) => x.datos),
     leerApi<ListaRenovaciones>('/revendedor/renovaciones?filtro=urgentes').then((x) => x.datos),
     leerApi<Pagina<RecargaPublica>>('/revendedor/recargas?porPagina=1').then((x) => x.datos),
     leerGananciasRevendedor(),
+    leerCreditoRevendedor(),
   ]);
   const nombre = sesion.usuario.nombre.split(' ')[0];
 
@@ -94,6 +96,7 @@ export default async function PanelRevendedor() {
         }
       />
       <AvisosRevendedor revendedor={d} ultimaRecarga={recargas?.elementos[0] ?? null} />
+      <AvisoCredito credito={credito} completo />
 
       <Kpis>
         <Kpi

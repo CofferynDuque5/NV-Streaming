@@ -901,6 +901,10 @@ export class ClientesService {
         notificaciones: (await tx.notificacion.updateMany({ where: donde, data: a })).count,
         conversaciones: (await tx.conversacionWhatsApp.updateMany({ where: donde, data: a })).count,
       };
+      // Cada ficha tiene un solo Telegram: si las dos tienen, queda el de la que se conserva.
+      if (!(await tx.vinculoTelegram.findUnique({ where: a }))) {
+        await tx.vinculoTelegram.updateMany({ where: donde, data: a });
+      }
       // Contactos: se copian los que faltan (la ficha vieja conserva los suyos).
       const yaTiene = await tx.contactoCliente.findMany({
         where: { clienteId: id },

@@ -12,6 +12,8 @@ const PIE_SERVICIO =
   'Recibes este aviso porque tienes un servicio activo con NV Streaming. Si tienes dudas, escribe a soporte desde tu cuenta.';
 const PIE_RECORDATORIO =
   'Recibes este recordatorio porque tienes un servicio con NV Streaming. Puedes dejar de recibir recordatorios desde tu cuenta; los avisos de pago y suspensión seguirán llegando.';
+const PIE_REVENDEDOR =
+  'Recibes este aviso porque aceptaste una línea de crédito como revendedor de NV Streaming.';
 const PIE_EQUIPO = 'Aviso automático del sistema de NV Streaming para el equipo.';
 
 const envolver = (
@@ -52,6 +54,22 @@ export function adornarTemporada(
 
 const texto = (parrafos: string[], enlace?: string) =>
   [...parrafos, ...(enlace ? ['', enlace] : []), '', '— NV Streaming'].join('\n');
+
+interface DetalleCorte {
+  cortados: string[];
+  porCambiar: string[];
+  saltados: string[];
+  conError: string[];
+}
+
+const listaCorreo = (titulo: string, filas: string[]): string[] =>
+  filas.length
+    ? [
+        titulo,
+        ...filas.slice(0, 60).map((f) => `• ${f}`),
+        ...(filas.length > 60 ? [`Y ${filas.length - 60} más: míralos en el panel.`] : []),
+      ]
+    : [];
 
 export const Plantillas = {
   verificarCorreo(nombre: string, url: string): CorreoRenderizado {
@@ -283,15 +301,217 @@ export const Plantillas = {
     servicio: string,
     suspension: string,
     url: string,
+    /** Con el corte automático encendido no hay días de gracia: la hora en que se libera el perfil. */
+    corte: string | null = null,
   ): CorreoRenderizado {
     const p = [
       `Hola, ${nombre}.`,
-      `Tu servicio ${servicio} venció sin pago. Sigue funcionando por unos días de gracia, pero se suspenderá el ${suspension} si no recibimos el pago.`,
+      corte
+        ? `Tu servicio ${servicio} venció sin pago. Renuévalo antes de las ${corte} de hoy: a esa hora se suspende y tu perfil queda libre para otra persona.`
+        : `Tu servicio ${servicio} venció sin pago. Sigue funcionando por unos días de gracia, pero se suspenderá el ${suspension} si no recibimos el pago.`,
     ];
     return {
       asunto: `Tu servicio ${servicio} venció: paga para no perderlo`,
       texto: texto(p, url),
       html: envolver('Tu servicio venció', p, { texto: 'Pagar ahora', url }, PIE_SERVICIO),
+    };
+  },
+  /** El mismo día del vencimiento. `corte`: hora en que se libera el perfil si no renueva. */
+  venceHoy(
+    nombre: string,
+    servicios: string[],
+    ultimo: boolean,
+    corte: string | null,
+    url: string,
+  ): CorreoRenderizado {
+    const uno = servicios.length === 1;
+    const que = uno ? `Tu servicio ${servicios[0]} vence hoy.` : 'Hoy vencen estos servicios:';
+    const p = [
+      `Hola, ${nombre}.`,
+      ...(ultimo ? ['Este es el último aviso del día.'] : []),
+      que,
+      ...(uno ? [] : servicios.map((s) => `• ${s}`)),
+      corte
+        ? `Si no renuevas antes de las ${corte}, se suspende y tu perfil queda libre para otra persona.`
+        : 'Renuévalo hoy para no perder el acceso.',
+      'Si ya pagaste, envíanos tu comprobante desde tu cuenta.',
+    ];
+    const asunto = uno ? `${servicios[0]} vence hoy` : `Hoy vencen ${servicios.length} servicios`;
+    return {
+      asunto: ultimo ? `Último aviso: ${asunto}` : asunto,
+      texto: texto(p, url),
+      html: envolver(
+        ultimo ? 'Último aviso' : 'Vence hoy',
+        p,
+        { texto: 'Renovar ahora', url },
+        PIE_RECORDATORIO,
+      ),
+    };
+  },
+  renovacionConfirmada(
+    nombre: string,
+    servicio: string,
+    vence: string,
+    url: string,
+  ): CorreoRenderizado {
+    const p = [
+      `Hola, ${nombre}.`,
+      `Confirmamos tu pago y tu renovación de ${servicio} quedó guardada. Ahora vence el ${vence}.`,
+      'No tienes que hacer nada más: tus datos de acceso siguen siendo los mismos. ¡Gracias por seguir con nosotros!',
+    ];
+    return {
+      asunto: `Renovación confirmada: ${servicio}`,
+      texto: texto(p, url),
+      html: envolver('Renovación confirmada', p, { texto: 'Ver mis servicios', url }, PIE_SERVICIO),
+    };
+  },
+  /** Al equipo, tras el corte de la noche: qué se liberó y qué falta por hacer a mano. */
+  corteAutomatico(nombre: string, d: DetalleCorte, url: string): CorreoRenderizado {
+    const p = [
+      `Hola, ${nombre}.`,
+      ...listaCorreo(
+        `Se liberaron ${d.cortados.length} perfiles de quienes no renovaron:`,
+        d.cortados,
+      ),
+      ...listaCorreo(
+        'Cambia a mano la clave o el PIN de estos, porque el cliente anterior todavía los conoce:',
+        d.porCambiar,
+      ),
+      ...listaCorreo('No se tocaron:', d.saltados),
+      ...listaCorreo('No se pudieron liberar:', d.conError),
+    ];
+    return {
+      asunto: `Corte de hoy: ${d.cortados.length} ${d.cortados.length === 1 ? 'perfil liberado' : 'perfiles liberados'}`,
+      texto: texto(p, url),
+      html: envolver('Corte automático', p, { texto: 'Ver cortes', url }, PIE_EQUIPO),
+    };
+  },
+  /** Más cortes de los permitidos en una noche: no se cortó a nadie. */
+  corteDetenido(nombre: string, cuantos: number, tope: number, url: string): CorreoRenderizado {
+    const p = [
+      `Hola, ${nombre}.`,
+      `Esta noche tocaba liberar ${cuantos} perfiles y el tope es ${tope}, así que no se cortó a nadie. Revisa la lista: si está bien, corta a mano o sube el tope en Automatizaciones.`,
+    ];
+    return {
+      asunto: `Corte automático detenido: ${cuantos} pendientes`,
+      texto: texto(p, url),
+      html: envolver('Corte automático detenido', p, { texto: 'Ver cortes', url }, PIE_EQUIPO),
+    };
+  },
+  /** Al revendedor: cuánto debe y qué pasa si no paga. `faltan` = 0 el mismo día. */
+  creditoPorVencer(
+    nombre: string,
+    deuda: string,
+    limite: string,
+    faltan: number,
+    alcance: 'credito' | 'todas',
+    url: string,
+  ): CorreoRenderizado {
+    const cuando = faltan === 0 ? 'hoy' : faltan === 1 ? 'mañana' : `en ${faltan} días`;
+    const cuales =
+      alcance === 'todas'
+        ? 'todas las cuentas de tus clientes que manejas con NV'
+        : 'todas las cuentas que compraste o renovaste con crédito';
+    const p = [
+      `Hola, ${nombre}.`,
+      `Tu crédito con NV vence ${cuando}. Debes ${deuda} y puedes pagar hasta el ${limite} (hora de Venezuela).`,
+      `Si a esa hora no has pagado, se cortan de inmediato ${cuales}.`,
+      'Para pagar, recarga saldo y manda tu comprobante antes de esa hora. Si ya lo mandaste, no tienes que hacer nada más.',
+    ];
+    return {
+      asunto: `Tu crédito vence ${cuando}: debes ${deuda}`,
+      texto: texto(p, url),
+      html: envolver(
+        'Tu crédito está por vencer',
+        p,
+        { texto: 'Pagar ahora', url },
+        PIE_REVENDEDOR,
+      ),
+    };
+  },
+  creditoCortado(nombre: string, deuda: string, cortadas: number, url: string): CorreoRenderizado {
+    const p = [
+      `Hola, ${nombre}.`,
+      `Terminó el plazo de tu crédito y no recibimos tu pago, así que se ${cortadas === 1 ? 'cortó 1 cuenta' : `cortaron ${cortadas} cuentas`} y tu crédito quedó bloqueado, como aceptaste al abrirlo.`,
+      `Debes ${deuda}. En cuanto confirmemos el pago completo se reactivan los servicios que sigan vigentes.`,
+    ];
+    return {
+      asunto: `Crédito sin pagar: se ${cortadas === 1 ? 'cortó 1 cuenta' : `cortaron ${cortadas} cuentas`}`,
+      texto: texto(p, url),
+      html: envolver('Tu crédito venció', p, { texto: 'Pagar mi deuda', url }, PIE_REVENDEDOR),
+    };
+  },
+  creditoPagado(
+    nombre: string,
+    d: { vueltos: number; vencidos: number; esperan: number },
+    url: string,
+  ): CorreoRenderizado {
+    const p = [
+      `Hola, ${nombre}.`,
+      'Pagaste todo tu crédito. Ya no debes nada. Gracias.',
+      ...(d.vueltos
+        ? [
+            `${d.vueltos === 1 ? 'Volvió a estar activo 1 servicio' : `Volvieron a estar activos ${d.vueltos} servicios`}. Mira los accesos de tus clientes: el perfil puede ser otro.`,
+          ]
+        : []),
+      ...(d.esperan
+        ? [
+            `${d.esperan === 1 ? '1 espera' : `${d.esperan} esperan`} a que el equipo les ponga un perfil a mano.`,
+          ]
+        : []),
+      ...(d.vencidos
+        ? [
+            `${d.vencidos === 1 ? '1 servicio ya venció' : `${d.vencidos} servicios ya vencieron`} mientras tanto: renuévalos si los necesitas.`,
+          ]
+        : []),
+    ];
+    return {
+      asunto: 'Tu crédito está pagado',
+      texto: texto(p, url),
+      html: envolver('Crédito pagado', p, { texto: 'Ver mi saldo', url }, PIE_REVENDEDOR),
+    };
+  },
+  creditoCorteEquipo(
+    nombre: string,
+    revendedor: string,
+    deuda: string,
+    d: DetalleCorte,
+    url: string,
+  ): CorreoRenderizado {
+    const p = [
+      `Hola, ${nombre}.`,
+      `${revendedor} no pagó su crédito a tiempo y debe ${deuda}. Su crédito quedó bloqueado.`,
+      ...listaCorreo(`Se cortaron ${d.cortados.length}:`, d.cortados),
+      ...listaCorreo(
+        'Cambia esto a mano, porque el cliente todavía conoce los datos:',
+        d.porCambiar,
+      ),
+      ...listaCorreo('No se tocaron:', d.saltados),
+      ...listaCorreo('No se pudieron cortar:', d.conError),
+    ];
+    return {
+      asunto: `${revendedor} no pagó su crédito: ${d.cortados.length} cortes`,
+      texto: texto(p, url),
+      html: envolver('Crédito sin pagar', p, { texto: 'Ver revendedor', url }, PIE_EQUIPO),
+    };
+  },
+  creditoSinPerfil(
+    nombre: string,
+    revendedor: string,
+    servicios: string[],
+    url: string,
+  ): CorreoRenderizado {
+    const p = [
+      `Hola, ${nombre}.`,
+      ...listaCorreo(
+        `${revendedor} pagó su crédito y estos servicios volvieron a estar activos, pero no se les pudo dar un perfil solos. Asígnaselo a mano:`,
+        servicios,
+      ),
+    ];
+    return {
+      asunto: `${servicios.length === 1 ? '1 servicio reactivado espera' : `${servicios.length} servicios reactivados esperan`} perfil`,
+      texto: texto(p, url),
+      html: envolver('Falta asignar perfil', p, { texto: 'Ver suscripciones', url }, PIE_EQUIPO),
     };
   },
   avisoSuspension(nombre: string, servicio: string, url: string): CorreoRenderizado {
@@ -337,7 +557,7 @@ export const Plantillas = {
     const p = [
       `Hola, ${nombre}.`,
       `Actualizamos ${cambios} de tu servicio ${servicio}.`,
-      'Entra a «Mis accesos» para ver los datos nuevos y copiarlos completos. Por seguridad, nunca los enviamos por correo ni por WhatsApp.',
+      'Entra a «Mis accesos» para ver los datos nuevos y copiarlos completos. Por seguridad, nunca van en un correo.',
     ];
     return {
       asunto: `Datos nuevos para entrar a ${servicio}`,
@@ -802,10 +1022,13 @@ export const Plantillas = {
       ),
     };
   },
-  avisoPrueba(nombre: string): CorreoRenderizado {
+  avisoPrueba(
+    nombre: string,
+    canal: 'correo' | 'WhatsApp' | 'Telegram' = 'correo',
+  ): CorreoRenderizado {
     const p = [
       `Hola, ${nombre}.`,
-      'Este es un mensaje de prueba de los avisos automáticos de NV Streaming. Si lo recibes, el correo está bien configurado.',
+      `Este es un mensaje de prueba de los avisos automáticos de NV Streaming. Si lo recibes, el ${canal} está bien configurado.`,
     ];
     return {
       asunto: 'Mensaje de prueba de NV Streaming',

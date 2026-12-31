@@ -287,7 +287,9 @@ test('un cliente de un revendedor compra con su billetera; lo que activó su rev
     await expect(delRevendedor.getByRole('button', { name: 'Renovar ahora' })).toHaveCount(0);
     await expect(delRevendedor.getByRole('button', { name: /^Cancelar/ })).toHaveCount(0);
     const revisar = page.getByRole('region', { name: 'Para revisar' });
-    await expect(revisar.getByText('Pídele la renovación a tu revendedor.').first()).toBeVisible();
+    await expect(
+      revisar.getByText('Pídele la renovación a tu revendedor cuanto antes para no perderlo.'),
+    ).toBeVisible();
 
     const propio = servicios.filter({ has: page.getByRole('heading', { name: 'Trimestral' }) });
     await expect(propio.getByRole('button', { name: 'Renovar ahora' })).toBeVisible();

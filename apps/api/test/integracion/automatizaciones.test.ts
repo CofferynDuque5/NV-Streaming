@@ -716,7 +716,7 @@ describe('panel de automatizaciones', () => {
     expect(recordatorio).toMatchObject({
       activa: true,
       canales: ['correo'],
-      canalesPermitidos: ['correo', 'whatsapp'],
+      canalesPermitidos: ['correo', 'whatsapp', 'telegram'],
       parametros: { diasAntes: [7, 3, 1], hora: 9 },
       ultimaEjecucion: null,
     });
@@ -728,6 +728,7 @@ describe('panel de automatizaciones', () => {
     expect(panel.cuerpo.canales).toEqual({
       correo: { proveedor: 'sandbox', estado: 'pruebas' },
       whatsapp: { proveedor: 'sandbox', listo: true },
+      telegram: { conectado: false, activo: false, bot: null },
       fuentesTasa: { bcv: true, json: false },
       trabajador: { ultimoLatidoEn: null, activo: false, pausaMinutos: null },
     });

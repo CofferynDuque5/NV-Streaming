@@ -55,6 +55,7 @@ export const GRUPOS_AUTOMATIZACION: {
 export const CANAL_AVISO: Record<CanalAviso, string> = {
   correo: 'Correo',
   whatsapp: 'WhatsApp',
+  telegram: 'Telegram',
 };
 
 export const DISPARO_AUTOMATIZACION: Record<'programada' | 'evento', string> = {
@@ -85,7 +86,7 @@ export const FUENTE_TASA: Record<FuenteTasa, { nombre: string; corto: string }> 
 const MOTIVOS: Record<string, string> = {
   sin_consentimiento: 'El cliente no aceptó recibir avisos por WhatsApp.',
   sin_consentimiento_whatsapp: 'El cliente no aceptó recibir avisos por WhatsApp.',
-  sin_destino: 'No hay correo o teléfono al que enviarlo.',
+  sin_destino: 'No hay correo, teléfono o Telegram al que enviarlo.',
   sin_telefono: 'El cliente no tiene un WhatsApp registrado.',
   sin_whatsapp: 'El cliente no tiene un WhatsApp registrado.',
   preferencia: 'El cliente pidió no recibir recordatorios.',
@@ -119,6 +120,15 @@ const PLANTILLAS: Record<string, string> = {
   entregaSinStock: 'Entrega sin códigos',
   entregaFallida: 'Entrega fallida',
   stockBajoCodigos: 'Pocos códigos en inventario',
+  venceHoy: 'Vence hoy',
+  renovacionConfirmada: 'Renovación guardada',
+  corteAutomatico: 'Corte de la noche',
+  corteDetenido: 'Corte automático detenido',
+  creditoPorVencer: 'Crédito por vencer',
+  creditoCortado: 'Cuentas cortadas por crédito',
+  creditoPagado: 'Crédito pagado',
+  creditoCorteEquipo: 'Corte por crédito (equipo)',
+  creditoSinPerfil: 'Reactivación sin perfil libre',
 };
 
 export function nombrePlantilla(plantilla: string): string {
@@ -185,8 +195,10 @@ export type TipoCampoParametro =
   | 'prioridad'
   | 'monto-usd'
   | 'fuente'
+  | 'alcance'
   | 'porcentaje'
   | 'minutos'
+  | 'si-no'
   | 'numero';
 
 export interface CampoParametro {
@@ -238,6 +250,11 @@ const CAMPOS: Record<string, Omit<CampoParametro, 'clave'>> = {
     tipo: 'fuente',
     etiqueta: 'Fuente de la tasa',
   },
+  alcance: {
+    tipo: 'alcance',
+    etiqueta: 'Qué se corta si no paga',
+    ayuda: 'El revendedor lo lee antes de aceptar. Los créditos ya aceptados no cambian.',
+  },
   variacionMaximaPct: {
     tipo: 'porcentaje',
     etiqueta: 'Variación máxima permitida',
@@ -262,6 +279,37 @@ const CAMPOS: Record<string, Omit<CampoParametro, 'clave'>> = {
     min: 1,
     max: 10000,
     sufijo: 'códigos',
+  },
+  conDatos: {
+    tipo: 'si-no',
+    etiqueta: 'Enviar los datos completos por WhatsApp',
+    ayuda:
+      'El mensaje lleva el correo, la clave y el PIN nuevos. Solo sale por tu número vinculado con QR; el correo nunca los lleva. Apagado, va el enlace a «Mis accesos».',
+  },
+  pausaMinutos: {
+    tipo: 'minutos',
+    etiqueta: 'Pausa si el equipo escribe',
+    ayuda: 'Si alguien del equipo escribió en ese chat, no contesta solo durante este tiempo.',
+    min: 5,
+    max: 720,
+    sufijo: 'min',
+  },
+  diasAtras: {
+    tipo: 'dias',
+    etiqueta: 'Recuperar noches perdidas',
+    ayuda:
+      'Si una noche no corrió, también corta lo que venció hasta estos días antes. Lo más viejo se corta a mano.',
+    min: 0,
+    max: 7,
+    sufijo: 'días',
+  },
+  maxPorNoche: {
+    tipo: 'numero',
+    etiqueta: 'Tope de cortes por noche',
+    ayuda: 'Si hay más, no se corta a nadie y se avisa al equipo.',
+    min: 1,
+    max: 300,
+    sufijo: 'cortes',
   },
   horasEspera: {
     tipo: 'numero',
@@ -297,6 +345,30 @@ export function camposDe(tipo: TipoAutomatizacion): CampoParametro[] {
             sufijo: 'días',
           };
     }
+    if (tipo === 'vence_hoy' && clave === 'horas') {
+      return {
+        clave,
+        ...CAMPOS.horas!,
+        etiqueta: 'Horas de envío',
+        ayuda: 'Hora de Venezuela. Elige entre 1 y 3; la última va como último aviso.',
+      };
+    }
+    if (tipo === 'corte_automatico' && clave === 'hora') {
+      return {
+        clave,
+        ...CAMPOS.hora!,
+        etiqueta: 'Hora del corte',
+        ayuda: 'Hora de Venezuela, el mismo día en que vence.',
+      };
+    }
+    if (tipo === 'corte_credito_revendedor' && clave === 'hora') {
+      return {
+        clave,
+        ...CAMPOS.hora!,
+        etiqueta: 'Hora límite y del corte',
+        ayuda: 'Hora de Venezuela del último día. Los créditos ya aceptados no cambian.',
+      };
+    }
     return { clave, ...(CAMPOS[clave] ?? { tipo: 'numero' as const, etiqueta: clave }) };
   });
 }
@@ -314,6 +386,12 @@ export function resumenParametros(
       if (dias.length === 0) return null;
       return `${dias.join(', ')} ${dias.length === 1 && dias[0] === 1 ? 'día' : 'días'} antes · ${textoHora(Number(p.hora))}`;
     }
+    case 'aviso_credito_revendedor':
+      return `${lista(p.diasAntes)
+        .sort((a, b) => b - a)
+        .join(', ')} días antes y el mismo día · ${textoHora(Number(p.hora))}`;
+    case 'corte_credito_revendedor':
+      return `${textoHora(Number(p.hora))} · corta ${p.alcance === 'todas' ? 'todas sus cuentas' : 'lo comprado a crédito'}`;
     case 'factura_renovacion':
       return `${String(p.diasAntes)} ${Number(p.diasAntes) === 1 ? 'día' : 'días'} antes · ${textoHora(Number(p.hora))}`;
     case 'escalado_suspension':
@@ -327,6 +405,17 @@ export function resumenParametros(
       const fuente = p.fuente === 'bcv' ? 'BCV' : 'Fuente externa';
       return `${fuente} · ${horas.map(textoHora).join(', ')} · máx. ${String(p.variacionMaximaPct)} %`;
     }
+    case 'vence_hoy':
+      return lista(p.horas)
+        .sort((a, b) => a - b)
+        .map(textoHora)
+        .join(' y ');
+    case 'cobro_por_chat':
+      return `Primero el método, luego el monto · se calla ${String(p.pausaMinutos)} min si responde el equipo`;
+    case 'corte_automatico':
+      return `${textoHora(Number(p.hora))} · máx. ${String(p.maxPorNoche)} por noche`;
+    case 'aviso_datos_acceso':
+      return p.conDatos === true ? 'WhatsApp con los datos completos' : 'Solo el enlace';
     case 'alerta_sla_tickets':
       return `Cada ${String(p.cadaMinutos)} minutos`;
     case 'alerta_pagos_pendientes':

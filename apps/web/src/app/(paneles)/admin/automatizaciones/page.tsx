@@ -72,7 +72,7 @@ export default async function Automatizaciones() {
                     <p className="text-sm text-tinta-suave">
                       {g.descripcion}
                       {g.id === 'clientes' &&
-                        ' WhatsApp es opcional: solo llega a quien dio su consentimiento y con plantillas aprobadas por Meta.'}
+                        ' WhatsApp y Telegram son opcionales: solo llegan a quien dio su permiso y se encienden en su pestaña.'}
                     </p>
                   </div>
                   <ul className="grid gap-4 lg:grid-cols-2">

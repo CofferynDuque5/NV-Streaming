@@ -15,7 +15,7 @@ import {
 import { BotonEnlace } from '@/componentes/ui/boton';
 import { leerApi } from '@/lib/api-servidor';
 import { leerFiltro } from '@/lib/consulta';
-import { bloqueoVenta, leerResumenRevendedor } from '@/lib/panel-revendedor';
+import { bloqueoVenta, leerCreditoRevendedor, leerResumenRevendedor } from '@/lib/panel-revendedor';
 import { requerirSesion } from '@/lib/sesion';
 
 export const metadata: Metadata = { title: 'Clientes' };
@@ -44,9 +44,10 @@ export default async function Clientes({ searchParams }: { searchParams: Promise
     orden: 'vence',
     ...crudo,
   });
-  const [{ estado, datos: resumen }, { datos: pagina }] = await Promise.all([
+  const [{ estado, datos: resumen }, { datos: pagina }, credito] = await Promise.all([
     leerResumenRevendedor(),
     leerApi<PaginaCartera>(`/revendedor/clientes?${consulta}`),
+    leerCreditoRevendedor(),
   ]);
 
   if (!resumen || !pagina) {
@@ -155,6 +156,7 @@ export default async function Clientes({ searchParams }: { searchParams: Promise
           dir={dir}
           parametros={parametros}
           saldoUsd={r.saldoUsd}
+          credito={credito}
           bloqueo={bloqueo}
           comercial={r.nombreComercial}
         />

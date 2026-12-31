@@ -33,6 +33,8 @@ export const TIPO_MOVIMIENTO: Record<TipoMovimientoSaldo, string> = {
   compra: 'Compra',
   reembolso: 'Reembolso',
   ajuste: 'Ajuste',
+  credito: 'Crédito usado',
+  pago_credito: 'Pago de crédito',
 };
 
 export const TIPO_COMPRA: Record<TipoCompra, string> = {

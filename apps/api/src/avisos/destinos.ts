@@ -1,3 +1,5 @@
+import { esDireccionTelegram } from './telegram-chats.js';
+
 /**
  * Destinos de los avisos: normalización de teléfonos para WhatsApp y
  * enmascarado de correos y teléfonos para mostrarlos en el panel.
@@ -26,6 +28,7 @@ export const esCorreo = (v: string) => CORREO.test(v.trim());
 export function enmascararDestino(destino: string): string {
   const v = destino.trim();
   if (!v) return '';
+  if (esDireccionTelegram(v)) return `Telegram ***${v.slice(-4)}`;
   const arroba = v.lastIndexOf('@');
   if (arroba > 0) {
     const local = v.slice(0, arroba);

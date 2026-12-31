@@ -86,6 +86,8 @@ import { MetricasService } from './metricas/metricas.service.js';
 import { TicketsController } from './soporte/tickets.controller.js';
 import { TicketsService } from './soporte/tickets.service.js';
 import { WhatsAppBandejaController } from './soporte/whatsapp-bandeja.controller.js';
+import { CobroChatService } from './soporte/cobro-chat.service.js';
+import { TelegramChatService } from './soporte/telegram-chat.service.js';
 import { WhatsAppBandejaService } from './soporte/whatsapp-bandeja.service.js';
 import { WhatsAppQrService } from './soporte/whatsapp-qr.service.js';
 import { LectorController } from './lector/lector.controller.js';
@@ -93,6 +95,7 @@ import { LectorService } from './lector/lector.service.js';
 import { SuscripcionesController } from './suscripciones/suscripciones.controller.js';
 import { SuscripcionesService } from './suscripciones/suscripciones.service.js';
 import { ContratacionService } from './suscripciones/contratacion.service.js';
+import { CorteAutomaticoService } from './suscripciones/corte-automatico.service.js';
 import { CortesService } from './suscripciones/cortes.service.js';
 import { VencimientosService } from './suscripciones/vencimientos.service.js';
 import { FiltroErrores } from './comun/errores.js';
@@ -189,6 +192,7 @@ export class AppModule {
         SuscripcionesService,
         ContratacionService,
         CortesService,
+        CorteAutomaticoService,
         LectorService,
         VencimientosService,
         FacturasService,
@@ -217,7 +221,9 @@ export class AppModule {
         ImportarGestorService,
         CostosService,
         TicketsService,
+        CobroChatService,
         WhatsAppBandejaService,
+        TelegramChatService,
         WhatsAppQrService,
         MetricasService,
         CentroService,

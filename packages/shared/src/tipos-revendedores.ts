@@ -24,6 +24,9 @@ export interface NivelPublico {
   beneficios: string[];
   orden: number;
   activo: boolean;
+  /** Crédito de cada revendedor del nivel; «0.00» = sin crédito. */
+  creditoUsd: Decimal;
+  creditoDias: number;
   /** Revendedores que tienen asignado el nivel. */
   revendedores: number;
   /** Descuento promedio frente al precio al público (%); null sin precios. */

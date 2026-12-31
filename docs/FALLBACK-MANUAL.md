@@ -24,14 +24,14 @@ Las ventas y la entrega de perfiles **no dependen** del robot ni de WhatsApp. Si
 
 Cancela antes la tarea pendiente, para que el robot no la repita después. Abre la cuenta en **Plataformas**, usa «ver datos» para entrar y sigue la tabla.
 
-| Tarea                   | En la plataforma                                                                 | Después, en el panel                                                                                                                                                                                                |
-| ----------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Cambiar contraseña**  | Cámbiala y cierra la sesión en todos los dispositivos                            | **Editar cuenta** → contraseña nueva → guardar. Se abre **Avisar datos de la cuenta** para escribir a cada cliente; si está activa la automatización «Aviso de datos de acceso nuevos», también les llega un correo |
-| **Cortar a un cliente** | Cambia el PIN de su perfil, cierra sus dispositivos y ponle el nombre «Perfil N» | **Cortar cliente** → misma contraseña y el PIN nuevo                                                                                                                                                                |
-| **PIN de un perfil**    | Cámbialo                                                                         | **Editar cuenta** → PIN del perfil. Avisa al cliente                                                                                                                                                                |
-| **Crear o renombrar**   | Hazlo respetando el orden de los perfiles del panel                              | Nada, si el nombre coincide con el del cliente                                                                                                                                                                      |
-| **Revisar la cuenta**   | Mira si está al día y cuándo se cobra                                            | **Editar cuenta** → fecha de vencimiento. **Sin fecha, o vencida, la cuenta no se vende en la web**                                                                                                                 |
-| **Activar una TV**      | Escribe el código de la TV en la página de activación                            | Nada                                                                                                                                                                                                                |
+| Tarea                   | En la plataforma                                                                 | Después, en el panel                                                                                                                                                                                                                                                                                     |
+| ----------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Cambiar contraseña**  | Cámbiala y cierra la sesión en todos los dispositivos                            | **Editar cuenta** → contraseña nueva → guardar. Se abre **Avisar datos de la cuenta** para escribir a cada cliente; si está activa la automatización «Aviso de datos de acceso nuevos», también les llegan los datos por sus canales (correo o WhatsApp). Si está encendida, no se lo escribas dos veces |
+| **Cortar a un cliente** | Cambia el PIN de su perfil, cierra sus dispositivos y ponle el nombre «Perfil N» | **Cortar cliente** → misma contraseña y el PIN nuevo                                                                                                                                                                                                                                                     |
+| **PIN de un perfil**    | Cámbialo                                                                         | **Editar cuenta** → PIN del perfil. Avisa al cliente                                                                                                                                                                                                                                                     |
+| **Crear o renombrar**   | Hazlo respetando el orden de los perfiles del panel                              | Nada, si el nombre coincide con el del cliente                                                                                                                                                                                                                                                           |
+| **Revisar la cuenta**   | Mira si está al día y cuándo se cobra                                            | **Editar cuenta** → fecha de vencimiento. **Sin fecha, o vencida, la cuenta no se vende en la web**                                                                                                                                                                                                      |
+| **Activar una TV**      | Escribe el código de la TV en la página de activación                            | Nada                                                                                                                                                                                                                                                                                                     |
 
 **Spotify va al revés:** al pedir el corte, el panel corta al cliente y guarda la contraseña nueva **antes** de que el robot la ponga. Si el robot falla, en la plataforma sigue la vieja. Abre los datos de la cuenta en el panel, copia la contraseña guardada y ponla en Spotify con «¿Olvidaste tu contraseña?». No inventes otra.
 
@@ -68,10 +68,22 @@ Es una conexión como la de WhatsApp Web, **no oficial**. Se cae si el teléfono
 
 - Responde desde el **WhatsApp del teléfono**: el número es el mismo. Lo escrito en ese rato puede no aparecer luego en la bandeja.
 - **Avisar datos**, los contratos y los cobros usan enlaces que abren WhatsApp en tu equipo: **siguen funcionando** sin el QR.
-- Los avisos automáticos (vencimientos, facturas) **no salen por el QR**. Van por correo, o por la API oficial si la tienes activada.
+- Los avisos automáticos que también tengan marcado correo o Telegram siguen saliendo por ahí.
 - Los clientes también pueden escribir por **Soporte** en la web.
 
+**Avisos automáticos por este número:** esperan turno mientras no hay conexión y, si pasa un día, se descartan. Para frenarlos en el acto, apágalos o usa «Descartar los que esperan» en **Automatizaciones → WhatsApp**: los avisos siguen por correo.
+
 **Si WhatsApp bloquea el número:** no vuelvas a vincularlo en bucle. Pide la revisión desde la propia aplicación, cambia el WhatsApp de contacto en el Editor de la tienda por otro número y avisa por correo. Para no repetirlo, evita los mensajes masivos iguales y a quien no te ha escrito.
+
+### Si falla Telegram
+
+En **Automatizaciones → Telegram** se ve el motivo:
+
+- **No reconoce el token:** alguien lo cambió en @BotFather. Copia el nuevo, desconecta y vuelve a conectar. Después enciende otra vez los avisos y guarda. Quien ya estaba vinculado se conserva si es el mismo bot.
+- **Otro programa usa el bot:** solo uno puede leer sus mensajes. Ciérralo o crea un bot nuevo.
+- **A una persona no le llega:** bloqueó al bot. Mientras tanto recibe los avisos por correo.
+
+Si se filtra el token, usa `/revoke` en @BotFather enseguida y conecta el nuevo.
 
 ## 5. No llegan los códigos
 

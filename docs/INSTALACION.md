@@ -392,7 +392,20 @@ Sigue el [README, «Pagos en línea»](../README.md#pagos-en-línea). En producc
 
 ### WhatsApp
 
-Sigue el [README, «Automatizaciones y trabajador»](../README.md#automatizaciones-y-trabajador): `WHATSAPP_PROVEEDOR=cloud_api`, `WHATSAPP_TOKEN` y `WHATSAPP_TELEFONO_ID`, y crea en WhatsApp Manager las plantillas indicadas. Meta cobra cada mensaje de plantilla que inicia la empresa (ver [costos](#18-costos-lo-que-es-gratis-y-lo-que-no)); por eso los recordatorios salen por correo por defecto.
+**Gratis, con tu número:** vincúlalo con el código QR en **Soporte → WhatsApp** y enciende los avisos en **Automatizaciones → WhatsApp**. No hace falta ninguna variable.
+
+**Con la API oficial de Meta (de pago):** sigue el [README, «Automatizaciones y trabajador»](../README.md#automatizaciones-y-trabajador): `WHATSAPP_PROVEEDOR=cloud_api`, `WHATSAPP_TOKEN` y `WHATSAPP_TELEFONO_ID`, y crea en WhatsApp Manager las plantillas indicadas. Meta cobra cada mensaje de plantilla que inicia la empresa (ver [costos](#18-costos-lo-que-es-gratis-y-lo-que-no)); por eso los recordatorios salen por correo por defecto.
+
+### Telegram (gratis)
+
+No hace falta ninguna variable:
+
+1. En Telegram, abre [@BotFather](https://t.me/BotFather), escribe `/newbot` y ponle nombre y usuario. Crea uno nuevo aunque ya tengas otro en n8n u otro programa: un bot solo puede atender en un sitio.
+2. Pega el token en **Automatizaciones → Telegram** y pulsa **Conectar**.
+3. Enciende **Enviar avisos por Telegram**, marca cuáles y guarda.
+4. Cada cliente o revendedor vincula su cuenta en **Perfil y seguridad → Telegram**. También puedes crear su enlace en la ficha del cliente y enviárselo.
+
+El servidor necesita salida a `api.telegram.org` por HTTPS.
 
 ### Asistente de IA con Ollama (gratis, en tu servidor)
 

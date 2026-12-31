@@ -7,7 +7,7 @@ import type {
   ResponsableGestor,
   ResultadoVincularResponsable,
 } from '@nv/shared';
-import { formatoContactoGestor } from '@nv/shared';
+import { formatoContactoGestor, MAX_DIAS_CREDITO } from '@nv/shared';
 import { Check, Pencil, Plus, Search, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, type ReactNode, useState } from 'react';
@@ -620,6 +620,28 @@ function CamposNivel({
         ayuda="Se muestran al revendedor y en la página de ganancias. Sus precios se ponen en la tabla de abajo."
         error={campos.beneficios}
       />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Campo
+          etiqueta="Crédito (USD)"
+          name="creditoUsd"
+          inputMode="decimal"
+          autoComplete="off"
+          defaultValue={nivel?.creditoUsd ?? '0'}
+          ayuda="Cuánto puede comprar sin saldo. 0 es sin crédito."
+          error={campos.creditoUsd}
+        />
+        <Campo
+          etiqueta="Días para pagar"
+          name="creditoDias"
+          type="number"
+          min={1}
+          max={MAX_DIAS_CREDITO}
+          step={1}
+          defaultValue={nivel?.creditoDias ?? MAX_DIAS_CREDITO}
+          ayuda={`Máximo ${MAX_DIAS_CREDITO}, desde la primera compra a crédito.`}
+          error={campos.creditoDias}
+        />
+      </div>
       <Casilla
         name="activo"
         defaultChecked={nivel?.activo ?? true}
@@ -640,6 +662,8 @@ function leerNivel(d: FormData) {
       .map((b) => b.trim())
       .filter(Boolean),
     orden: textoDe(d, 'orden') ?? '0',
+    creditoUsd: textoDe(d, 'creditoUsd') ?? '0',
+    creditoDias: textoDe(d, 'creditoDias') ?? String(MAX_DIAS_CREDITO),
     activo: d.get('activo') === 'on',
   };
 }

@@ -1,17 +1,18 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Factura, PrismaClient, Suscripcion } from '@nv/db';
-import { esTitular, formatearMonto, REGLAS_COBRO, tipoPlataforma } from '@nv/shared';
+import { esTitular, formatearMonto, REGLAS_COBRO, tipoPlataforma, horaTexto } from '@nv/shared';
 import { NotificacionesService, type ResultadoAviso } from '../../avisos/notificaciones.service.js';
 import { numeroFactura } from '../../comun/formato.js';
 import { PRISMA } from '../../comun/tokens.js';
 import { CorreoService } from '../../correo/correo.service.js';
 import { Plantillas } from '../../correo/plantillas.js';
+import { PerfilesClienteService } from '../../cuentas/perfiles-cliente.service.js';
 import { ContratacionService } from '../../suscripciones/contratacion.service.js';
 import {
   type ConfigAutomatizacion,
   ConfigAutomatizacionesService,
 } from '../configuracion.service.js';
-import { DIA_MS, fechaLarga, inicioDiaCaracas } from '../horario.js';
+import { DIA_MS, fechaCaracas, fechaLarga, inicioDiaCaracas, partesCaracas } from '../horario.js';
 import { mensajeError, plural, Recuento, type ResultadoTarea } from '../recuento.js';
 import { TRABAJO } from '../trabajos.js';
 import { TrabajosService } from '../trabajos.service.js';
@@ -28,11 +29,13 @@ const CANAL_DIRECTO = {
 
 const INCLUIR_PLAN = { plan: { include: { servicio: { select: { nombre: true } } } } } as const;
 
-type AvisoSuscripcion = 'aviso_gracia' | 'aviso_suspension' | 'aviso_recuperacion';
+type AvisoSuscripcion =
+  'aviso_gracia' | 'aviso_suspension' | 'aviso_recuperacion' | 'renovacion_guardada';
 const ESTADO_ESPERADO: Record<AvisoSuscripcion, Suscripcion['estado']> = {
   aviso_gracia: 'en_gracia',
   aviso_suspension: 'suspendida',
   aviso_recuperacion: 'activa',
+  renovacion_guardada: 'activa',
 };
 
 const nombreServicio = (s: { plan: { nombre: string; servicio: { nombre: string } } }) =>
@@ -48,6 +51,7 @@ export class TareasClientesService implements OnModuleInit {
     @Inject(ContratacionService) private readonly contratacion: ContratacionService,
     @Inject(ConfigAutomatizacionesService) private readonly config: ConfigAutomatizacionesService,
     @Inject(TrabajosService) private readonly trabajos: TrabajosService,
+    @Inject(PerfilesClienteService) private readonly perfiles: PerfilesClienteService,
   ) {}
 
   onModuleInit(): void {
@@ -122,6 +126,76 @@ export class TareasClientesService implements OnModuleInit {
       }
     }
     return r.resultado(resumenAvisos(r, 'recordatorio enviado', 'recordatorios enviados'));
+  }
+
+  /** Hora en que se libera el perfil de quien no renueva, o null si el corte automático está apagado. */
+  private async horaDeCorte(): Promise<string | null> {
+    const c = await this.config.leer('corte_automatico');
+    return c.activa ? horaTexto(c.parametros.hora) : null;
+  }
+
+  /**
+   * El mismo día del vencimiento: un solo mensaje por cliente con todo lo que le
+   * vence hoy. No se le escribe a quien ya mandó su pago y espera la revisión.
+   */
+  async venceHoy(config: ConfigAutomatizacion<'vence_hoy'>, ahora: Date): Promise<ResultadoTarea> {
+    const r = new Recuento();
+    const subs = await this.prisma.suscripcion.findMany({
+      where: {
+        ...CANAL_DIRECTO,
+        estado: { in: ['activa', 'en_gracia'] },
+        cancelarAlVencer: false,
+        plan: { tipo: 'suscripcion' },
+        venceEn: { gte: inicioDiaCaracas(ahora), lt: inicioDiaCaracas(ahora, 1) },
+        cliente: {
+          estado: 'activo',
+          pagos: { none: { estado: 'en_revision' } },
+          recargasBilletera: { none: { estado: 'en_revision' } },
+        },
+      },
+      include: {
+        ...INCLUIR_PLAN,
+        facturas: { where: { estado: 'emitida' }, select: { id: true }, take: 1 },
+      },
+      orderBy: [{ venceEn: 'asc' }, { id: 'asc' }],
+      take: 2000,
+    });
+    const porCliente = new Map<string, typeof subs>();
+    for (const s of subs) {
+      porCliente.set(s.clienteId, [...(porCliente.get(s.clienteId) ?? []), s]);
+    }
+    const horas = [...config.parametros.horas].sort((a, b) => a - b);
+    const horaActual = partesCaracas(ahora).hora;
+    const vuelta = horas.filter((h) => h <= horaActual).length;
+    const ultimo = horas.length > 1 && vuelta === horas.length;
+    const corte = await this.horaDeCorte();
+    for (const [clienteId, lista] of porCliente) {
+      try {
+        const sola = lista.length === 1 ? lista[0]! : null;
+        const factura = sola?.facturas[0];
+        const url = this.correo.urlWeb(factura ? `/cuenta/facturas/${factura.id}` : '/cuenta');
+        r.aviso(
+          await this.avisos.avisar({
+            plantilla: 'venceHoy',
+            destinatario: { clienteId },
+            claveUnica: `vence_hoy:${clienteId}:${fechaCaracas(ahora)}:${vuelta}`,
+            automatizacion: 'vence_hoy',
+            canales: config.canales,
+            entidad: sola
+              ? { tipo: 'suscripcion', id: sola.id }
+              : { tipo: 'cliente', id: clienteId },
+            // Mañana ya no diría la verdad.
+            caducaEn: inicioDiaCaracas(ahora, 1),
+            contenido: (nombre) => ({
+              correo: Plantillas.venceHoy(nombre, lista.map(nombreServicio), ultimo, corte, url),
+            }),
+          }),
+        );
+      } catch (e) {
+        r.error(`Cliente ${clienteId}: ${mensajeError(e)}`);
+      }
+    }
+    return r.resultado(resumenAvisos(r, 'cliente avisado', 'clientes avisados'));
   }
 
   /**
@@ -366,10 +440,15 @@ export class TareasClientesService implements OnModuleInit {
     });
     // Si el estado ya cambió (p. ej. pagó antes de que saliera el aviso), no se avisa.
     if (!s || s.estado !== ESTADO_ESPERADO[tipo] || !s.venceEn) return null;
+    // «Vence hoy» ya le escribió por la mañana y le escribe de nuevo antes del corte.
+    if (tipo === 'aviso_gracia' && (await this.config.leer('vence_hoy')).activa) return null;
+    const corte = tipo === 'aviso_gracia' ? await this.horaDeCorte() : null;
     const venceEn = s.venceEn;
     const factura = s.facturas[0];
     const url = this.correo.urlWeb(
-      tipo !== 'aviso_recuperacion' && factura ? `/cuenta/facturas/${factura.id}` : '/cuenta',
+      tipo !== 'aviso_recuperacion' && tipo !== 'renovacion_guardada' && factura
+        ? `/cuenta/facturas/${factura.id}`
+        : '/cuenta',
     );
     const servicio = nombreServicio(s);
     const suspension = new Date(venceEn.getTime() + REGLAS_COBRO.diasGracia * DIA_MS);
@@ -379,28 +458,37 @@ export class TareasClientesService implements OnModuleInit {
           ? 'avisoGracia'
           : tipo === 'aviso_suspension'
             ? 'avisoSuspension'
-            : 'avisoRecuperacion',
+            : tipo === 'renovacion_guardada'
+              ? 'renovacionConfirmada'
+              : 'avisoRecuperacion',
       destinatario: { clienteId: s.clienteId },
       // Un aviso por estado y periodo: aunque el trabajo se repita, no sale dos veces.
       claveUnica: `${tipo}:${s.id}:${venceEn.toISOString()}`,
       automatizacion: tipo,
       canales: config.canales,
       entidad: { tipo: 'suscripcion', id: s.id },
-      contenido: (nombre) =>
-        tipo === 'aviso_gracia'
-          ? {
-              correo: Plantillas.avisoGracia(nombre, servicio, fechaLarga(suspension), url),
+      contenido: (nombre) => {
+        const vence = fechaLarga(venceEn);
+        switch (tipo) {
+          case 'aviso_gracia':
+            return {
+              correo: Plantillas.avisoGracia(nombre, servicio, fechaLarga(suspension), url, corte),
               whatsapp: [nombre, servicio, fechaLarga(suspension), url],
-            }
-          : tipo === 'aviso_suspension'
-            ? {
-                correo: Plantillas.avisoSuspension(nombre, servicio, url),
-                whatsapp: [nombre, servicio, url],
-              }
-            : {
-                correo: Plantillas.avisoRecuperacion(nombre, servicio, fechaLarga(venceEn), url),
-                whatsapp: [nombre, servicio, fechaLarga(venceEn)],
-              },
+            };
+          case 'aviso_suspension':
+            return {
+              correo: Plantillas.avisoSuspension(nombre, servicio, url),
+              whatsapp: [nombre, servicio, url],
+            };
+          case 'renovacion_guardada':
+            return { correo: Plantillas.renovacionConfirmada(nombre, servicio, vence, url) };
+          case 'aviso_recuperacion':
+            return {
+              correo: Plantillas.avisoRecuperacion(nombre, servicio, vence, url),
+              whatsapp: [nombre, servicio, vence],
+            };
+        }
+      },
     });
     await this.prisma.automatizacion.update({
       where: { tipo },
@@ -413,8 +501,9 @@ export class TareasClientesService implements OnModuleInit {
    * Aviso de datos de acceso nuevos. Si cambió la cuenta (correo o clave), va a
    * todos los que la usan con sus datos (no a los miembros de un plan familiar
    * que entran con su propio correo); si cambió un perfil (PIN o datos del
-   * miembro), solo a quien lo tiene. Nunca lleva la clave ni el PIN: el cliente
-   * los ve en «Mis accesos». Los clientes de un revendedor no reciben el aviso
+   * miembro), solo a quien lo tiene. El correo nunca lleva la clave ni el PIN: el
+   * cliente los ve en «Mis accesos». Por el número propio van completos solo si
+   * administración lo encendió (`conDatos`). Los clientes de un revendedor no reciben el aviso
    * (les avisa él): se le manda uno al revendedor con sus nombres.
    */
   async avisoDatosAcceso(
@@ -482,6 +571,12 @@ export class TareasClientesService implements OnModuleInit {
         const servicio = nombreServicio(s);
         const que = textoCambios(cambios, tipo);
         const url = this.correo.urlWeb('/cuenta/accesos');
+        const porChat =
+          config.parametros.conDatos &&
+          ((config.canales.includes('whatsapp') && (await this.avisos.porNumeroPropio())) ||
+            (config.canales.includes('telegram') && (await this.avisos.porTelegram())));
+        const datos = porChat ? await this.perfiles.mensajeAutomatico(s.id) : null;
+        const intro = `Actualizamos ${que}. Usa estos datos desde ahora.`;
         r.aviso(
           await this.avisos.avisar({
             plantilla: 'datosAccesoActualizados',
@@ -493,6 +588,12 @@ export class TareasClientesService implements OnModuleInit {
             contenido: (nombre) => ({
               correo: Plantillas.datosAccesoActualizados(nombre, servicio, que, url),
               whatsapp: [nombre, servicio, que, url],
+              ...(datos
+                ? {
+                    mensaje: `${intro}\n\n${datos.texto}`,
+                    mensajeBandeja: `${intro}\n\n${datos.bandeja}`,
+                  }
+                : {}),
             }),
           }),
         );

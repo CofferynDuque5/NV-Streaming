@@ -661,6 +661,13 @@ describe('cifras de las Políticas y términos', () => {
       avisoGracia: true,
       avisoSuspension: true,
       avisoReactivacion: true,
+      avisoVenceHoy: false,
+      corteAutomaticoHora: null,
+      creditoRevendedor: null,
+      whatsappPropio: false,
+      datosPorWhatsApp: false,
+      telegram: false,
+      datosPorTelegram: false,
       reintentosCobroDias: AUTOMATIZACIONES.cobro_automatico.parametrosPorDefecto.reintentosDias,
     });
 

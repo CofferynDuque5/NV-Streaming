@@ -547,6 +547,60 @@ export class PerfilesClienteService {
     return editado === 0;
   }
 
+  /**
+   * El mismo mensaje para el aviso automático por el número propio (lo pide el
+   * trabajador, no una persona). `bandeja` es lo que queda guardado en Soporte:
+   * igual, pero sin la clave ni el PIN. Null si no hay datos vigentes que mandar.
+   */
+  async mensajeAutomatico(
+    suscripcionId: string,
+  ): Promise<{ texto: string; bandeja: string } | null> {
+    const p = await this.prisma.perfilCuenta.findFirst({
+      where: { suscripcionId, estado: 'asignado' },
+      select: {
+        ...SELECCION_PERFIL,
+        suscripcion: {
+          select: {
+            id: true,
+            estado: true,
+            venceEn: true,
+            ...SELECCION_ORIGEN,
+            cliente: { select: { nombre: true } },
+          },
+        },
+      },
+    });
+    const s = p?.suscripcion;
+    if (!p || !s || !VIGENTES.includes(s.estado) || p.cuenta.estado !== 'activa') return null;
+    const d = this.descifrar(p);
+    const lugar = lugarEnContrato(d, p.cuenta, s.cliente.nombre, await this.compraWeb(s));
+    const datos = {
+      cliente: s.cliente.nombre,
+      servicio: p.cuenta.servicio.nombre,
+      correo: d.usuario,
+      clave: d.tipo === 'correo' ? '' : d.clave,
+      perfil: lugar.perfil,
+      pin: lugar.pin,
+      vence: s.venceEn ? fechaContrato(fechaCaracas(s.venceEn)) : '',
+    };
+    const oculto = (v: string) => (v.trim() ? '••••••' : '');
+    await this.auditoria.registrar({
+      actorTipo: 'sistema',
+      accion: 'perfil_cuenta.datos_en_aviso',
+      entidad: 'perfil_cuenta',
+      entidadId: p.id,
+      despues: { cuentaId: p.cuenta.id, suscripcionId: s.id, canal: 'chat' },
+    });
+    return {
+      texto: mensajeDatosCuenta(datos),
+      bandeja: mensajeDatosCuenta({
+        ...datos,
+        clave: oculto(datos.clave),
+        pin: datos.pin === 'NO APLICA' ? datos.pin : oculto(datos.pin),
+      }),
+    };
+  }
+
   /** Arma el mensaje con los datos de un perfil asignado. El equipo lo envía a mano. */
   async mensaje(
     auth: ContextoAuth,

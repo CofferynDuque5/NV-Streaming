@@ -3,6 +3,7 @@ import { Package, Star } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { claseEnlace, Vacio } from '@/componentes/cliente/piezas-cuenta';
+import { AvisoCredito } from '@/componentes/revendedor/credito-piezas';
 import {
   AvisosRevendedor,
   CabeceraPanel,
@@ -14,7 +15,12 @@ import {
 import { NuevaVenta } from '@/componentes/revendedor/venta';
 import { Alerta } from '@/componentes/ui/alerta';
 import { leerApi } from '@/lib/api-servidor';
-import { bloqueoVenta, leerCatalogoMayorista, leerResumenRevendedor } from '@/lib/panel-revendedor';
+import {
+  bloqueoVenta,
+  leerCatalogoMayorista,
+  leerCreditoRevendedor,
+  leerResumenRevendedor,
+} from '@/lib/panel-revendedor';
 import { requerirSesion } from '@/lib/sesion';
 
 export const metadata: Metadata = { title: 'Nueva venta' };
@@ -29,13 +35,14 @@ export default async function NuevaVentaPagina({
   await requerirSesion({ roles: ['revendedor'] });
   const { plan: pedido, cliente: deFicha } = await searchParams;
   const clienteId = typeof deFicha === 'string' && UUID.test(deFicha) ? deFicha : null;
-  const [{ estado, datos: resumen }, catalogo, cartera, elegido] = await Promise.all([
+  const [{ estado, datos: resumen }, catalogo, cartera, elegido, credito] = await Promise.all([
     leerResumenRevendedor(),
     leerCatalogoMayorista(),
     leerApi<PaginaCartera>('/revendedor/clientes?porPagina=100&orden=nombre').then((x) => x.datos),
     clienteId
       ? leerApi<ClienteCarteraDetalle>(`/revendedor/clientes/${clienteId}`).then((x) => x.datos)
       : null,
+    leerCreditoRevendedor(),
   ]);
 
   if (!resumen || !catalogo) {
@@ -53,6 +60,7 @@ export default async function NuevaVentaPagina({
       <>
         <CabeceraPanel titulo="Nueva venta" descripcion="Tus precios dependen de tu nivel." />
         <AvisosRevendedor revendedor={r} soloEstado />
+        <AvisoCredito credito={credito} />
         <Vacio
           icono={<Star className="size-5" aria-hidden="true" />}
           color="#f59e0b"
@@ -80,6 +88,7 @@ export default async function NuevaVentaPagina({
         descripcion={`Precios de nivel ${catalogo.nivel.nombre}. Elige el plan y para quién; se activa al instante.`}
       />
       <AvisosRevendedor revendedor={r} soloEstado />
+      <AvisoCredito credito={credito} />
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 rounded-[1.125rem] border border-borde-fuerte bg-[rgb(8_11_26/0.7)] px-4 py-3">
         <div className="grid gap-0.5">
@@ -118,6 +127,7 @@ export default async function NuevaVentaPagina({
           nivel={catalogo.nivel.nombre}
           clientes={clientes}
           saldoUsd={r.saldoUsd}
+          credito={credito}
           bloqueo={bloqueoVenta(r)}
           planInicial={planElegido?.id ?? null}
           clienteInicial={elegido ? { id: elegido.id, nombre: elegido.nombre } : null}
