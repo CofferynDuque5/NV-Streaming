@@ -24,3 +24,6 @@ overrides:
   'mysql2@<3.25.0': '^3.27.0'
   # baileys (WhatsApp por QR)
   'ws@>=8.0.0 <8.23.0': '^8.23.4'
+  # @fastify/static. La versión 14 no recibió el arreglo: es la excepción a la regla de arriba.
+  # Solo usa glob(patrón, opciones), que no cambió.
+  'glob@>=14.0.0 <15.0.14': '^15.0.14'
