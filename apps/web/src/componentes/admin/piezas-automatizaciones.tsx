@@ -5,7 +5,15 @@ import type {
   EstadoNotificacion,
 } from '@nv/shared';
 import clsx from 'clsx';
-import { BellRing, HeartPulse, type LucideIcon, Mail, MessageCircle, Workflow } from 'lucide-react';
+import {
+  BellRing,
+  HeartPulse,
+  type LucideIcon,
+  Mail,
+  MessageCircle,
+  Send,
+  Workflow,
+} from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Alerta } from '@/componentes/ui/alerta';
@@ -40,7 +48,7 @@ export function HoraVenezuela({ iso, relativa }: { iso: string; relativa?: boole
   );
 }
 
-type Vista = 'automatizaciones' | 'whatsapp' | 'avisos';
+type Vista = 'automatizaciones' | 'whatsapp' | 'telegram' | 'avisos';
 
 export function PestanasAutomatizaciones({ vista }: { vista: Vista }) {
   const pestanas: { id: Vista; texto: string; href: string; icono: LucideIcon }[] = [
@@ -55,6 +63,12 @@ export function PestanasAutomatizaciones({ vista }: { vista: Vista }) {
       texto: 'WhatsApp',
       href: '/admin/automatizaciones/whatsapp',
       icono: MessageCircle,
+    },
+    {
+      id: 'telegram',
+      texto: 'Telegram',
+      href: '/admin/automatizaciones/telegram',
+      icono: Send,
     },
     {
       id: 'avisos',
@@ -125,7 +139,7 @@ function CeldaEstado({
 
 /** Franja con el estado de los canales de aviso y del proceso trabajador. */
 export function FranjaEstado({ canales }: { canales: EstadoCanales }) {
-  const { correo, whatsapp, trabajador } = canales;
+  const { correo, whatsapp, telegram, trabajador } = canales;
   return (
     <section aria-label="Estado de los canales y del trabajador" className="grid gap-4">
       {!trabajador.activo && (
@@ -143,7 +157,7 @@ export function FranjaEstado({ canales }: { canales: EstadoCanales }) {
           )}
         </Alerta>
       )}
-      <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-nv border border-borde bg-borde shadow-nv md:grid-cols-3">
+      <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-nv border border-borde bg-borde shadow-nv md:grid-cols-2 2xl:grid-cols-4">
         <CeldaEstado
           icono={Mail}
           titulo="Correo"
@@ -203,6 +217,18 @@ export function FranjaEstado({ canales }: { canales: EstadoCanales }) {
                 : whatsapp.listo
                   ? 'API de WhatsApp Cloud conectada. Solo a clientes con consentimiento.'
                   : 'Faltan credenciales de la API de WhatsApp Cloud en el servidor.'}
+        </CeldaEstado>
+        <CeldaEstado
+          icono={Send}
+          titulo="Telegram"
+          estado={!telegram.conectado ? 'Sin bot' : telegram.activo ? 'Listo' : 'Apagado'}
+          tono={!telegram.conectado ? 'neutro' : telegram.activo ? 'exito' : 'aviso'}
+        >
+          {!telegram.conectado
+            ? 'Opcional y gratis. Conecta tu bot en la pestaña Telegram.'
+            : telegram.activo
+              ? `Sale de @${telegram.bot}, solo a quien lo vinculó.`
+              : `@${telegram.bot} recibe chats, pero los avisos están apagados.`}
         </CeldaEstado>
         <CeldaEstado
           icono={HeartPulse}

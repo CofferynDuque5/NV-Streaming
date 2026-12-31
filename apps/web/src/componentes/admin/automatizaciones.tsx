@@ -224,17 +224,15 @@ export function FormularioAutomatizacion({
   const conocidas = new Set(['canales', ...campos.map((c) => c.clave)]);
   const errorSuelto = Object.entries(erroresServidor).find(([k]) => !conocidas.has(k))?.[1];
   const soloCorreo = a.canalesPermitidos.length === 1;
+  // El cobro por chat responde a quien escribe: no depende de permisos ni del envío de avisos.
+  const enElChat = a.tipo === 'cobro_por_chat';
 
   return (
     <form onSubmit={enviar} className="grid gap-6" noValidate aria-label={`Configurar ${a.nombre}`}>
       <fieldset className="grid gap-3" disabled={!editable}>
         <legend className="mb-1 text-sm font-semibold">Canales</legend>
         {soloCorreo ? (
-          <p className="text-sm text-tinta-suave">
-            {a.canalesPermitidos[0] === 'whatsapp'
-              ? 'Contesta en el mismo chat de WhatsApp.'
-              : 'Se envía por correo.'}
-          </p>
+          <p className="text-sm text-tinta-suave">Se envía por correo.</p>
         ) : (
           <div className="grid gap-3">
             {a.canalesPermitidos.map((c) => (
@@ -251,18 +249,32 @@ export function FormularioAutomatizacion({
                 }}
                 etiqueta={CANAL_AVISO[c]}
                 ayuda={
-                  c === 'whatsapp'
-                    ? 'Opcional. Solo llega a clientes que aceptaron recibir WhatsApp. El número, el horario y los topes están en la pestaña WhatsApp.'
-                    : 'Al correo de la cuenta del cliente.'
+                  enElChat
+                    ? 'Contesta en el mismo chat donde le escriben.'
+                    : c === 'whatsapp'
+                      ? 'Opcional. Solo llega a clientes que aceptaron recibir WhatsApp. El número, el horario y los topes están en la pestaña WhatsApp.'
+                      : c === 'telegram'
+                        ? 'Opcional. Solo llega a quien vinculó su Telegram. El bot se conecta en la pestaña Telegram.'
+                        : 'Al correo de la cuenta del cliente.'
                 }
               />
             ))}
-            {canales.includes('whatsapp') && estadoCanales.whatsapp.proveedor === 'desactivado' && (
-              <Alerta tono="aviso">
-                WhatsApp está desactivado en el servidor: los avisos por este canal quedarán como
-                omitidos hasta que se configure.
-              </Alerta>
-            )}
+            {canales.includes('telegram') &&
+              !(enElChat ? estadoCanales.telegram.conectado : estadoCanales.telegram.activo) && (
+                <Alerta tono="aviso">
+                  {estadoCanales.telegram.conectado
+                    ? 'Los avisos por Telegram están apagados: enciéndelos en la pestaña Telegram.'
+                    : 'Todavía no hay un bot conectado: por Telegram no saldrá nada.'}
+                </Alerta>
+              )}
+            {!enElChat &&
+              canales.includes('whatsapp') &&
+              estadoCanales.whatsapp.proveedor === 'desactivado' && (
+                <Alerta tono="aviso">
+                  WhatsApp está desactivado en el servidor: los avisos por este canal quedarán como
+                  omitidos hasta que se configure.
+                </Alerta>
+              )}
           </div>
         )}
         {errorDe('canales') && (
@@ -618,6 +630,30 @@ export function ProbarFuenteTasa({
 
 // ── Aviso de prueba ─────────────────────────────────────────────────────────
 
+const DESTINO_PRUEBA: Record<
+  CanalAviso,
+  { etiqueta: string; tipo: string; ejemplo: string; ayuda: string }
+> = {
+  correo: {
+    etiqueta: 'Correo de destino',
+    tipo: 'email',
+    ejemplo: 'persona@ejemplo.com',
+    ayuda: 'Recibe un correo corto de prueba.',
+  },
+  whatsapp: {
+    etiqueta: 'Teléfono de destino',
+    tipo: 'tel',
+    ejemplo: '+584121234567',
+    ayuda: 'En formato internacional. Usa un número de tu equipo, no el de un cliente.',
+  },
+  telegram: {
+    etiqueta: 'Usuario de Telegram',
+    tipo: 'text',
+    ejemplo: '@tu_usuario',
+    ayuda: 'Tiene que haberle escrito antes al bot. Usa el tuyo, no el de un cliente.',
+  },
+};
+
 export function EnviarPrueba({ whatsapp }: { whatsapp: EstadoCanales['whatsapp'] | null }) {
   const [canal, setCanal] = useState<CanalAviso>('correo');
   const [mensaje, setMensaje] = useState<string | null>(null);
@@ -659,16 +695,12 @@ export function EnviarPrueba({ whatsapp }: { whatsapp: EstadoCanales['whatsapp']
         </Selector>
         <Campo
           key={canal}
-          etiqueta={canal === 'correo' ? 'Correo de destino' : 'Teléfono de destino'}
+          etiqueta={DESTINO_PRUEBA[canal].etiqueta}
           name="destino"
-          type={canal === 'correo' ? 'email' : 'tel'}
+          type={DESTINO_PRUEBA[canal].tipo}
           autoComplete="off"
-          placeholder={canal === 'correo' ? 'persona@ejemplo.com' : '+584121234567'}
-          ayuda={
-            canal === 'correo'
-              ? 'Recibe un correo corto de prueba.'
-              : 'En formato internacional. Usa un número de tu equipo, no el de un cliente.'
-          }
+          placeholder={DESTINO_PRUEBA[canal].ejemplo}
+          ayuda={DESTINO_PRUEBA[canal].ayuda}
           required
           error={campos.destino}
         />

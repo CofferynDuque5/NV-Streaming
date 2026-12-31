@@ -334,7 +334,7 @@ export function ResponderWhatsApp({
         </div>
       )}
       <label htmlFor={id} className="sr-only">
-        Respuesta por WhatsApp
+        Tu respuesta
       </label>
       {grabando ? (
         <div className="flex items-center gap-2" role="status">

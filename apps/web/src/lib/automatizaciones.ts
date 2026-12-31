@@ -55,6 +55,7 @@ export const GRUPOS_AUTOMATIZACION: {
 export const CANAL_AVISO: Record<CanalAviso, string> = {
   correo: 'Correo',
   whatsapp: 'WhatsApp',
+  telegram: 'Telegram',
 };
 
 export const DISPARO_AUTOMATIZACION: Record<'programada' | 'evento', string> = {
@@ -85,7 +86,7 @@ export const FUENTE_TASA: Record<FuenteTasa, { nombre: string; corto: string }> 
 const MOTIVOS: Record<string, string> = {
   sin_consentimiento: 'El cliente no aceptó recibir avisos por WhatsApp.',
   sin_consentimiento_whatsapp: 'El cliente no aceptó recibir avisos por WhatsApp.',
-  sin_destino: 'No hay correo o teléfono al que enviarlo.',
+  sin_destino: 'No hay correo, teléfono o Telegram al que enviarlo.',
   sin_telefono: 'El cliente no tiene un WhatsApp registrado.',
   sin_whatsapp: 'El cliente no tiene un WhatsApp registrado.',
   preferencia: 'El cliente pidió no recibir recordatorios.',

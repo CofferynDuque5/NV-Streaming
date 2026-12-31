@@ -1,4 +1,4 @@
-import type { ResumenCliente, SesionListada } from '@nv/shared';
+import type { EstadoVinculoTelegram, ResumenCliente, SesionListada } from '@nv/shared';
 import type { Metadata } from 'next';
 import {
   CajaPerfil,
@@ -19,6 +19,7 @@ import {
   ListaSesiones,
   SeccionDosPasos,
 } from '@/componentes/panel/ajustes';
+import { VinculoTelegram } from '@/componentes/vinculo-telegram';
 import { Alerta } from '@/componentes/ui/alerta';
 import { CabeceraPagina } from '@/componentes/ui/cabecera-pagina';
 import { CabeceraTarjeta, Tarjeta } from '@/componentes/ui/tarjeta';
@@ -51,6 +52,18 @@ export default async function Ajustes() {
         ),
       ])
     : [null, null];
+  const rutaTelegram = esCliente
+    ? '/autoservicio/telegram'
+    : esRevendedor
+      ? '/revendedor/telegram'
+      : null;
+  const telegram = rutaTelegram ? (await leerApi<EstadoVinculoTelegram>(rutaTelegram)).datos : null;
+  // Sin bot conectado no hay nada que vincular, y la caja no aparece.
+  const cajaTelegram = rutaTelegram && telegram?.disponible && (
+    <CajaPerfil titulo="Telegram" descripcion="Recibe ahí tus avisos y escríbenos cuando quieras.">
+      <VinculoTelegram estado={telegram} ruta={rutaTelegram} />
+    </CajaPerfil>
+  );
   const whatsapp = cliente?.contactos.find((c) => c.tipo === 'whatsapp');
   const lista = [...(sesiones.datos ?? [])]
     .sort((a, b) => Number(b.actual) - Number(a.actual))
@@ -129,6 +142,7 @@ export default async function Ajustes() {
             <Alerta tono="peligro">No pudimos cargar este ajuste. Recarga la página.</Alerta>
           )}
         </CajaPerfil>
+        {cajaTelegram}
         {sesionesAbiertas}
       </>
     );
@@ -178,6 +192,7 @@ export default async function Ajustes() {
           )}
         </CajaPerfil>
         {sesionesAbiertas}
+        {cajaTelegram}
         <CajaPerfil
           titulo="Avisos"
           descripcion="Las facturas y los avisos de pago te llegan siempre."

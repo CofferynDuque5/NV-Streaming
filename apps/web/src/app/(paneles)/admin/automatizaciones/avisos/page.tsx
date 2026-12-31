@@ -8,7 +8,7 @@ import {
   type PanelAutomatizaciones,
   TIPOS_AUTOMATIZACION,
 } from '@nv/shared';
-import { BellRing, Mail, MessageCircle, X } from 'lucide-react';
+import { BellRing, Mail, MessageCircle, Send, X } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { EnviarPrueba } from '@/componentes/admin/automatizaciones';
@@ -189,8 +189,10 @@ export default async function Avisos({ searchParams }: { searchParams: Promise<C
   );
 }
 
+const ICONO_CANAL = { correo: Mail, whatsapp: MessageCircle, telegram: Send };
+
 function FilaAviso({ n }: { n: NotificacionResumen }) {
-  const Icono = n.canal === 'whatsapp' ? MessageCircle : Mail;
+  const Icono = ICONO_CANAL[n.canal];
   const titulo = nombreAutomatizacion(n.automatizacion) ?? nombrePlantilla(n.plantilla);
   const motivo = n.estado === 'omitida' ? textoMotivo(n.motivo) : null;
   const detalleError = n.estado === 'fallida' ? (n.error ?? textoMotivo(n.motivo)) : null;

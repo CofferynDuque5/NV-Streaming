@@ -1,5 +1,6 @@
 import type {
   ClienteDetalle,
+  EstadoVinculoTelegram,
   FacturaPublica,
   MetodoAutorizadoPublico,
   NotaPublica,
@@ -42,6 +43,7 @@ import {
   VacioCompacto,
   Volver,
 } from '@/componentes/admin/piezas-crm';
+import { VinculoTelegram } from '@/componentes/vinculo-telegram';
 import { Alerta } from '@/componentes/ui/alerta';
 import { BotonEnlace } from '@/componentes/ui/boton';
 import {
@@ -108,23 +110,33 @@ export default async function FichaCliente({ params }: { params: Promise<{ id: s
   const puedeGestionar = puede('clientes.gestionar');
   const puedeReasignar = puedeGestionar && puede('usuarios.ver');
 
-  const [clienteR, suscripcionesR, facturasR, ticketsR, notasR, planesR, responsables, metodosR] =
-    await Promise.all([
-      leerApi<ClienteDetalle>(`/clientes/${ruta}`),
-      puede('suscripciones.ver')
-        ? leerApi<Pagina<SuscripcionPublica>>(`/suscripciones?clienteId=${ruta}&porPagina=50`)
-        : null,
-      puede('facturas.ver')
-        ? leerApi<Pagina<FacturaPublica>>(`/facturas?clienteId=${ruta}&porPagina=5`)
-        : null,
-      puede('tickets.ver')
-        ? leerApi<Pagina<TicketResumen>>(`/tickets?clienteId=${ruta}&porPagina=5`)
-        : null,
-      puede('clientes.notas') ? leerApi<NotaPublica[]>(`/clientes/${ruta}/notas`) : null,
-      puede('suscripciones.crear') ? leerApi<PlanPublico[]>('/catalogo/planes') : null,
-      puedeReasignar ? cargarEquipo(['ventas', 'operador', 'admin']) : Promise.resolve(null),
-      leerApi<MetodoAutorizadoPublico[]>(`/clientes/${ruta}/metodos-autorizados`),
-    ]);
+  const [
+    clienteR,
+    suscripcionesR,
+    facturasR,
+    ticketsR,
+    notasR,
+    planesR,
+    responsables,
+    metodosR,
+    telegramR,
+  ] = await Promise.all([
+    leerApi<ClienteDetalle>(`/clientes/${ruta}`),
+    puede('suscripciones.ver')
+      ? leerApi<Pagina<SuscripcionPublica>>(`/suscripciones?clienteId=${ruta}&porPagina=50`)
+      : null,
+    puede('facturas.ver')
+      ? leerApi<Pagina<FacturaPublica>>(`/facturas?clienteId=${ruta}&porPagina=5`)
+      : null,
+    puede('tickets.ver')
+      ? leerApi<Pagina<TicketResumen>>(`/tickets?clienteId=${ruta}&porPagina=5`)
+      : null,
+    puede('clientes.notas') ? leerApi<NotaPublica[]>(`/clientes/${ruta}/notas`) : null,
+    puede('suscripciones.crear') ? leerApi<PlanPublico[]>('/catalogo/planes') : null,
+    puedeReasignar ? cargarEquipo(['ventas', 'operador', 'admin']) : Promise.resolve(null),
+    leerApi<MetodoAutorizadoPublico[]>(`/clientes/${ruta}/metodos-autorizados`),
+    leerApi<EstadoVinculoTelegram>(`/clientes/${ruta}/telegram`),
+  ]);
 
   const c = clienteR.datos;
   if (clienteR.estado === 404 || clienteR.estado === 400 || !c) notFound();
@@ -401,6 +413,20 @@ export default async function FichaCliente({ params }: { params: Promise<{ id: s
               </ul>
             )}
           </Tarjeta>
+
+          {telegramR.datos && (telegramR.datos.disponible || telegramR.datos.vinculo) && (
+            <Tarjeta>
+              <CabeceraTarjeta titulo="Avisos por Telegram" />
+              <div className="px-5 py-5 sm:px-6">
+                <VinculoTelegram
+                  estado={telegramR.datos}
+                  ruta={`/clientes/${c.id}/telegram`}
+                  equipo
+                  puedeCambiar={puedeGestionar && !archivado}
+                />
+              </div>
+            </Tarjeta>
+          )}
 
           <BilleteraDeCliente clienteId={c.id} puedeAjustar={puede('billeteras.ajustar')} />
 
